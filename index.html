@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d1c">
+  <title>Universe AI</title>
+  <style>
+    :root { color-scheme: dark; --bg:#090d1c; --panel:#151d35; --text:#f4f6ff; --muted:#aab4d0; --accent:#8294ff; }
+    * { box-sizing:border-box }
+    body { margin:0; min-height:100vh; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:radial-gradient(circle at 50% 0,#1c2850 0,var(--bg) 55%); color:var(--text); }
+    header { display:flex; justify-content:space-between; align-items:center; max-width:1050px; margin:auto; padding:22px 20px; }
+    .brand { font-weight:800; letter-spacing:.4px; font-size:20px; }
+    button, select, textarea { font:inherit }
+    button, select { border:1px solid #39466e; border-radius:12px; padding:10px 14px; background:#202b4b; color:var(--text); cursor:pointer; }
+    main { max-width:850px; margin:7vh auto 40px; padding:20px; text-align:center; }
+    .tag { display:inline-block; border:1px solid #39466e; border-radius:999px; padding:7px 13px; color:#c4ccff; font-size:13px; }
+    h1 { font-size:clamp(38px,8vw,68px); margin:20px 0 8px; line-height:1.05; }
+    .gradient { background:linear-gradient(90deg,#9baaff,#d6a6ff); color:transparent; background-clip:text; }
+    .intro { color:var(--muted); font-size:18px; line-height:1.6; }
+    .panel { margin:34px auto 0; padding:22px; background:rgba(21,29,53,.92); border:1px solid #2b385e; border-radius:22px; text-align:left; box-shadow:0 20px 70px #0005; }
+    .toolbar { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+    textarea { width:100%; min-height:125px; resize:vertical; border:1px solid #39466e; border-radius:14px; padding:15px; color:var(--text); background:#0d1428; outline:none; }
+    textarea:focus { border-color:var(--accent); }
+    .actions { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-top:14px; }
+    .primary { background:linear-gradient(100deg,#657dff,#9868e9); border:0; font-weight:700; padding:12px 20px; }
+    #reply { display:none; margin-top:18px; padding:15px; border-radius:14px; background:#0d1428; color:#dbe1ff; line-height:1.6; white-space:pre-wrap; }
+    footer { text-align:center; color:#7885a8; padding:20px; font-size:13px; }
+    body.light { --bg:#f4f6ff; --panel:#fff; --text:#18213a; --muted:#596783; background:linear-gradient(#e9edff,#f7f8ff); color:var(--text); }
+    body.light .panel { background:#fff; border-color:#d8def0; }
+    body.light textarea, body.light #reply { background:#f7f8ff; color:#18213a; border-color:#d8def0; }
+    body.light button, body.light select { color:#18213a; background:#eef1ff; border-color:#d8def0; }
+    @media(max-width:560px){ main{margin-top:3vh} .panel{padding:16px} header{padding:16px} }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">🌌 Universe AI</div>
+    <button id="theme" type="button">☀️ / 🌙</button>
+  </header>
+  <main>
+    <span class="tag">YOUR AI UNIVERSE</span>
+    <h1>Welcome to <span class="gradient">Universe AI</span></h1>
+    <p class="intro">พื้นที่รวมไอเดียและเครื่องมือ AI ของคุณ<br>เริ่มต้นสร้างจักรวาล AI ไปด้วยกัน</p>
+    <section class="panel" aria-label="AI chat demo">
+      <div class="toolbar">
+        <strong>เริ่มต้นสนทนา</strong>
+        <select id="language" aria-label="Language">
+          <option value="th">ภาษาไทย</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+      <textarea id="prompt" placeholder="พิมพ์ข้อความของคุณที่นี่..."></textarea>
+      <div class="actions">
+        <small style="color:var(--muted)">ตัวอย่างหน้าตาเริ่มต้น — ยังไม่ได้เชื่อม AI API</small>
+        <button class="primary" id="send" type="button">ส่งข้อความ</button>
+      </div>
+      <div id="reply" role="status"></div>
+    </section>
+  </main>
+  <footer>Universe AI · Starter website</footer>
+  <script>
+    const promptBox = document.getElementById('prompt');
+    const reply = document.getElementById('reply');
+    document.getElementById('send').addEventListener('click', () => {
+      const text = promptBox.value.trim();
+      const lang = document.getElementById('language').value;
+      reply.style.display = 'block';
+      reply.textContent = text
+        ? (lang === 'th'
+            ? 'ได้รับข้อความแล้ว: "' + text + '"\nหน้านี้เป็นต้นแบบ ยังต้องเชื่อมต่อ AI API เพื่อให้ตอบคำถามได้จริง'
+            : 'Message received: "' + text + '"\nThis is a starter demo. Connect an AI API to enable real answers.')
+        : (lang === 'th' ? 'กรุณาพิมพ์ข้อความก่อนครับ' : 'Please enter a message first.');
+    });
+    document.getElementById('theme').addEventListener('click', () => document.body.classList.toggle('light'));
+  </script>
+</body>
+</html>
