@@ -1,6 +1,7 @@
 import {calculateApprovalAuditHash,verifyApprovalAuditChain,APPROVAL_AUDIT_CHAIN_GENESIS} from "./approval-audit-chain-core.js";
 
 const HASH_PATTERN=/^[a-f0-9]{64}$/;
+export const MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES=10000;
 const EVENTS=new Set(["requested","approved","rejected"]);
 
 function validateAuditRecord(record) {
@@ -24,6 +25,7 @@ export async function prepareApprovalAuditChainAppend(db,record) {
   if(!Number.isSafeInteger(sequence)||sequence<0)throw new Error("APPROVAL_AUDIT_CHAIN_SEQUENCE_INVALID");
   if(typeof previousHash!=="string"||!HASH_PATTERN.test(previousHash))throw new Error("APPROVAL_AUDIT_CHAIN_HEAD_INVALID");
   if(sequence===0&&previousHash!==APPROVAL_AUDIT_CHAIN_GENESIS)throw new Error("APPROVAL_AUDIT_CHAIN_GENESIS_INVALID");
+  if(sequence===Number.MAX_SAFE_INTEGER)throw new Error("APPROVAL_AUDIT_CHAIN_SEQUENCE_EXHAUSTED");
   const entry={sequence:sequence+1,previousHash,...record};
   const entryHash=await calculateApprovalAuditHash(entry);
   const canonicalJson=JSON.stringify(entry);
@@ -34,6 +36,11 @@ export async function prepareApprovalAuditChainAppend(db,record) {
 
 export async function verifyApprovalAuditChainRows(rows,head) {
   if(!Array.isArray(rows)||!head)return {success:false,valid:false,error:"APPROVAL_AUDIT_CHAIN_STORAGE_INVALID",checked:0};
+  const expectedSequence=Number(head.sequence);
+  if(!Number.isSafeInteger(expectedSequence)||expectedSequence<0)return {success:false,valid:false,error:"APPROVAL_AUDIT_CHAIN_SEQUENCE_INVALID",checked:0};
+  if(expectedSequence>MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES||rows.length>MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES)
+    return {success:false,valid:false,error:"APPROVAL_AUDIT_CHAIN_VERIFY_LIMIT_EXCEEDED",checked:0,limit:MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES,expectedSequence};
+  if(rows.length!==expectedSequence)return {success:false,valid:false,error:"APPROVAL_AUDIT_CHAIN_ENTRY_COUNT_MISMATCH",checked:0,expectedSequence,actualEntries:rows.length};
   const entries=[];
   for(const row of rows) {
     try {
@@ -51,5 +58,5 @@ export async function verifyApprovalAuditChainRows(rows,head) {
       return {success:false,valid:false,error:error instanceof Error?error.message:"AUDIT_CHAIN_ROW_INVALID",checked:entries.length};
     }
   }
-  return verifyApprovalAuditChain(entries,{expectedHead:head.head_hash,expectedSequence:Number(head.sequence)});
+  return verifyApprovalAuditChain(entries,{expectedHead:head.head_hash,expectedSequence});
 }
