@@ -1,4 +1,4 @@
-import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence } from "./development-orchestrator-core.js";
+import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure } from "./development-orchestrator-core.js";
 
 (() => {
   "use strict";
@@ -11,8 +11,8 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
   const createButton = document.getElementById("orchestratorCreate");
   const completeButton = document.getElementById("orchestratorComplete");
   const addTasksButton = document.getElementById("orchestratorAddTasks");
-  const summaryNode = document.getElementById("orchestratorSummary");
-  if (!goal || !evidence || !status || !progress || !stagesNode || !createButton || !completeButton || !addTasksButton || !summaryNode) return;
+  const summaryNode = document.getElementById("orchestratorSummary");\n  const priorityNode = document.getElementById("orchestratorPriorities");
+  if (!goal || !evidence || !status || !progress || !stagesNode || !createButton || !completeButton || !addTasksButton || !summaryNode || !priorityNode) return;
   let workflow = load();
   let selectedStage = null;
   function load() {
@@ -43,7 +43,7 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
       return;
     }
     const summary = summarizeDevelopmentWorkflow(workflow);
-    summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle;
+    const health = analyzeWorkflowBlockers(workflow);\n    summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้");\n    priorityNode.replaceChildren();\n    const prioritized = prioritizeDevelopmentTasks(workflow.planSteps);\n    prioritized.forEach((task, index) => {\n      const line = document.createElement("p"); line.className = "small muted";\n      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason;\n      priorityNode.append(line);\n    });\n    health.blockers.forEach(blocker => {\n      const line = document.createElement("p"); line.className = "small";\n      line.textContent = "ติดขัด: " + blocker.summary + " · " + blocker.recommendation;\n      priorityNode.append(line);\n    });
     progress.textContent = summary.progressPercent + "%";
     completeButton.disabled = !summary.nextStage;
     addTasksButton.disabled = !workflow.planSteps.length;
@@ -82,7 +82,7 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
   addTasksButton.addEventListener("click", () => {
     if (!workflow || !workflow.planSteps.length) return;
     window.dispatchEvent(new CustomEvent("universe:plan-ready", {
-      detail: { message: workflow.goal, steps: workflow.planSteps }
+      detail: { message: workflow.goal, steps: prioritizeDevelopmentTasks(workflow.planSteps).map(item => item.title) }
     }));
     setStatus("ส่งแผนไป Task Manager แล้ว · ตรวจรายการก่อนเพิ่มงาน", "wait");
   });
@@ -109,7 +109,7 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
   window.addEventListener("universe:ci-result", event => handleAutomatedEvidence("regression-tests", event));
   window.addEventListener("universe:plan-ready", event => {
     const detail = event.detail || {};
-    const steps = Array.isArray(detail.steps) ? detail.steps.map(item => String(item).trim()).filter(Boolean).slice(0, 12) : [];
+    const steps = Array.isArray(detail.steps) ? prioritizeDevelopmentTasks(detail.steps).map(item => item.title).slice(0, 12) : [];
     if (!steps.length) return;
     if (!workflow) {
       const result = createDevelopmentWorkflow({ goal: detail.message || "งานจาก AI Command Center", planSteps: steps });
