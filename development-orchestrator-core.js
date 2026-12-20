@@ -73,3 +73,22 @@ export function summarizeDevelopmentWorkflow(workflow) {
     status: completed === stages.length && stages.length ? "completed" : completed ? "in_progress" : "ready"
   };
 }
+
+const AUTOMATED_STAGE_TYPES = Object.freeze({
+  "patch-validation": "patch-validation",
+  "code-review": "code-review",
+  "regression-tests": "ci"
+});
+
+export function applyAutomatedWorkflowEvidence(workflow, { type, success, summary, reference = "", completedAt = new Date().toISOString() } = {}) {
+  const stageId = AUTOMATED_STAGE_TYPES[String(type || "")];
+  if (!stageId) return { valid: false, reason: "ไม่รองรับชนิดหลักฐานอัตโนมัตินี้" };
+  if (success !== true) return { valid: false, reason: "ผลตรวจไม่ผ่าน จึงไม่เลื่อน Workflow" };
+  const current = Array.isArray(workflow?.stages) ? workflow.stages.find(stage => stage.status === "ready") : null;
+  if (!current || current.id !== stageId) return { valid: false, reason: "หลักฐานนี้ยังไม่ตรงกับขั้นตอนที่กำลังรอ" };
+  const detail = clean(summary, 300);
+  const url = clean(reference, 300);
+  if (detail.length < 4) return { valid: false, reason: "หลักฐานสรุปสั้นเกินไป" };
+  const proof = url ? detail + " · " + url : detail;
+  return completeDevelopmentStage(workflow, stageId, proof, completedAt);
+}
