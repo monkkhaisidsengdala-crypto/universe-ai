@@ -12,7 +12,8 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
   const completeButton = document.getElementById("orchestratorComplete");
   const addTasksButton = document.getElementById("orchestratorAddTasks");
   const summaryNode = document.getElementById("orchestratorSummary");
-  const priorityNode = document.getElementById("orchestratorPriorities");\n  const historyNode = document.getElementById("orchestratorHistory");
+  const priorityNode = document.getElementById("orchestratorPriorities");
+  const historyNode = document.getElementById("orchestratorHistory");
   if (!goal || !evidence || !status || !progress || !stagesNode || !createButton || !completeButton || !addTasksButton || !summaryNode || !priorityNode || !historyNode) return;
   let workflow = load();
   let selectedStage = null;
@@ -53,7 +54,14 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
       line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason;
       priorityNode.append(line);
     });
-    const gateHistory = summarizeGateHistory(workflow);\n    historyNode.replaceChildren();\n    const historySummary = document.createElement("p"); historySummary.className = "small muted";\n    historySummary.textContent = "ตรวจผ่าน " + gateHistory.verified + " · แก้ปัญหาแล้ว " + gateHistory.resolved + " · ยังเปิดอยู่ " + gateHistory.open;\n    historyNode.append(historySummary);\n    gateHistory.recurringPatterns.forEach(pattern => { const line = document.createElement("p"); line.className = "small"; line.textContent = "พบรูปแบบซ้ำ: " + pattern; historyNode.append(line); });\n    gateHistory.recent.forEach(item => { const line = document.createElement("p"); line.className = "small muted"; line.textContent = item.status + " · " + item.stage + " · " + item.summary + (item.resolution ? " → " + item.resolution : ""); historyNode.append(line); });\n    health.blockers.forEach(blocker => {
+    const gateHistory = summarizeGateHistory(workflow);
+    historyNode.replaceChildren();
+    const historySummary = document.createElement("p"); historySummary.className = "small muted";
+    historySummary.textContent = "ตรวจผ่าน " + gateHistory.verified + " · แก้ปัญหาแล้ว " + gateHistory.resolved + " · ยังเปิดอยู่ " + gateHistory.open;
+    historyNode.append(historySummary);
+    gateHistory.recurringPatterns.forEach(pattern => { const line = document.createElement("p"); line.className = "small"; line.textContent = "พบรูปแบบซ้ำ: " + pattern; historyNode.append(line); });
+    gateHistory.recent.forEach(item => { const line = document.createElement("p"); line.className = "small muted"; line.textContent = item.status + " · " + item.stage + " · " + item.summary + (item.resolution ? " → " + item.resolution : ""); historyNode.append(line); });
+    health.blockers.forEach(blocker => {
       const line = document.createElement("p"); line.className = "small";
       line.textContent = "ติดขัด: " + blocker.summary + " · " + blocker.recommendation;
       priorityNode.append(line);
