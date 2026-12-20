@@ -1354,7 +1354,7 @@ async function handleKnowledgeReview(request, env, requestId) {
       let changes = 0, versionCreated = false, versioningUnavailable = false;
       if (action === "approve") {
         const update = env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review");
-        const snapshot = env.DB.prepare("INSERT INTO knowledge_versions (id,knowledge_id,version,title,content,source,category,confidence,status,change_type) SELECT ?,id,(SELECT COALESCE(MAX(version),0)+1 FROM knowledge_versions WHERE knowledge_id=knowledge.id),title,content,source,category,confidence,status,'approved' FROM knowledge WHERE id=? AND status='approved'").bind(crypto.randomUUID(),id);
+        const snapshot = env.DB.prepare("INSERT INTO knowledge_versions (id,knowledge_id,version,title,content,source,category,confidence,status,change_type) SELECT ?,id,(SELECT COALESCE(MAX(version),0)+1 FROM knowledge_versions WHERE knowledge_id=knowledge.id),title,content,source,category,confidence,status,'approved' FROM knowledge WHERE id=? AND status='approved' AND NOT EXISTS (SELECT 1 FROM knowledge_versions WHERE knowledge_id=knowledge.id)").bind(crypto.randomUUID(),id);
         try {
           const results = await env.DB.batch([update,snapshot]);
           changes = Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
