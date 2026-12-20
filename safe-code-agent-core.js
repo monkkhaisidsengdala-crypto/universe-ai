@@ -6,7 +6,7 @@ export function reviewSafeCodeProposal({patch,sources=[]}={}) {
   if(!Array.isArray(sources))return {valid:false,status:"blocked",error:"SOURCE_INVENTORY_INVALID",message:"Source inventory ต้องเป็น array"};
   const bounded=sources.slice(0,100).map(item=>({path:item.path,content:item.content}));
   const report=runPatchEngineeringPipeline(patch,bounded,{executionReport:null});
-  if(!report.valid)return {valid:false,status:"blocked",stage:report.stage,reason:report.reason,validation:report.validation,summary:formatPatchEngineeringPipeline(report),executionEnabled:false,repositoryMutationPerformed:false};
+  if(!report.valid)return {valid:false,status:"blocked",stage:report.stage,reason:report.reason,validation:report.validation,sandbox:report.sandbox,summary:formatPatchEngineeringPipeline(report),executionEnabled:false,repositoryMutationPerformed:false};
   const impact=report.impact?.level||"unknown";
   const scope=report.validation.files.some(path=>path.startsWith(".github/")||path.startsWith("migrations/")||path==="wrangler.toml"||path==="package.json")
     ?"github.repository.write":"github.pull_request.create";
