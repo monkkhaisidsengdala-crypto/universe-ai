@@ -1389,6 +1389,25 @@ function detectKnowledgeDuplicates(items){const rows=Array.isArray(items)?items.
 
 
 
+
+async function handleKnowledgeVersionRollback(request,env,requestId){
+  if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
+  let body;try{body=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,requestId);}
+  const id=text(body.knowledgeId,100),version=Number(body.version);
+  if(!id||!Number.isSafeInteger(version)||version<1||body.confirm!=="ROLLBACK")return json({success:false,error:"ROLLBACK_CONFIRMATION_REQUIRED",message:"ต้องระบุ knowledgeId, version และ confirm เป็น ROLLBACK"},400,requestId);
+  try{
+    const update=env.DB.prepare("UPDATE knowledge SET title=(SELECT title FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved'),content=(SELECT content FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved'),source=(SELECT source FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved'),category=(SELECT category FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved'),confidence=(SELECT confidence FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved'),status='approved' WHERE id=? AND EXISTS (SELECT 1 FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved')").bind(id,version,id,version,id,version,id,version,id,version,id,id,version);
+    const snapshot=env.DB.prepare("INSERT INTO knowledge_versions (id,knowledge_id,version,title,content,source,category,confidence,status,change_type) SELECT ?,id,(SELECT COALESCE(MAX(version),0)+1 FROM knowledge_versions WHERE knowledge_id=?),title,content,source,category,confidence,status,'rollback' FROM knowledge WHERE id=? AND EXISTS (SELECT 1 FROM knowledge_versions WHERE knowledge_id=? AND version=? AND status='approved')").bind(crypto.randomUUID(),id,id,id,version);
+    const results=await env.DB.batch([update,snapshot]);
+    const changes=Number(results?.[0]?.meta?.changes??results?.[0]?.changes??0);
+    if(!changes)return json({success:false,error:"VERSION_NOT_FOUND",message:"ไม่พบความรู้หรือเวอร์ชันที่อนุมัติแล้ว"},404,requestId);
+    const created=Number(results?.[1]?.meta?.changes??results?.[1]?.changes??0);
+    if(!created)throw new Error("rollback_snapshot_not_created");
+    return json({success:true,knowledgeId:id,restoredFromVersion:version,changeType:"rollback",newVersionCreated:true,historyPreserved:true},200,requestId);
+  }catch(e){console.error("knowledge_version_rollback_failed",requestId,safeError(e));return json({success:false,error:"VERSION_ROLLBACK_FAILED",message:"ไม่สามารถย้อนเวอร์ชันได้ กรุณาตรวจสอบว่าติดตั้ง migration 0005 แล้ว"},500,requestId);}
+}
+
 async function handleKnowledgeVersionDiff(request,env,requestId){
   if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
@@ -1535,6 +1554,7 @@ export default {
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
+      if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
       if (url.pathname === "/api/core/assess" && request.method === "POST") {
