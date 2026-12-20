@@ -45,17 +45,17 @@ No migration should proceed until backup evidence and target identity are record
 
 ## Phase 2 — apply migrations in order
 
-Use the confirmed database name and the exact production target. First inspect Wrangler's current CLI help and account selection; then apply one file at a time, reviewing the output after each step:
+Use the confirmed production target and Wrangler configuration. First inspect the pending migration list and confirm that migrations 0007–0009 are the only pending migrations in the intended sequence; confirm all earlier migrations are already recorded. The D1 migration ledger is the provenance source and uses the configured bookkeeping table (default: `d1_migrations`).
 
 ```sh
-npx wrangler d1 execute universe-ai-memory --remote --file=migrations/0007_approval_gateway.sql
-npx wrangler d1 execute universe-ai-memory --remote --file=migrations/0008_patch_bound_approvals.sql
-npx wrangler d1 execute universe-ai-memory --remote --file=migrations/0009_approval_audit_hash_chain.sql
+npx wrangler d1 migrations list universe-ai-memory --remote
+npx wrangler d1 migrations apply universe-ai-memory --remote
+npx wrangler d1 migrations list universe-ai-memory --remote
 ```
 
-These commands are operational examples, **not an instruction to run now**. Use them only after Phase 0–1 are signed off. Do not batch all three into one opaque operation. Stop immediately on any SQL error, unexpected row/table state, or account/database mismatch. Do not retry migration 0008 until its columns have been inspected individually.
+These commands are operational examples, **not an instruction to run now**. Use them only after Phase 0–1 are signed off and the pending list has been independently reviewed. Wrangler applies pending migrations in numeric order and records their names in `d1_migrations`; it does not provide a safe single-file apply option for this sequence. Stop if any migration other than 0007–0009 is pending, if an earlier migration is unrecorded, or if the live schema suggests any of these migrations was manually/partially applied. Migration 0008 is non-idempotent; do not retry it blindly.
 
-After each migration, capture command output and query the resulting schema before continuing.
+After the apply operation, capture the command output and verify that the D1 migration ledger records the exact filenames `0007_approval_gateway.sql`, `0008_patch_bound_approvals.sql`, and `0009_approval_audit_hash_chain.sql`. Then query the resulting schema. Never manually insert bookkeeping rows to manufacture provenance.
 
 ## Phase 3 — verify schema readiness
 
@@ -64,6 +64,7 @@ Run the repository's readiness endpoint/check against the same D1 binding and de
 Expected conditions:
 
 - D1 binding responds to `SELECT 1`.
+- The configured D1 migration bookkeeping table records all three exact migration filenames; missing ledger entries are a hard failure, even if the schema objects appear to exist.
 - Migration 0007 tables and columns exist.
 - Migration 0008 patch-binding columns exist.
 - Migration 0009 chain head and entry tables exist.
@@ -74,7 +75,7 @@ Expected conditions:
 
 If the chain head is non-zero, do not expect genesis readiness; investigate and use the full chain verifier. Never reset the head or delete entries to make the check pass.
 
-The readiness check verifies the observed schema shape and empty-chain baseline. It cannot prove migration provenance, backup validity, correct Cloudflare account selection, or human approval.
+The readiness check verifies the observed schema shape, D1 migration-ledger provenance, and empty-chain baseline. It cannot prove backup validity, correct Cloudflare account selection, or human approval. A green result is not activation authorization.
 
 ## Phase 4 — functional verification before any activation decision
 
