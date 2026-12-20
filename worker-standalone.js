@@ -438,33 +438,37 @@ function safeError(error) {
 async function retrieveKnowledge(db, message) {
   const analysis = analyzeQuery(message);
   if (!analysis.success) return [];
-  const terms = analysis.searchTerms.slice(0, 12);
-  if (!terms.length) return [];
-  const where = terms.map(() => "(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')").join(" OR ");
-  const params = [];
-  for (const term of terms) {
-    const escaped = term.replace(/[\\%_]/g, "\\$&");
-    params.push("%" + escaped + "%", "%" + escaped + "%");
-  }
-  const result = await db.prepare(
-    "SELECT id,title,content,source,category,confidence FROM knowledge " +
-    "WHERE status='approved' AND (" + where + ") " +
-    "ORDER BY confidence DESC LIMIT 8"
-  ).bind(...params).all();
-  if (result.results?.length) return result.results;
 
-  // Fallback: search individual English identifiers in mixed Thai/English questions.
-  const identifiers = [...new Set(message.toLowerCase().match(/[a-z0-9]{2,}/g) || [])].slice(0, 12);
-  if (!identifiers.length) return [];
-  const fallbackWhere = identifiers.map(() => "(LOWER(title) LIKE ? OR LOWER(content) LIKE ?)").join(" OR ");
-  const fallbackParams = [];
-  for (const term of identifiers) fallbackParams.push("%" + term + "%", "%" + term + "%");
-  const fallback = await db.prepare(
-    "SELECT id,title,content,source,category,confidence FROM knowledge " +
-    "WHERE status='approved' AND (" + fallbackWhere + ") " +
-    "ORDER BY confidence DESC LIMIT 8"
-  ).bind(...fallbackParams).all();
-  return fallback.results || [];
+  // Use instr() instead of LIKE: it avoids SQLite LIKE pattern complexity
+  // and wildcard escaping issues for long Thai/English mixed queries.
+  const terms = [...new Set(
+    analysis.searchTerms
+      .map(term => String(term).trim().slice(0, 64))
+      .filter(term => term.length >= 2)
+  )].slice(0, 8);
+
+  const search = async (items) => {
+    if (!items.length) return [];
+    const where = items.map(() => "(instr(lower(title), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0)").join(" OR ");
+    const params = [];
+    for (const term of items) params.push(term, term);
+    const result = await db.prepare(
+      "SELECT id,title,content,source,category,confidence FROM knowledge " +
+      "WHERE status='approved' AND (" + where + ") " +
+      "ORDER BY confidence DESC LIMIT 8"
+    ).bind(...params).all();
+    return result.results || [];
+  };
+
+  const primary = await search(terms);
+  if (primary.length) return primary;
+
+  // Fallback for mixed Thai/English questions: search short Latin identifiers.
+  const identifiers = [...new Set(
+    (String(message).toLowerCase().match(/[a-z0-9]{2,}/g) || [])
+      .map(term => term.slice(0, 64))
+  )].slice(0, 8);
+  return await search(identifiers);
 }
 
 async function handleChat(request, env, requestId) {
