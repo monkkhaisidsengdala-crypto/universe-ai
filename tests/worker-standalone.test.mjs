@@ -1499,7 +1499,7 @@ test("approval review is single-use and replay cannot execute an action", async 
   let batchCalls=0;
   const batches=[];
   const db={
-    prepare(sql){return {bind(...values){return {sql,values,first:async()=>({scope:"cloudflare.deploy",base_commit_sha:null,target_branch:null})};}};},
+    prepare(sql){return {bind(...values){return {sql,values,first:async()=>({scope:"cloudflare.deploy",base_commit_sha:"b".repeat(40),target_branch:"main",patch_sha256:"a".repeat(64),files_json:JSON.stringify(["src/approved.js"])})};}};},
     async batch(items){
       batchCalls++;
       batches.push(items);
@@ -1527,6 +1527,12 @@ test("approval review is single-use and replay cannot execute an action", async 
   assert.equal(batchCalls,2);
   assert.match(batches[0][0].sql,/status='pending' AND expires_at>\?/);
   assert.match(batches[0][1].sql,/INSERT INTO approval_audit_log/);
+  const auditDetails=JSON.parse(batches[0][1].values[4]);
+  assert.equal(auditDetails.scope,"cloudflare.deploy");
+  assert.equal(auditDetails.patchSha256,"a".repeat(64));
+  assert.equal(auditDetails.baseCommitSha,"b".repeat(40));
+  assert.equal(auditDetails.branch,"main");
+  assert.deepEqual(auditDetails.files,["src/approved.js"]);
 });
 
 
