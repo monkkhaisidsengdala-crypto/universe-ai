@@ -6,6 +6,7 @@ import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 import { prepareApprovalAuditChainAppend, verifyApprovalAuditChainRows } from "./approval-audit-chain-store.js";
+import { checkApprovalAuditChainReadiness } from "./approval-audit-readiness-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -2405,6 +2406,10 @@ export default {
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
       if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
       if (url.pathname === "/api/code-agent/review" && request.method === "POST") return handleSafeCodeReview(request,requestId);
+      if (url.pathname === "/api/approvals/readiness" && request.method === "GET") {
+        const readiness=await checkApprovalAuditChainReadiness(env.DB,{chainEnabled:env.APPROVAL_AUDIT_CHAIN_ENABLED==="true"});
+        return json(readiness,readiness.ready?200:503,requestId);
+      }
       if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
