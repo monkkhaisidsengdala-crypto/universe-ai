@@ -10,18 +10,21 @@ const isSafeApprovalPath = value => {
  return value.split("/").every(part=>part&&part!=="."&&part!==".."&&part.toLowerCase()!==".git");
 };
 export function validateApprovalRequest(input={}) {
- const scope=String(input.scope??"").trim(),resource=String(input.resource??"").trim(),reason=String(input.reason??"").trim();
- const expiresInHours=input.expiresInHours===undefined?24:Number(input.expiresInHours);
+ if(!input||typeof input!=="object"||Array.isArray(input))return {success:false,error:"INVALID_APPROVAL_REQUEST",message:"รูปแบบคำขออนุมัติไม่ถูกต้อง"};
+ if(typeof input.scope!=="string"||typeof input.resource!=="string"||typeof input.reason!=="string")return {success:false,error:"INVALID_APPROVAL_REQUEST",message:"Scope, Resource และ Reason ต้องเป็นข้อความ"};
+ const scope=input.scope.trim(),resource=input.resource.trim(),reason=input.reason.trim();
+ const expiresInHours=input.expiresInHours===undefined?24:input.expiresInHours;
  if(!APPROVAL_SCOPES.includes(scope))return {success:false,error:"APPROVAL_SCOPE_NOT_ALLOWED",message:"ขอบเขตสิทธิ์นี้ไม่ได้อยู่ในรายการที่อนุญาต"};
  if(!resource||resource.length>300||/[\u0000-\u001f]/.test(resource))return {success:false,error:"INVALID_APPROVAL_RESOURCE",message:"ต้องระบุทรัพยากรที่ต้องการและมีความยาวไม่เกิน 300 ตัวอักษร"};
  if(reason.length<10||reason.length>1000)return {success:false,error:"INVALID_APPROVAL_REASON",message:"เหตุผลต้องมีความยาว 10–1000 ตัวอักษร"};
  if(!Number.isInteger(expiresInHours)||expiresInHours<1||expiresInHours>24)return {success:false,error:"INVALID_APPROVAL_EXPIRY",message:"ระยะเวลาอนุมัติต้องอยู่ระหว่าง 1 ถึง 24 ชั่วโมง"};
  const request={scope,resource,reason,expiresInHours};
  if(PATCH_SCOPES.has(scope)){
-  const patchSha256=String(input.patchSha256??"").toLowerCase(),baseCommitSha=String(input.baseCommitSha??"").toLowerCase(),branch=String(input.branch??"").trim();
+  if(typeof input.patchSha256!=="string"||typeof input.baseCommitSha!=="string"||typeof input.branch!=="string")return {success:false,error:"INVALID_PATCH_METADATA",message:"Digest, Base Commit และ Branch ต้องเป็นข้อความ"};
+  const patchSha256=input.patchSha256.toLowerCase(),baseCommitSha=input.baseCommitSha.toLowerCase(),branch=input.branch;
   const rawFiles=Array.isArray(input.files)?input.files:[];
-  if(rawFiles.some(file=>typeof file!=="string"))return {success:false,error:"INVALID_PATCH_FILES",message:"รายการไฟล์ต้องเป็นข้อความ"};
-  const files=rawFiles.map(file=>file.trim()).sort();
+  if(rawFiles.some(file=>typeof file!=="string"||file!==file.trim()))return {success:false,error:"INVALID_PATCH_FILES",message:"รายการไฟล์ต้องเป็นข้อความที่ไม่มีช่องว่างส่วนเกิน"};
+  const files=[...rawFiles].sort();
   if(new Set(files).size!==files.length)return {success:false,error:"INVALID_PATCH_FILES",message:"รายการไฟล์ต้องไม่มีรายการซ้ำ"};
   if(!/^[a-f0-9]{64}$/.test(patchSha256))return {success:false,error:"INVALID_PATCH_DIGEST",message:"ต้องระบุ SHA-256 digest ของ Patch"};
   if(!/^[a-f0-9]{40}$/.test(baseCommitSha))return {success:false,error:"INVALID_BASE_COMMIT",message:"ต้องระบุ Base Commit SHA เต็ม 40 ตัวอักษร"};
