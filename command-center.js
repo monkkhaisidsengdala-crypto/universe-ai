@@ -10,6 +10,7 @@
   const sendButton = byId('aiCommandSend');
   const planButton = byId('aiCommandPlanButton');
   const voiceButton = byId('aiCommandVoice');
+  const voiceLanguage = byId('aiCommandVoiceLanguage');
   if (!composer || !transcript || !status || !sendButton || !planButton) return;
 
   const history = [];
@@ -104,12 +105,13 @@
       setStatus('คำสั่งยาวเกิน 12,000 ตัวอักษร', 'error');
       return;
     }
+    const priorHistory = history.slice(-8);
     composer.value = '';
     appendMessage('user', message);
     history.push({ role: 'user', content: message });
     setBusy(true);
     try {
-      const data = await post('/api/chat', { message, history: history.slice(-8) });
+      const data = await post('/api/chat', { message, history: priorHistory });
       const answer = data.answer || data.reply || data.response;
       if (!answer) throw new Error('AI ไม่ได้ส่งคำตอบกลับมา');
       appendMessage('assistant', answer, [
@@ -153,7 +155,10 @@
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SpeechRecognition && voiceButton) {
     recognition = new SpeechRecognition();
-    recognition.lang = 'th-TH';
+    recognition.lang = voiceLanguage?.value || 'th-TH';
+    voiceLanguage?.addEventListener('change', () => {
+      if (!listening) recognition.lang = voiceLanguage.value;
+    });
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.onstart = () => {
