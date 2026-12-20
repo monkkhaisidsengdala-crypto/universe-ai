@@ -25,14 +25,14 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <div class="card"><div class="muted small">เวอร์ชัน Worker ที่ยืนยันล่าสุด</div><div class="metric" id="overviewVersion">ตรวจสอบสด</div><div class="small muted">Production health จาก Worker API</div></div>
 <div class="card"><div class="muted small">Pull Request ที่กำลังทำ</div><div class="metric">1</div><div class="small muted">PR #8 · รอแก้ Worker build</div></div>
 <div class="card"><div class="muted small">GitHub Actions PR #8</div><div class="metric">ผ่าน</div><div class="small muted">ชุดทดสอบผ่าน · Worker build ยังล้มเหลว</div></div>
-<div class="card"><div class="muted small">Worker Preview ของ PR #8</div><div class="metric" style="color:var(--red)">ล้มเหลว</div><div class="small muted">ยังไม่ Deploy · ต้องตรวจ build logs</div></div>
+<div class="card"><div class="muted small">Worker Build ของ PR #8 (แยกจาก main)</div><div class="metric" style="color:var(--red)">ล้มเหลว</div><div class="small muted">Build ของ PR แยกยังไม่ผ่าน · ไม่ใช่สถานะ Production main</div></div>
 </div>
 <h2 class="section-title">ความคืบหน้าตามระยะ</h2><div class="card"><div class="rowline"><b>ระยะ 1 · Developer Studio & Dashboard</b><b>35%</b></div><div class="bar"><i style="width:35%"></i></div><div class="muted small">โครงสร้างและเมนู Dashboard เริ่มสร้างแล้ว · Live data, authentication และการเชื่อม GitHub ยังไม่เสร็จ</div></div>
 <div class="split" style="margin-top:12px"><div class="card"><h3>งานที่ต้องทำถัดไป</h3><div class="tasks">
-<div class="task"><div class="rowline"><b>1.1 ตรวจ CI/แก้ PR #8</b><span class="status wait">กำลังตรวจ</span></div><p>ยืนยัน workflow หลัง commit ล่าสุด และแก้ Worker preview failure</p></div>
-<div class="task"><div class="rowline"><b>1.2 สร้าง Developer Studio</b><span class="status wait">กำลังพัฒนา</span></div><p>เพิ่มหน้า Dashboard แยกจากหน้าแชต พร้อม Roadmap และเมนู</p></div>
-<div class="task"><div class="rowline"><b>1.3 Live Monitor API</b><span class="status todo">ยังไม่เริ่ม</span></div><p>ดึงสถานะ health, metrics, PR และ CI โดยไม่เปิดเผย secrets</p></div>
-<div class="task"><div class="rowline"><b>1.4 Developer authentication</b><span class="status todo">ยังไม่เริ่ม</span></div><p>ล็อกส่วนแก้ไขโค้ด/คำสั่ง/อนุมัติ ไม่ใช้ profileId แทนการยืนยันตัวตน</p></div>
+<div class="task"><div class="rowline"><b>1.1 PR #8 · Proposal Intake</b><span class="status wait">พักไว้</span></div><p>Worker Build ของ PR แยกยังล้มเหลว · ไม่กระทบ main Production และจะไม่ใช้ Preview workflow</p></div>
+<div class="task"><div class="rowline"><b>1.2 Developer Studio & Command Console</b><span class="status ok">เสร็จใน main</span></div><p>Dashboard, 13 เมนู, Command Lab และคำสั่งแบบ allowlist อยู่บน main แล้ว</p></div>
+<div class="task"><div class="rowline"><b>1.3 Live System & GitHub Monitor</b><span class="status ok">เชื่อมต่อแล้ว</span></div><p>อ่าน Worker health, performance metrics, main commit, CI/Build checks และรายการ PR</p></div>
+<div class="task"><div class="rowline"><b>1.4 Patch Draft & LCS Diff</b><span class="status ok">เสร็จใน main</span></div><p>อ่านไฟล์จาก main, แก้ฉบับร่างในเครื่อง, เปรียบเทียบการเพิ่ม/ลบด้วย LCS แบบจำกัดทรัพยากร · Authenticator พักไว้ก่อน</p></div>
 </div></div><div class="card"><h3>หลักการรายงานสถานะ</h3><div class="tasks"><div class="task"><b>ผ่านการทดสอบ</b><p>มีผล CI หรือ test output ยืนยัน</p></div><div class="task"><b>Merge แล้ว</b><p>โค้ดรวมใน main แต่ยังไม่ถือว่าอยู่ Production</p></div><div class="task"><b>Deploy แล้ว</b><p>ต้องมี deployment record หรือ health response ยืนยัน</p></div><div class="task"><b>เปอร์เซ็นต์</b><p>คำนวณจากงานย่อยที่มีหลักฐาน ไม่ใช่การคาดเดาความสามารถ AI</p></div></div></div></div>
 </section>
 <section id="roadmap" class="panel hidden"><h2 class="section-title">Roadmap หลัก</h2><div class="road">
