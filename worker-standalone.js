@@ -1,6 +1,6 @@
 import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "./task-progress-core.js";
 import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestrator.js";
-import { fetchGitHubReadSnapshot, compareGitHubCommits } from "./github-read-adapter.js";
+import { fetchGitHubReadSnapshot, compareGitHubCommits, verifyGitHubBranchBase } from "./github-read-adapter.js";
 import { validateApprovalRequest } from "./approval-gateway-core.js";
 import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
@@ -1543,6 +1543,8 @@ async function handleApprovals(request,env,requestId) {
     if(parsed.request.patchSha256) {
       const binding=await verifyApprovalPatchBinding({patch:body.patch,patchSha256:parsed.request.patchSha256,files:parsed.request.files});
       if(!binding.success)return json({success:false,error:binding.error,message:"เนื้อหา Patch หรือรายการไฟล์ไม่ตรงกับข้อมูลที่ขออนุมัติ"},409,requestId);
+      const branchCheck=await verifyGitHubBranchBase(parsed.request.branch,parsed.request.baseCommitSha,{token:env.GITHUB_TOKEN||env.GITHUB_READ_TOKEN||""});
+      if(!branchCheck.success)return json({success:false,error:branchCheck.error,message:"Branch หรือ Base Commit ไม่ตรงกับข้อมูลปัจจุบันใน GitHub จึงไม่บันทึกคำขออนุมัติ"},409,requestId);
     }
     const item=parsed.request,now=Date.now(),id=crypto.randomUUID(),expiresAt=now+item.expiresInHours*60*60*1000;
     const insert=env.DB.prepare("INSERT INTO approval_requests (id,scope,resource,reason,status,created_at,expires_at,patch_sha256,base_commit_sha,target_branch,files_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.scope,item.resource,item.reason,"pending",now,expiresAt,item.patchSha256||null,item.baseCommitSha||null,item.branch||null,item.files?JSON.stringify(item.files):null);
