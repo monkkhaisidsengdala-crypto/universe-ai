@@ -508,7 +508,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "4.7.0";
+const VERSION = "4.8.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -919,6 +919,7 @@ async function handleCorePlan(request, env, requestId) {
 }
 
 async function handleChat(request, env, requestId) {
+  const requestStartedAt = performance.now();
   if (!env.GEMINI_API_KEY) return json({ success:false, error:"CONFIG_MISSING", message:"GEMINI_API_KEY is not configured" }, 500, requestId);
   let body;
   try { body = await request.json(); }
@@ -939,6 +940,7 @@ async function handleChat(request, env, requestId) {
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
   let knowledgeError = null;
 
+  const databaseStartedAt = performance.now();
   if (env.DB) {
     if (profileId && rememberMatch && rememberMatch[1].trim()) {
       try {
@@ -972,6 +974,8 @@ async function handleChat(request, env, requestId) {
     }
   }
 
+  const databaseMs = Math.round((performance.now() - databaseStartedAt) * 100) / 100;
+  const cognitionStartedAt = performance.now();
   const cognition = prepareCognition({ message, memories, history });
   if (!cognition.success) return json({ success:false, error:"COGNITION_INPUT_INVALID", message:cognition.error }, 400, requestId);
 
@@ -1021,6 +1025,8 @@ async function handleChat(request, env, requestId) {
   ].join("\n");
 
   contents.push({ role:"user", parts:[{ text:prompt }] });
+  const cognitionAndPromptMs = Math.round((performance.now() - cognitionStartedAt) * 100) / 100;
+  const geminiStartedAt = performance.now();
   let upstream;
   try {
     upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent", {
@@ -1038,6 +1044,7 @@ async function handleChat(request, env, requestId) {
     return json({ success:false, error:"UPSTREAM_UNREACHABLE", message:"เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่", detail:safeError(error) }, 502, requestId);
   }
 
+  const geminiRequestMs = Math.round((performance.now() - geminiStartedAt) * 100) / 100;
   let data;
   try { data = await upstream.json(); }
   catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
@@ -1056,9 +1063,18 @@ async function handleChat(request, env, requestId) {
     const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "EMPTY_RESPONSE";
     return json({ success:false, error:"EMPTY_MODEL_RESPONSE", message:"โมเดลไม่ส่งข้อความคำตอบ", reason }, 502, requestId);
   }
+  const evaluationStartedAt = performance.now();
   const review = reviewResponse({ answer, message });
   const evidenceAssessment = assessEvidenceSupport(answer, memories);
   const evidenceFreshness = { staleCount: evidenceSources.filter(item => item.freshness === "stale").length, unknownDateCount: evidenceSources.filter(item => item.freshness === "unknown").length };
+  const evaluationMs = Math.round((performance.now() - evaluationStartedAt) * 100) / 100;
+  const performanceMetrics = {
+    databaseMs,
+    cognitionAndPromptMs,
+    geminiRequestMs,
+    evaluationMs,
+    totalMs: Math.round((performance.now() - requestStartedAt) * 100) / 100
+  };
   return json({
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
@@ -1066,6 +1082,7 @@ async function handleChat(request, env, requestId) {
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
     generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"task_adaptive" },
+    performanceMetrics,
     reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     evidenceSources, evidenceAssessment, evidenceFreshness,
     review
