@@ -46,8 +46,8 @@ test("recommends regression tests when source changes omit tests", () => {
 
 test("rejects empty, oversized, duplicate and excessive-file patches", () => {
   assert.equal(analyzePatchImpact("").validInput, false);
-  assert.equal(analyzePatchImpact("x".repeat(24001)).validInput, false);
+  assert.equal(analyzePatchImpact("x".repeat(256 * 1024 + 1)).validInput, false);
   assert.equal(analyzePatchImpact(makePatch("src/a.js") + "\n" + makePatch("src/a.js")).validInput, false);
-  const many = Array.from({ length: 9 }, (_, i) => makePatch(`src/${i}.js`)).join("\n");
+  const many = Array.from({ length: 51 }, (_, i) => makePatch(`src/${i}.js`)).join("\n");
   assert.equal(analyzePatchImpact(many).validInput, false);
 });
