@@ -1,12 +1,12 @@
 const MAX_TEXT = 1200;
 const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /((?:api[_-]?key|secret|password|token|authorization)\\s*[:=]\\s*)[^\\s,;]+/gi,
-  /Bearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /((?:api[_-]?key|secret|password|token|authorization)\s*[:=]\s*)[^\s,;]+/gi,
+  /Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi
 ];
 
 function clean(value) {
-  let text = String(value ?? "").replace(/\\u001b\\[[0-9;]*m/g, "").replace(/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]/g, " ");
+  let text = String(value ?? "").replace(/\u001b\[[0-9;]*m/g, "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, " ");
   for (const pattern of SECRET_PATTERNS) text = text.replace(pattern, "[REDACTED]");
   return text.slice(0, MAX_TEXT);
 }
@@ -30,8 +30,8 @@ export function analyzeTestRootCause({ selectedResult = null, fullResult = null,
   const failures = [];
   for (const run of runs) {
     if (!run.result || run.result.status === 0) continue;
-    const output = clean([run.result.stderr, run.result.stdout].filter(Boolean).join("\\n"));
-    const lines = output.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
+    const output = clean([run.result.stderr, run.result.stdout].filter(Boolean).join("\n"));
+    const lines = output.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const errorLines = lines.filter(line => /(?:not ok |Error:|AssertionError|TypeError|SyntaxError|failed|timed out|ECONN|EACCES)/i.test(line)).slice(-8);
     failures.push({
       stage: run.stage,
