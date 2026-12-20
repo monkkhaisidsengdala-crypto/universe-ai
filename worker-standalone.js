@@ -2407,11 +2407,16 @@ export default {
       if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
       if (url.pathname === "/api/code-agent/review" && request.method === "POST") return handleSafeCodeReview(request,requestId);
       if (url.pathname === "/api/approvals/readiness" && request.method === "GET") {
+        const noStoreJson = (data, status) => {
+          const response = json(data, status, requestId);
+          response.headers.set("Cache-Control", "no-store");
+          return response;
+        };
         if (!authorizedApprovalReviewer(request,env)) {
-          return json({success:false,error:env.APPROVAL_REVIEW_TOKEN?"UNAUTHORIZED":"APPROVAL_TOKEN_NOT_CONFIGURED"},env.APPROVAL_REVIEW_TOKEN?401:503,requestId);
+          return noStoreJson({success:false,error:env.APPROVAL_REVIEW_TOKEN?"UNAUTHORIZED":"APPROVAL_TOKEN_NOT_CONFIGURED"},env.APPROVAL_REVIEW_TOKEN?401:503);
         }
         const readiness=await checkApprovalAuditChainReadiness(env.DB,{chainEnabled:env.APPROVAL_AUDIT_CHAIN_ENABLED==="true"});
-        return json(readiness,readiness.ready?200:503,requestId);
+        return noStoreJson(readiness,readiness.ready?200:503);
       }
       if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
