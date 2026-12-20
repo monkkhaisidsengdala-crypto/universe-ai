@@ -64,3 +64,9 @@ For pull requests, the Node.js 22 job looks for the most recent successful prior
 The PR runner passes bounded stdout/stderr from the selected regression run and full test suite to `test-root-cause-core.js`. The analyzer strips ANSI/control characters, redacts several common credential patterns, keeps a small number of matching error lines, and classifies recognizable patterns such as assertion, type/null-reference, syntax, timeout, network/service, and permission failures. It records likely classes, related changed/dependent files, and suggested follow-up checks in the evidence report.
 
 This is log-pattern triage only. It does not prove the causal code path, identify a unique faulty line, or generate/apply a code fix. Secret redaction is best-effort and cannot recognize every secret format; full CI logs remain the authoritative diagnostic source and must be reviewed carefully. The analyzer does not send logs to an external AI service.
+
+## Fix proposal and regression generation
+
+The PR evidence runner now passes root-cause log classifications, changed paths, impacted dependents, and statically selected tests to `fix-proposal-core.js`. It produces bounded, category-specific review suggestions and regression test dimensions, plus acceptance criteria. The report stores these proposals for human review.
+
+This generator is deterministic guidance based on log patterns and path metadata; it is not a generative AI diagnosis, does not prove causality, and does not author or apply source patches. It does not execute the suggested test cases separately. The existing CI-selected tests and full suite remain the actual executed evidence. A maintainer must verify the diagnosis, author or review the tests, inspect the patch, and approve any change.
