@@ -11,12 +11,21 @@ import { validateUnifiedPatch } from "./developer-patch-core.js";
   if (!input || !validate || !clear || !output || !status) return;
   importAiPatch?.addEventListener("click", () => {
     const answer = aiOutput?.textContent || "";
-    const fenceStart = answer.indexOf("```");
     let candidate = "";
-    if (fenceStart >= 0) {
+    let searchFrom = 0;
+    while (searchFrom < answer.length) {
+      const fenceStart = answer.indexOf("```", searchFrom);
+      if (fenceStart < 0) break;
       const contentStart = answer.indexOf("\n", fenceStart);
       const fenceEnd = contentStart >= 0 ? answer.indexOf("```", contentStart + 1) : -1;
-      if (contentStart >= 0 && fenceEnd > contentStart) candidate = answer.slice(contentStart + 1, fenceEnd);
+      if (contentStart < 0 || fenceEnd < 0) break;
+      const block = answer.slice(contentStart + 1, fenceEnd).trim();
+      if (block.startsWith("diff --git ")) { candidate = block; break; }
+      searchFrom = fenceEnd + 3;
+    }
+    if (!candidate) {
+      const diffStart = answer.indexOf("diff --git ");
+      if (diffStart >= 0) candidate = answer.slice(diffStart);
     }
     if (!candidate) {
       const diffStart = answer.indexOf("diff --git ");
