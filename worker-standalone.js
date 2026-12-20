@@ -418,7 +418,7 @@ export function buildSemanticUnderstanding(message, history = []) {
   const semanticFrame = buildSemanticFrame(normalized, matchedIntents, constraints);
   const asksComparison = /เปรียบเทียบ|ข้อแตกต่าง|compare|versus|\\bvs\\b/i.test(normalized);
   const asksExplanation = /อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i.test(normalized);
-  const asksForEvidence = /หลักฐาน|ผลทดสอบ|รายงานผล|evidence|test result|ci result/i.test(normalized);
+  const asksForEvidence = /หลักฐาน|ผลทดสอบ|ทดสอบ|รายงานผล|evidence|test result|ci result/i.test(normalized);
   return {
     success:true,version:"1.2.0",semanticFrame,language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
     taskType,entities:entities.slice(0,12),
