@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "4.1.0");
+  assert.equal(body.version, "4.2.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -37,6 +37,11 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   assert.ok(body.features.includes("Self-Evaluation Diagnostics"));
   assert.ok(body.features.includes("Context Trust Boundaries"));
   assert.ok(body.features.includes("Strict Input Length Validation"));
+  assert.ok(body.features.includes("Error Intelligence"));
+  assert.ok(body.features.includes("Feedback-Based Improvement Proposals"));
+  assert.ok(body.features.includes("Knowledge Conflict Detection"));
+  assert.ok(body.features.includes("Continuous Quality Metrics"));
+  assert.ok(body.features.includes("Regression Protection"));
 });
 
 test("feedback summary returns aggregate-only diagnostics", async () => {
@@ -66,7 +71,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "4.1.0");
+    assert.equal(body.version, "4.2.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
@@ -177,7 +182,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.1.0");
+  assert.equal(body.version,"4.2.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -216,7 +221,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.1.0");
+  assert.equal(body.version,"4.2.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -245,7 +250,7 @@ test("adaptive strategy selects a task-aware mode and reports no model training"
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.1.0");
+  assert.equal(body.version,"4.2.0");
   assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
   assert.equal(body.adaptiveStrategy.modelTraining,false);
   assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
@@ -274,7 +279,7 @@ test("context intelligence scores relevant context and reports its limitations",
   }}});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.1.0");
+  assert.equal(body.version,"4.2.0");
   assert.equal(body.contextIntelligence.version,"1.0.0");
   assert.equal(body.contextIntelligence.sources.approvedKnowledge,true);
   assert.equal(body.contextIntelligence.counts.approvedKnowledge,1);
@@ -301,7 +306,7 @@ test("context ranking excludes unrelated personal memories", async () => {
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"4.1.0");
+    assert.equal(body.version,"4.2.0");
     assert.equal(body.personalMemoryUsed,1);
     assert.equal(body.contextIntelligence.counts.personalMemory,1);
   } finally { globalThis.fetch = originalFetch; }
@@ -385,4 +390,83 @@ test("health reports degraded when database check fails", async () => {
   assert.equal(response.status,200);
   assert.equal(body.status,"degraded");
   assert.equal(body.database,"error");
+});
+
+test("quality diagnostics groups low-rated feedback into task types", async () => {
+  const db={prepare(sql){assert.match(sql,/FROM feedback/);return{all:async()=>({results:[
+    {question:"ช่วย debug API",answer:"error",rating:1,comment:"พบ error"},
+    {question:"ช่วยวางแผนโครงการ",answer:"แผน",rating:2,comment:"ไม่ครบ"},
+    {question:"ทักทาย",answer:"สวัสดีครับ",rating:5,comment:"ดี"}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/quality/diagnostics"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.diagnostics.sampleSize,3);
+  assert.equal(body.diagnostics.lowRatingCount,2);
+  assert.equal(body.diagnostics.lowRatingTaskTypes.engineering,1);
+  assert.equal(body.reviewRequired,true);
+});
+
+test("knowledge conflict scan flags possible contradiction without auto-resolving", async () => {
+  const db={prepare(sql){assert.match(sql,/status='approved'/);return{all:async()=>({results:[
+    {id:"a",title:"Universe AI version",content:"Universe AI supports long term memory."},
+    {id:"b",title:"Universe AI version",content:"Universe AI does not support long term memory."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.autoResolved,false);
+  assert.equal(body.conflicts[0].requiresHumanReview,true);
+});
+
+test("learning proposals are stored pending human approval", async () => {
+  let values=null;
+  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({title:"Improve engineering answers",proposal:"Add explicit test coverage for API timeout and database failure scenarios.",rationale:"Repeated low ratings"})
+  }),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"pending_review");
+  assert.equal(body.requiresHumanApproval,true);
+  assert.equal(body.modelWeightsUpdated,false);
+  assert.equal(values[4],"improvement-proposal");
+  assert.equal(values[6],"pending_review");
+});
+
+test("quality reflection records issue for human review", async () => {
+  let values=null;
+  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/quality/reflection",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({question:"Why did API fail?",answer:"The request failed.",issue:"Database timeout",rating:2})
+  }),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"pending_review");
+  assert.equal(body.requiresHumanReview,true);
+  assert.equal(values[4],"quality-reflection");
+});
+
+test("quality metrics compares recent and previous feedback samples", async () => {
+  const ratings=Array.from({length:30},(_,i)=>({rating:i<15?5:2}));
+  const db={prepare(sql){assert.match(sql,/ORDER BY rowid DESC LIMIT 100/);return{all:async()=>({results:ratings})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/quality/metrics"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.metrics.recent.sampleSize,25);
+  assert.equal(body.metrics.previous.sampleSize,5);
+  assert.equal(body.metrics.trend,"improving_signal");
+  assert.equal(body.regressionProtection.modelWeightsUpdated,false);
+});
+
+test("learning proposal rejects short proposal without database write", async () => {
+  const db={prepare(){throw new Error("must not write");}};
+  const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"test",proposal:"too short"})
+  }),{DB:db});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"PROPOSAL_REQUIRED");
 });
