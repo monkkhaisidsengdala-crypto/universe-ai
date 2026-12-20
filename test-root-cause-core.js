@@ -14,10 +14,10 @@ function clean(value) {
 function classify(text) {
   const value = text.toLowerCase();
   if (/assertionerror|expected .* (?:to equal|to be|strictly)/.test(value)) return "assertion";
+  if (/econnrefused|enotfound|fetch failed|network/.test(value)) return "network-or-service";
+  if (/timeout|timed out|aborterror/.test(value)) return "timeout";
   if (/typeerror|cannot read propert|undefined is not|not a function/.test(value)) return "type-or-null-reference";
   if (/syntaxerror|unexpected token|unexpected end/.test(value)) return "syntax";
-  if (/timeout|timed out|aborterror/.test(value)) return "timeout";
-  if (/econnrefused|enotfound|fetch failed|network/.test(value)) return "network-or-service";
   if (/permission denied|eacces|unauthorized|forbidden/.test(value)) return "permission";
   return "unclassified";
 }
