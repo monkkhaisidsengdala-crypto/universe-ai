@@ -59,3 +59,47 @@ test("memory insights require a valid profile ID", async () => {
   assert.equal(response.status, 400);
   assert.equal(body.error, "INVALID_PROFILE_ID");
 });
+
+
+test("core reasoning exposes priorities and structural plan review", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนพัฒนา API และทดสอบระบบ"})
+  }),{});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"4.5.0");
+  assert.ok(body.workflow.priorities.length >= 4);
+  assert.equal(body.workflow.planReview.valid,true);
+  assert.equal(body.workflow.planReview.hasVerificationStep,true);
+  assert.equal(body.workflow.modelWeightsUpdated,false);
+});
+
+test("constraint assessment reports lexical coverage without claiming verification", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/core/assess",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({candidate:"The API must use HTTPS and include tests.",constraints:[
+      {id:"c1",label:"HTTPS security",keywords:"HTTPS security"},
+      {id:"c2",label:"Automated tests",keywords:"tests automated"}
+    ]})
+  }),{});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"4.5.0");
+  assert.equal(body.assessment.total,2);
+  assert.equal(body.assessment.detected,2);
+  assert.equal(body.assessment.verified,false);
+  assert.equal(body.assessment.method,"keyword_overlap_only");
+});
+
+test("constraint assessment validates required constraints and input size", async () => {
+  const empty=await worker.fetch(new Request("https://example.test/api/core/assess",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({candidate:"answer"})
+  }),{});
+  assert.equal(empty.status,400);
+  const large=await worker.fetch(new Request("https://example.test/api/core/assess",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({candidate:"x".repeat(12001),constraints:[{label:"x"}]})
+  }),{});
+  assert.equal(large.status,413);
+});
