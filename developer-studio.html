@@ -84,7 +84,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <div class="task"><b>system.status / system.check</b><p class="muted small">ตรวจ Worker health และ API latency</p></div>
 <div class="task"><b>system.metrics</b><p class="muted small">อ่าน Performance metrics, P95 และจำนวนตัวอย่าง</p></div>
 <div class="task"><b>dev.tasks</b><p class="muted small">แสดงงานพัฒนาหลักและสถานะปัจจุบัน</p></div>
-<div class="task"><b>dev.plan [รายละเอียดงาน]</b><p class="muted small">สร้างแผนงานเป็นขั้นตอนจากคำขอที่ระบุ</p></div>
+<div class="task"><b>dev.plan [รายละเอียดงาน]</b><p class="muted small">สร้างแผนงานเป็นขั้นตอนจากคำขอที่ระบุ</p></div><div class="task"><b>dev.next / dev.acceptance [งาน] / dev.prompt [งาน]</b><p class="muted small">แนะนำงานถัดไป สร้างเกณฑ์รับมอบ และเขียน Developer Brief</p></div>
 <div class="task"><b>repo.open / site.open</b><p class="muted small">เปิด Repository หรือเว็บไซต์ Universe AI</p></div>
 </div></div>
 </section>
@@ -164,7 +164,7 @@ const help=()=>[
 'system.check                 ตรวจ Worker + Performance API',
 'system.metrics               อ่าน Performance metrics',
 'dev.tasks                    แสดงรายการงานพัฒนา',
-'dev.plan [รายละเอียดงาน]     สร้างแผนงานพัฒนา',
+'dev.plan [รายละเอียดงาน]     สร้างแผนงานพัฒนา',\n'dev.next                      แนะนำงานถัดไป',\n'dev.acceptance [งาน]          สร้างเกณฑ์รับมอบงาน',\n'dev.prompt [งาน]              สร้าง Developer Brief',
 'repo.open                    เปิด GitHub repository',
 'site.open                    เปิดเว็บไซต์ Universe AI',
 '',
@@ -220,7 +220,7 @@ async function run(raw){
  finally{setBusy(false);output.scrollTop=output.scrollHeight;}
 }
 document.getElementById('runDeveloperCommand')?.addEventListener('click',()=>{const value=input.value;input.value='';run(value)});
-input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();document.getElementById('runDeveloperCommand').click()}});
+input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();document.getElementById('runDeveloperCommand').click()}else if(event.key==='ArrowUp'){event.preventDefault();if(historyIndex>0){historyIndex--;input.value=commandHistory[historyIndex]||''}}else if(event.key==='ArrowDown'){event.preventDefault();if(historyIndex<commandHistory.length-1){historyIndex++;input.value=commandHistory[historyIndex]||''}else{historyIndex=commandHistory.length;input.value=''}}});
 document.querySelectorAll('[data-command]').forEach(button=>button.addEventListener('click',()=>run(button.dataset.command)));
 document.getElementById('clearCommandOutput')?.addEventListener('click',()=>{output.textContent='Console cleared. Type help to continue.'});
 })();
