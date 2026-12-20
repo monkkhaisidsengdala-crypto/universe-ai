@@ -65,7 +65,6 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   try {
     objects = await readRows(db,
       "SELECT type, name FROM sqlite_master WHERE type IN ('table','index','trigger')");
-    add("schema_catalog", true, "SQLite schema catalog is readable");
   } catch {
     add("schema_catalog", false, "Could not inspect SQLite schema catalog");
     return { success: true, ready: false, checks };
@@ -81,6 +80,12 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   } catch {
     add("migration_provenance", false, "D1 migration ledger is unavailable; schema shape alone does not prove migration application");
   }
+
+  if (!objects.every(item => item && typeof item.type === "string" && typeof item.name === "string")) {
+    add("schema_catalog", false, "SQLite schema catalog contains malformed entries");
+    return { success: true, ready: false, activationAllowed: false, checks };
+  }
+  add("schema_catalog", true, "SQLite schema catalog is readable");
 
   const objectSet = new Set(objects.map(item => item.name));
   for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
