@@ -1,3 +1,5 @@
+import { transitionProgressTask } from './task-progress-core.js';
+
 (() => {
   'use strict';
   const KEY = 'universe-ai-command-tasks-v1';
@@ -10,8 +12,8 @@
   const createFromPlan = document.getElementById('taskManagerCreatePlan');
   if (!list || !form || !input || !status || !filter || !summary || !createFromPlan) return;
 
-  const allowed = new Set(['todo', 'in_progress', 'done']);
-  const labels = { todo: 'รอทำ', in_progress: 'กำลังทำ', done: 'เสร็จแล้ว' };
+  const allowed = new Set(['todo', 'in_progress', 'blocked', 'done']);
+  const labels = { todo: 'รอทำ', in_progress: 'กำลังทำ', blocked: 'ติดขัด', done: 'เสร็จแล้ว' };
   let tasks = load();
   let latestPlan = null;
 
@@ -19,7 +21,7 @@
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
       if (!Array.isArray(raw)) return [];
-      return raw.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string' && allowed.has(item.status)).slice(0, 200);
+      return raw.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string' && allowed.has(item.status)).slice(0, 200).map(item => ({ ...item, dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn : [], evidence: Array.isArray(item.evidence) ? item.evidence : [], history: Array.isArray(item.history) ? item.history : [] }));
     } catch { return []; }
   }
 
@@ -37,14 +39,15 @@
   function add(title, source = 'manual') {
     const clean = String(title || '').trim().slice(0, 500);
     if (!clean || tasks.length >= 200) return false;
-    tasks.unshift({ id: crypto.randomUUID(), title: clean, status: 'todo', source, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    tasks.unshift({ id: crypto.randomUUID(), title: clean, status: 'todo', source, dependsOn: [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     return true;
   }
 
   function render() {
     const done = tasks.filter(task => task.status === 'done').length;
     const active = tasks.filter(task => task.status === 'in_progress').length;
-    summary.textContent = tasks.length + ' งาน · เสร็จ ' + done + ' · กำลังทำ ' + active + ' · รอทำ ' + (tasks.length - done - active);
+    const blocked = tasks.filter(task => task.status === 'blocked').length;
+    summary.textContent = tasks.length + ' งาน · เสร็จ ' + done + ' · กำลังทำ ' + active + ' · ติดขัด ' + blocked + ' · รอทำ ' + (tasks.length - done - active - blocked);
     list.replaceChildren();
     const visible = tasks.filter(task => filter.value === 'all' || task.status === filter.value);
     if (!visible.length) {
@@ -63,7 +66,7 @@
       title.textContent = task.title;
       const meta = document.createElement('div');
       meta.className = 'small muted';
-      meta.textContent = (task.source === 'ai-plan' ? 'จากแผน AI' : 'เพิ่มเอง') + ' · ' + new Date(task.createdAt).toLocaleString();
+      meta.textContent = (task.source === 'ai-plan' ? 'จากแผน AI' : 'เพิ่มเอง') + ' · ' + new Date(task.createdAt).toLocaleString() + (task.dependsOn?.length ? ' · รอ ' + task.dependsOn.length + ' งานก่อนหน้า' : '') + (task.evidence?.length ? ' · มีหลักฐาน ' + task.evidence.length + ' รายการ' : '') + (task.blocker ? ' · เหตุผล: ' + task.blocker : '');
       content.append(title, meta);
       const actions = document.createElement('div');
       actions.className = 'task-manager-controls';
@@ -77,8 +80,22 @@
         select.append(option);
       });
       select.addEventListener('change', () => {
-        task.status = select.value;
-        task.updatedAt = new Date().toISOString();
+        const nextStatus = select.value;
+        let evidence = '';
+        let reason = '';
+        if (nextStatus === 'done') {
+          evidence = window.prompt('ระบุหลักฐานการเสร็จงาน เช่น ผลทดสอบหรือ Commit URL') || '';
+        } else if (nextStatus === 'blocked') {
+          reason = window.prompt('ระบุสาเหตุที่งานติดขัด') || '';
+        }
+        const result = transitionProgressTask(tasks, task.id, nextStatus, { evidence, reason });
+        if (!result.valid) {
+          status.textContent = result.reason;
+          status.className = 'status wait';
+          render();
+          return;
+        }
+        tasks = result.tasks;
         save();
         render();
       });
@@ -114,7 +131,7 @@
   window.addEventListener('universe:plan-ready', event => {
     const detail = event.detail || {};
     if (!Array.isArray(detail.steps) || !detail.steps.length) return;
-    latestPlan = { message: String(detail.message || ''), steps: detail.steps.map(step => String(step).trim()).filter(Boolean) };
+    latestPlan = { message: String(detail.message || ''), steps: detail.steps.map(step => String(step).trim()).filter(Boolean).slice(0, 200) };
     createFromPlan.disabled = false;
     createFromPlan.textContent = 'เพิ่ม ' + latestPlan.steps.length + ' งานจากแผน AI';
     status.textContent = 'ได้รับแผนใหม่แล้ว · ตรวจรายการก่อนเพิ่มงาน';
@@ -124,13 +141,21 @@
   createFromPlan.addEventListener('click', () => {
     if (!latestPlan) return;
     const before = tasks.length;
-    latestPlan.steps.forEach(step => add(step, 'ai-plan'));
+    let previousId = null;
+    latestPlan.steps.forEach(step => {
+      if (tasks.length >= 200) return;
+      const id = crypto.randomUUID();
+      const title = String(step || '').trim().slice(0, 500);
+      if (!title) return;
+      tasks.unshift({ id, title, status: 'todo', source: 'ai-plan', dependsOn: previousId ? [previousId] : [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      previousId = id;
+    });
     const added = tasks.length - before;
     latestPlan = null;
     createFromPlan.disabled = true;
     createFromPlan.textContent = 'เพิ่มงานจากแผน AI';
     save();
-    status.textContent = 'เพิ่มงานจากแผนแล้ว ' + added + ' รายการ';
+    status.textContent = 'เพิ่มงานจากแผนแล้ว ' + added + ' รายการ · เรียง dependency ตามลำดับแผน';
     render();
   });
 

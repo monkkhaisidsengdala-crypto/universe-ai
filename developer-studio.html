@@ -220,7 +220,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <button class="btn primary" type="submit">เพิ่มงาน</button>
 </form>
 <div class="rowline" style="flex-wrap:wrap">
-<label class="small">กรองสถานะ <select id="taskManagerFilter"><option value="all">ทั้งหมด</option><option value="todo">รอทำ</option><option value="in_progress">กำลังทำ</option><option value="done">เสร็จแล้ว</option></select></label>
+<label class="small">กรองสถานะ <select id="taskManagerFilter"><option value="all">ทั้งหมด</option><option value="todo">รอทำ</option><option value="in_progress">กำลังทำ</option><option value="blocked">ติดขัด</option><option value="done">เสร็จแล้ว</option></select></label>
 <div class="task-manager-controls">
 <button id="taskManagerCreatePlan" class="btn" type="button" disabled>เพิ่มงานจากแผน AI</button>
 <button id="taskManagerClearDone" class="btn" type="button">ล้างงานที่เสร็จแล้ว</button>
@@ -532,7 +532,7 @@ document.getElementById('workspaceRead')?.addEventListener('click',()=>workspace
 </section>
 <script type="module" src="./architecture-mapper.js"></script>
 <script src="./command-center.js" defer></script>
-<script src="./task-manager.js" defer></script>
+<script type="module" src="./task-manager.js"></script>
 <script type="module" src="./developer-agent.js"></script>
 <script type="module" src="./developer-patch.js"></script>
 <script type="module" src="./patch-engineering.js"></script>
