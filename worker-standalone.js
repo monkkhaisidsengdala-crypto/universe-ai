@@ -1,7 +1,7 @@
 import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "./task-progress-core.js";
 import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestrator.js";
 import { fetchGitHubReadSnapshot, compareGitHubCommits, verifyGitHubBranchBase } from "./github-read-adapter.js";
-import { validateApprovalRequest } from "./approval-gateway-core.js";
+import { validateApprovalRequest, validateStoredApprovalMetadata } from "./approval-gateway-core.js";
 import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
@@ -1528,6 +1528,7 @@ async function handleApprovals(request,env,requestId) {
     if(body.operation==="review") {
       const id=text(body.id,80),decision=text(body.decision,20),reason=text(body.reviewReason,1000);
       if(!id||!["approve","reject"].includes(decision))return json({success:false,error:"INVALID_APPROVAL_DECISION"},400,requestId);
+      if(reason.length<10)return json({success:false,error:"INVALID_REVIEW_REASON",message:"เหตุผลการอนุมัติหรือปฏิเสธต้องมีความยาวอย่างน้อย 10 ตัวอักษร"},400,requestId);
       const status=decision==="approve"?"approved":"rejected",now=Date.now(),nonce=crypto.randomUUID();
       const pending=await env.DB.prepare("SELECT scope,base_commit_sha,target_branch,patch_sha256,files_json FROM approval_requests WHERE id=? AND status='pending' AND expires_at>?").bind(id,now).first();
       if(!pending)return json({success:false,error:"APPROVAL_NOT_PENDING_OR_EXPIRED"},409,requestId);
@@ -1535,7 +1536,9 @@ async function handleApprovals(request,env,requestId) {
         const branchCheck=await verifyGitHubBranchBase(pending.target_branch,pending.base_commit_sha,{token:env.GITHUB_TOKEN||env.GITHUB_READ_TOKEN||""});
         if(!branchCheck.success)return json({success:false,error:branchCheck.error,message:"Branch หรือ Base Commit เปลี่ยนแปลงหรือไม่สามารถตรวจสอบได้ จึงไม่อนุมัติคำขอ"},409,requestId);
       }
-      const reviewedFiles=pending.files_json?JSON.parse(pending.files_json):[];
+      const storedMetadata=validateStoredApprovalMetadata(pending);
+      if(!storedMetadata.success)return json({success:false,error:storedMetadata.error,message:"ข้อมูล Patch ที่บันทึกไว้ไม่ถูกต้อง จึงปฏิเสธการเปลี่ยนสถานะ"},409,requestId);
+      const reviewedFiles=storedMetadata.files;
       const auditDetails={
         reviewReason:reason,
         scope:pending.scope,
