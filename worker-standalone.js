@@ -430,7 +430,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.6.0";
+const VERSION = "3.7.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -537,7 +537,7 @@ async function handleMemoryList(request, env, requestId) {
   }
 }
 
-async function handleCorePlan(request, requestId) {
+async function handleCorePlan(request, env, requestId) {
   let body;
   try { body = await request.json(); }
   catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
@@ -549,6 +549,23 @@ async function handleCorePlan(request, requestId) {
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
   const cognition = prepareCognition({message,history});
   if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
+
+  let knowledgeContext = [];
+  let knowledgeStatus = env.DB ? "ok" : "unavailable";
+  let knowledgeError = null;
+  if (env.DB) {
+    try {
+      knowledgeContext = (await retrieveKnowledge(env.DB,message)).slice(0,5).map(item => ({
+        id: text(item.id,100), title: text(item.title,200),
+        content: text(item.content,1200), source: text(item.source,200),
+        confidence: Number(item.confidence || 0)
+      }));
+    } catch (error) {
+      knowledgeStatus = "error";
+      knowledgeError = safeError(error);
+      console.error("core_plan_knowledge_failed",requestId,knowledgeError);
+    }
+  }
 
   return json({
     success:true,
@@ -562,8 +579,12 @@ async function handleCorePlan(request, requestId) {
     skillsUsed:cognition.skillContext.selected.map(skill=>skill.id),
     qualityChecklist:cognition.qualityChecklist,
     historyMessagesUsed:cognition.history.length,
+    knowledgeStatus,
+    knowledgeUsed:knowledgeContext.length,
+    knowledgeContext,
+    knowledgeError,
     requiresModelCall:false,
-    note:"นี่คือแผนจาก Cognitive Core แบบ deterministic ยังไม่ใช่คำตอบจาก Gemini และไม่ได้เปิดเผย chain-of-thought"
+    note:"นี่คือแผนจาก Cognitive Core พร้อมความรู้ที่อนุมัติจาก D1 เมื่อมีข้อมูล ไม่ใช่คำตอบจาก Gemini และไม่ได้เปิดเผย chain-of-thought"
   },200,requestId);
 }
 
@@ -848,7 +869,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -860,7 +881,7 @@ export default {
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
-      if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,requestId);
+      if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
