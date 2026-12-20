@@ -54,8 +54,12 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     chainEnabled === true ? "APPROVAL_AUDIT_CHAIN_ENABLED is true; preflight must run with it disabled" : "Audit Chain activation flag is not enabled");
 
   try {
-    await db.prepare("SELECT 1 AS ok").first();
-    add("database_connectivity", true, "D1 answered SELECT 1");
+    const ping = await db.prepare("SELECT 1 AS ok").first();
+    if (!ping || ping.ok !== 1) {
+      add("database_connectivity", false, "D1 connectivity query returned an invalid result");
+      return { success: true, ready: false, activationAllowed: false, checks };
+    }
+    add("database_connectivity", true, "D1 answered SELECT 1 with the expected result");
   } catch {
     add("database_connectivity", false, "D1 connectivity check failed");
     return { success: true, ready: false, activationAllowed: false, checks };
