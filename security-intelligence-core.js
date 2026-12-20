@@ -207,6 +207,7 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       "## Fix proposal and regression plan",
       `- Status: ${report.fixProposal.status}`,
       `- Proposal count: ${report.fixProposal.proposals.length}`,
+      ...(report.fixProposal.existingRegressionTests.length ? report.fixProposal.existingRegressionTests.map(file => `- Existing regression test: ${file}`) : ["- Existing regression tests: none selected"]),
       ...report.fixProposal.proposals.flatMap(item => [`### ${item.title} (${item.category})`, `- Candidate files: ${item.candidateFiles.join(", ") || "not identified"}`, ...item.actions.map(value => `- Suggested action: ${value}`), ...item.regressionCases.map(value => `- Regression case: ${value}`), ...item.acceptanceCriteria.map(value => `- Acceptance: ${value}`)]),
       ...report.fixProposal.limitations.map(value => `- Limitation: ${value}`)
     ] : []),
