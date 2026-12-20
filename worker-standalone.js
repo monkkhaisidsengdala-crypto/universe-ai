@@ -769,6 +769,34 @@ export function buildAutonomousDecision({
   };
 }
 
+// 5.8.0: deterministic response composer for model-independent chat mode.
+export function buildInternalBrainReply({ message, decision, memories = [] } = {}) {
+  const task = String(message ?? "").trim().slice(0, 12000);
+  if (!task || !decision?.success) return { success: false, error: "INVALID_INTERNAL_BRAIN_INPUT" };
+  const thai = /[ก-๙]/.test(task);
+  const steps = (decision.workflow?.steps || []).slice(0, 8);
+  const lines = thai
+    ? ["ผมประมวลผลคำสั่งด้วยสมองภายในของ Universe AI โดยไม่เรียกโมเดลภายนอก", "", "แนวทางดำเนินงาน:"]
+    : ["I processed this request with Universe AI's internal brain without calling an external model.", "", "Proposed plan:"];
+  for (const step of steps) lines.push(String(step.order) + ". " + String(step.action));
+  if (decision.risk?.requiresHumanApproval) lines.push("", thai
+    ? "ข้อควรระวัง: งานนี้มีความเสี่ยง จึงจัดทำได้เฉพาะแผนและต้องรอการอนุมัติจากมนุษย์ก่อนลงมือ"
+    : "Safety: this request is risk-sensitive. I can prepare a plan only and require human approval before action.");
+  if (decision.context?.evidenceGap) lines.push("", thai
+    ? "ข้อจำกัด: ยังไม่มีหลักฐานจากคลังความรู้ที่อนุมัติ จึงยังสรุปข้อเท็จจริงหรือแหล่งอ้างอิงไม่ได้"
+    : "Evidence gap: no approved knowledge was retrieved, so factual conclusions and citations cannot yet be established.");
+  else if (Array.isArray(memories) && memories.length) {
+    lines.push("", thai ? "ความรู้ภายในที่ค้นพบ:" : "Retrieved internal knowledge:");
+    for (const item of memories.slice(0, 3)) lines.push("- " + String(item.title || "Untitled") + (item.source ? " (" + String(item.source) + ")" : ""));
+  }
+  lines.push("", thai
+    ? "สถานะ: เป็นการวิเคราะห์และวางแผนแบบ deterministic ยังไม่ได้ดำเนินการเปลี่ยนแปลงระบบหรือยืนยันผลภายนอก"
+    : "Status: this is deterministic analysis and planning. No external change was executed or verified.");
+  return { success:true, answer:lines.join("\n"), engine:"universe-autonomous-brain", version:"1.0.0",
+    mode:decision.mode, taskType:decision.taskType, readiness:decision.readiness,
+    planStepCount:steps.length, requiresModelCall:false, externalActionExecuted:false };
+}
+
 // 4.5.0: deterministic constraint coverage, priority scoring, and plan review.
 function evaluateConstraints(candidate, constraints) {
   const answer = String(candidate || "").toLowerCase();
@@ -1180,9 +1208,45 @@ async function handlePerformanceMetrics(request,env,requestId) {
   } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql and migrations/0004_performance_diagnostics.sql before using performance diagnostics.'},503,requestId); }
 }
 
+async function handleInternalBrainChat({ message, history = [], profileId = null }, env, requestId, requestStartedAt) {
+  const databaseStartedAt = performance.now();
+  let memories = [], personalMemories = [];
+  let knowledgeStatus = env.DB ? "ok" : "unavailable";
+  let memoryStatus = env.DB && profileId ? "ok" : "disabled";
+  if (env.DB) {
+    const reads = await Promise.allSettled([
+      retrieveKnowledge(env.DB, message),
+      profileId ? retrieveLongTermMemory(env.DB, profileId, message) : Promise.resolve([])
+    ]);
+    if (reads[0].status === "fulfilled") memories = reads[0].value.slice(0, 5);
+    else { knowledgeStatus = "error"; console.error("internal_brain_knowledge_failed", requestId, safeError(reads[0].reason)); }
+    if (reads[1].status === "fulfilled") personalMemories = reads[1].value.slice(0, 5);
+    else { memoryStatus = "error"; console.error("internal_brain_memory_failed", requestId, safeError(reads[1].reason)); }
+  }
+  const databaseMs = Math.round((performance.now() - databaseStartedAt) * 100) / 100;
+  const cognition = prepareCognition({ message, memories, history });
+  if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
+  const decision = buildAutonomousDecision({ message, knowledgeCount:memories.length,
+    historyCount:cognition.history.length, externalModelAvailable:Boolean(env.GEMINI_API_KEY) });
+  const composed = buildInternalBrainReply({message,decision,memories});
+  if (!composed.success) return json({success:false,error:"INTERNAL_REASONING_FAILED"},500,requestId);
+  const totalMs = Math.round((performance.now() - requestStartedAt) * 100) / 100;
+  return json({
+    success:true, answer:composed.answer, reply:composed.answer, response:composed.answer,
+    model:"universe-internal-brain", version:VERSION, engine:composed.engine, mode:"internal",
+    requiresModelCall:false, externalActionExecuted:false, taskType:cognition.taskType,
+    taskComplexity:cognition.complexity, reasoningPlan:cognition.plan,
+    reasoningWorkflow:decision.workflow, autonomousDecision:decision,
+    knowledgeUsed:memories.length, knowledgeStatus, memoryStatus,
+    personalMemoryUsed:personalMemories.length, evidenceSources:describeEvidence(memories),
+    performanceMetrics:{databaseMs,totalMs}, limitations:decision.limitations,
+    review:{mode:"deterministic_internal_review",verified:false}
+  },200,requestId);
+}
+
 async function handleChat(request, env, requestId) {
   const requestStartedAt = performance.now();
-  if (!env.GEMINI_API_KEY) return json({ success:false, error:"CONFIG_MISSING", message:"GEMINI_API_KEY is not configured" }, 500, requestId);
+
   let body;
   try { body = await request.json(); }
   catch { return json({ success:false, error:"INVALID_JSON", message:"Request body must be valid JSON" }, 400, requestId); }
@@ -1191,6 +1255,10 @@ async function handleChat(request, env, requestId) {
   if (rawMessage.length > 12000) return json({ success:false, error:"MESSAGE_TOO_LONG", message:"Message exceeds 12000 characters" }, 413, requestId);
   const message = text(rawMessage);
   if (!message) return json({ success:false, error:"EMPTY_MESSAGE", message:"Message is required" }, 400, requestId);
+  // Explicit internal mode is model-free; it is also the fallback when no provider key exists.
+  if (body.mode === "internal" || !env.GEMINI_API_KEY) {
+    return handleInternalBrainChat({ message, history: body.history, profileId: validProfileId(body.profileId) }, env, requestId, requestStartedAt);
+  }
 
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
   const profileId = validProfileId(body.profileId);
