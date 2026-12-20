@@ -1,6 +1,6 @@
 const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 
-export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, testFailure = null, metadata = {} } = {}) {
+export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, testFailure = null, testRootCause = null, metadata = {} } = {}) {
   if (!impact || !review) throw new TypeError("impact and review results are required");
   const timestamp = metadata.timestamp || new Date().toISOString();
   const report = {
@@ -53,6 +53,7 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, regre
       confidence: "ci-execution-result"
     } : null,
     testFailure: testFailure ? { schemaVersion: 1, status: String(testFailure.status || "unknown"), failedStages: Array.isArray(testFailure.failedStages) ? testFailure.failedStages.slice(0, 5) : [], selectedTests: Array.isArray(testFailure.selectedTests) ? testFailure.selectedTests.slice(0, 30) : [], affectedFiles: Array.isArray(testFailure.affectedFiles) ? testFailure.affectedFiles.slice(0, 50) : [], likelyAreas: Array.isArray(testFailure.likelyAreas) ? testFailure.likelyAreas.slice(0, 10) : [], recommendations: Array.isArray(testFailure.recommendations) ? testFailure.recommendations.slice(0, 12) : [] } : null,
+    testRootCause: testRootCause ? { schemaVersion: 1, status: String(testRootCause.status || "unknown"), likelyClasses: Array.isArray(testRootCause.likelyClasses) ? testRootCause.likelyClasses.slice(0, 10) : [], relatedFiles: Array.isArray(testRootCause.relatedFiles) ? testRootCause.relatedFiles.slice(0, 50) : [], failures: Array.isArray(testRootCause.failures) ? testRootCause.failures.slice(0, 5).map(item => ({ stage: String(item.stage || ""), classification: String(item.classification || "unknown"), exitCode: Number.isInteger(item.exitCode) ? item.exitCode : null, signal: item.signal || null, outputAvailable: Boolean(item.outputAvailable), timedOut: Boolean(item.timedOut), excerpts: Array.isArray(item.excerpts) ? item.excerpts.slice(0, 5).map(value => String(value).slice(0, 1200)) : [] })) : [], recommendations: Array.isArray(testRootCause.recommendations) ? testRootCause.recommendations.slice(0, 10) : [], confidence: String(testRootCause.confidence || "unknown"), limitations: Array.isArray(testRootCause.limitations) ? testRootCause.limitations.slice(0, 5) : [] } : null,
     regression: regression ? {
       changedFiles: Array.isArray(regression.changedFiles) ? regression.changedFiles.slice(0, 50) : [],
       discoveredTestFiles: Number(regression.discoveredTestFiles) || 0,
@@ -170,6 +171,15 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       `- Full suite: ${report.testExecution.fullSuiteStatus}`,
       `- Duration: ${report.testExecution.durationMs} ms`,
       ...(report.testExecution.selectedTests.length ? report.testExecution.selectedTests.map(file => `- Executed: ${file}`) : [])
+    ] : []),
+    ...(report.testRootCause ? [
+      "",
+      "## Test root-cause evidence",
+      `- Analysis status: ${report.testRootCause.status}`,
+      `- Likely error classes: ${report.testRootCause.likelyClasses.join(", ") || "none identified"}`,
+      ...report.testRootCause.failures.flatMap(item => [`- ${item.stage}: ${item.classification} (exit ${item.exitCode ?? "unknown"})`, ...item.excerpts.map(line => `  - ${line}`)]),
+      ...report.testRootCause.recommendations.map(item => `- Next check: ${item}`),
+      ...report.testRootCause.limitations.map(item => `- Limitation: ${item}`)
     ] : []),
     ...(report.testFailure ? [
       "",
