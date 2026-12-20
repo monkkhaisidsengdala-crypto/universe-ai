@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "5.1.0");
+  assert.equal(body.version, "5.2.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -61,7 +61,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
   const originalFetch = globalThis.fetch;
   let geminiPayload = null;
   globalThis.fetch = async (_url, options) => { geminiPayload = JSON.parse(options.body); return new Response(JSON.stringify({
-    candidates: [{ content: { parts: [{ text: "แผนงานมี 3 ขั้นตอน และควรทดสอบผลลัพธ์ก่อนยืนยันความสำเร็จ" }] } }]
+    candidates: [{ content: { parts: [{ text: "แผนงานมี 3 ขั้นตอน และควรทดสอบผลลัพธ์ก่อนยืนยันความสำเร็จ" }] } }], usageMetadata:{promptTokenCount:420,candidatesTokenCount:88,totalTokenCount:508}
   }), { status: 200, headers: { "Content-Type": "application/json" } }); };
 
   try {
@@ -72,7 +72,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "5.1.0");
+    assert.equal(body.version, "5.2.0");
     assert.equal(body.generationBudget.maxOutputTokens, 1280);
     assert.equal(geminiPayload.generationConfig.maxOutputTokens, 1280);
     assert.ok(Number.isFinite(body.performanceMetrics.databaseMs));
@@ -87,6 +87,10 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     assert.equal(body.performanceInsights.historicalRegressionDetected, false);
     assert.equal(body.performanceHistoryStored, true);
     assert.ok(Number.isInteger(body.promptSizeChars));
+    assert.equal(body.performanceDiagnostics.tokenUsage.promptTokenCount,420);
+    assert.equal(body.performanceDiagnostics.tokenUsage.candidatesTokenCount,88);
+    assert.equal(body.performanceDiagnostics.tokenUsage.totalTokenCount,508);
+    assert.equal(body.performanceDiagnostics.model,"gemini-3.5-flash-lite");
     assert.equal(body.historyMessagesUsed, 0);
     assert.ok(body.performanceMetrics.totalMs >= body.performanceMetrics.geminiRequestMs);
     assert.equal(body.taskType, "planning");
@@ -113,7 +117,7 @@ test("latency-aware generation budget keeps simple requests compact", async () =
     }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"5.1.0");
+    assert.equal(body.version,"5.2.0");
     assert.equal(maxOutputTokens,768);
     assert.equal(body.generationBudget.strategy,"latency_aware_task_adaptive");
   } finally { globalThis.fetch = originalFetch; }
@@ -237,7 +241,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.1.0");
+  assert.equal(body.version,"5.2.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -276,7 +280,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.1.0");
+  assert.equal(body.version,"5.2.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -305,7 +309,7 @@ test("adaptive strategy selects a task-aware mode and reports no model training"
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.1.0");
+  assert.equal(body.version,"5.2.0");
   assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
   assert.equal(body.adaptiveStrategy.modelTraining,false);
   assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
@@ -334,7 +338,7 @@ test("context intelligence scores relevant context and reports its limitations",
   }}});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.1.0");
+  assert.equal(body.version,"5.2.0");
   assert.equal(body.contextIntelligence.version,"1.0.0");
   assert.equal(body.contextIntelligence.sources.approvedKnowledge,true);
   assert.equal(body.contextIntelligence.counts.approvedKnowledge,1);
@@ -361,7 +365,7 @@ test("context ranking excludes unrelated personal memories", async () => {
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"5.1.0");
+    assert.equal(body.version,"5.2.0");
     assert.equal(body.personalMemoryUsed,1);
     assert.equal(body.contextIntelligence.counts.personalMemory,1);
   } finally { globalThis.fetch = originalFetch; }
@@ -546,7 +550,7 @@ test("evidence metadata reports source, confidence band, and stale knowledge", a
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"5.1.0");
+    assert.equal(body.version,"5.2.0");
     assert.equal(body.evidenceSources[0].source,"official-docs");
     assert.equal(body.evidenceSources[0].confidenceBand,"high_metadata_score");
     assert.equal(body.evidenceSources[0].freshness,"stale");
@@ -578,7 +582,9 @@ test("historical performance endpoint compares recent and previous windows", asy
   const rows = Array.from({length:20}, (_, index) => ({
     created_at: new Date(Date.UTC(2026,11,20,0,20-index)).toISOString(),
     total_ms: index < 10 ? 1800 : 1000, database_ms:20, cognition_prompt_ms:30,
-    gemini_ms:index < 10 ? 1600 : 800, evaluation_ms:10, dominant_phase:'gemini'
+    gemini_ms:index < 10 ? 1600 : 800, evaluation_ms:10, dominant_phase:'gemini',
+    prompt_chars:500+index,history_messages:2,task_type:index%2?'analysis':'planning',task_complexity:'standard',output_token_budget:1280,
+    prompt_token_count:400,candidates_token_count:100,total_token_count:500
   }));
   const db = { prepare(sql) { assert.match(sql,/FROM performance_metrics/); return { bind(limit) { assert.equal(limit,100); return { all:async()=>({results:rows}) }; } }; } };
   const response = await worker.fetch(new Request('https://example.test/api/performance/metrics'),{DB:db});
@@ -591,6 +597,10 @@ test("historical performance endpoint compares recent and previous windows", asy
   assert.equal(body.performanceHistory.comparison.recentAverageMs,1800);
   assert.equal(body.performanceHistory.comparison.previousAverageMs,1000);
   assert.equal(body.privacy.storesPrompt,false);
+  assert.equal(body.performanceHistory.diagnostics.tokenUsageSampleCount,20);
+  assert.equal(body.performanceHistory.diagnostics.averagePromptTokens,400);
+  assert.equal(body.performanceHistory.diagnostics.averageOutputTokens,100);
+  assert.ok(body.performanceHistory.diagnostics.byTaskType.analysis.sampleCount > 0);
 });
 
 test("historical performance endpoint reports insufficient history honestly", async () => {
