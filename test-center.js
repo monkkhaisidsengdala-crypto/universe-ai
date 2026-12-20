@@ -1,0 +1,102 @@
+import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
+(() => {
+  "use strict";
+  const refresh = document.getElementById("testCenterRefresh");
+  const state = document.getElementById("testCenterState");
+  const summary = document.getElementById("testCenterSummary");
+  const jobs = document.getElementById("testCenterJobs");
+  const updated = document.getElementById("testCenterUpdated");
+  if (!refresh || !state || !summary || !jobs || !updated) return;
+  const endpoint = "https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai/actions/runs?branch=main&per_page=10";
+  const setState = (label, kind) => {
+    state.textContent = label;
+    state.className = "status " + kind;
+  };
+  const el = (tag, className, value) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.textContent = value;
+    return node;
+  };
+  async function request(url) {
+    const response = await fetch(url, {
+      headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 429) throw new Error("GitHub API จำกัดคำขอชั่วคราว กรุณารอสักครู่แล้วลองใหม่");
+      throw new Error("GitHub API ตอบกลับ HTTP " + response.status);
+    }
+    return response.json();
+  }
+  async function load() {
+    refresh.disabled = true;
+    setState("กำลังโหลดผล CI", "wait");
+    summary.replaceChildren(el("p", "muted small", "กำลังอ่าน GitHub Actions ของ main…"));
+    jobs.replaceChildren();
+    try {
+      const payload = await request(endpoint);
+      const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : [];
+      const latest = runs[0];
+      if (!latest) {
+        setState("ไม่พบ Workflow", "todo");
+        summary.replaceChildren(el("p", "muted small", "ยังไม่พบ GitHub Actions run บน main"));
+        updated.textContent = "ตรวจสอบล่าสุด: " + new Date().toLocaleString();
+        return;
+      }
+      let jobList = [];
+      try {
+        const jobPayload = await request("https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai/actions/runs/" + encodeURIComponent(String(latest.id)) + "/jobs?per_page=30");
+        jobList = Array.isArray(jobPayload.jobs) ? jobPayload.jobs : [];
+      } catch (jobError) {
+        jobs.append(el("p", "muted small", "อ่านรายละเอียด Job ไม่สำเร็จ: " + jobError.message));
+      }
+      const data = summarizeWorkflowRun(latest, jobList);
+      const kind = data.status !== "completed" ? "wait" : data.conclusion === "success" ? "ok" : data.conclusion === "failure" ? "bad" : "todo";
+      setState(workflowLabel(data), kind);
+      const top = document.createElement("div");
+      top.className = "grid";
+      const values = [
+        ["Workflow", data.name],
+        ["Branch", data.branch || "—"],
+        ["Commit", data.sha || "—"],
+        ["Run", data.id == null ? "—" : "#" + data.id]
+      ];
+      for (const [label, value] of values) {
+        const cell = document.createElement("div");
+        cell.append(el("div", "muted small", label), el("b", "", value));
+        top.append(cell);
+      }
+      summary.replaceChildren(top);
+      if (data.url) {
+        const link = document.createElement("a");
+        link.href = data.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "เปิด GitHub Actions run";
+        summary.append(link);
+      }
+      if (!data.jobs.length) {
+        jobs.append(el("p", "muted small", "ไม่มีรายละเอียด Job ที่อ่านได้ในขณะนี้"));
+      } else {
+        for (const job of data.jobs) {
+          const row = document.createElement("div");
+          row.className = "rowline";
+          const name = el("b", "", job.name);
+          const label = job.status !== "completed" ? "กำลังทำงาน" : job.conclusion === "success" ? "ผ่าน" : job.conclusion === "failure" ? "ไม่ผ่าน" : job.conclusion || "ไม่ทราบผล";
+          row.append(name, el("span", "status " + (job.conclusion === "success" ? "ok" : job.conclusion === "failure" ? "bad" : "wait"), label));
+          jobs.append(row);
+        }
+      }
+      updated.textContent = "ข้อมูลจาก GitHub Actions · ตรวจสอบเมื่อ " + new Date().toLocaleString();
+    } catch (error) {
+      setState("อ่านสถานะไม่สำเร็จ", "bad");
+      summary.replaceChildren(el("p", "muted small", error.message || "เกิดข้อผิดพลาดในการเชื่อมต่อ"));
+      updated.textContent = "ข้อมูลไม่พร้อม · ลองกดรีเฟรชอีกครั้ง";
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+  refresh.addEventListener("click", load);
+  load();
+})();
