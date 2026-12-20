@@ -76,3 +76,16 @@ Cloudflare Pages can deploy the repository from GitHub. The site is static and u
 - `tests/cognitive-core.test.mjs`: tests for planning, bounded history, task classification, and review safeguards.
 
 The cognitive core coordinates the model, memory, and skills; it does not create consciousness or modify Gemini model weights. It is committed to GitHub but is not yet connected to the separately deployed production Worker. The exact Worker source must be added and integrated before these capabilities affect live responses.
+
+ 
+## Evidence-Based Intelligence (4.3.0)
+
+- Chat and core planning responses expose source attribution for retrieved approved knowledge, including stored source, confidence metadata, creation date, and a freshness label.
+- Knowledge older than 365 days is flagged as stale; records without a usable date are marked unknown. This is an age warning, not proof that a record is incorrect.
+- Answer/evidence comparison reports lexical overlap only. It explicitly does not claim factual verification or semantic entailment.
+- Confidence bands describe stored metadata scores, not independently verified source reliability.
+- The Worker prompt instructs Gemini to disclose missing, old, or uncertain evidence and never invent citations.
+- No D1 schema migration is required; the feature reads the existing knowledge metadata.
+- Automated tests cover evidence attribution, stale-date detection, prompt safeguards, and unsupported answers.
+
+These diagnostics improve transparency but do not independently verify facts or fine-tune Gemini. Human review remains required for knowledge changes.
