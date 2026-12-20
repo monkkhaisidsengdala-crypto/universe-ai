@@ -25,6 +25,18 @@ export function summarizeTaskProgress(input) {
     } else counts.todo++;
   }
   counts.progressPercent = counts.total ? Math.round(counts.done / counts.total * 100) : 0;
+  const audit = auditTaskDependencies(tasks);
+  const byId = new Map(tasks.filter(task => task && typeof task.id === "string").map(task => [task.id, task]));
+  counts.dependencyAudit = audit;
+  counts.readyTaskIds = [];
+  counts.waitingTaskIds = [];
+  if (audit.valid) {
+    for (const task of tasks) {
+      if (!task || task.status !== "todo" || typeof task.id !== "string") continue;
+      const ready = (Array.isArray(task.dependsOn) ? task.dependsOn : []).every(id => byId.get(id)?.status === "done");
+      (ready ? counts.readyTaskIds : counts.waitingTaskIds).push(task.id);
+    }
+  }
   return counts;
 }
 
@@ -33,7 +45,12 @@ export function formatTaskProgressSummary(summary) {
   return "Task Manager: " + (Number(value.done) || 0) + "/" + (Number(value.total) || 0) +
     " เสร็จ (" + (Number(value.progressPercent) || 0) + "%) · กำลังทำ " + (Number(value.inProgress) || 0) +
     " · ติดขัด " + (Number(value.blocked) || 0) + " · รอทำ " + (Number(value.todo) || 0) +
-    " · ปิดงานพร้อมหลักฐาน " + (Number(value.evidenceBackedDone) || 0);
+    " · ปิดงานพร้อมหลักฐาน " + (Number(value.evidenceBackedDone) || 0) +
+    " · พร้อมเริ่ม " + (Array.isArray(value.readyTaskIds) ? value.readyTaskIds.length : 0) +
+    " · รอ dependency " + (Array.isArray(value.waitingTaskIds) ? value.waitingTaskIds.length : 0) +
+    (value.dependencyAudit && !value.dependencyAudit.valid
+      ? " · ตรวจ dependency พบข้อผิดพลาด " + (value.dependencyAudit.missing.length + value.dependencyAudit.cycles.length + value.dependencyAudit.duplicateIds.length)
+      : " · dependency ปกติ");
 }
 
 /** Audit task dependency references and cycles without changing task data. */

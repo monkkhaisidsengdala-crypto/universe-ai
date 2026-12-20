@@ -1,5 +1,5 @@
 import { transitionProgressTask, rollbackProgressTask } from './task-progress-core.js';
-import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
+import { summarizeTaskProgress, auditTaskDependencies } from './task-orchestrator-bridge-core.js';
 import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BYTES } from './task-backup-core.js';
 import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-history-core.js';
 
@@ -83,7 +83,12 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
     const done = tasks.filter(task => task.status === 'done').length;
     const active = tasks.filter(task => task.status === 'in_progress').length;
     const blocked = tasks.filter(task => task.status === 'blocked').length;
-    summary.textContent = tasks.length + ' งาน · เสร็จ ' + done + ' · กำลังทำ ' + active + ' · ติดขัด ' + blocked + ' · รอทำ ' + (tasks.length - done - active - blocked);
+    const dependencyAudit = auditTaskDependencies(tasks);
+    const taskSummary = summarizeTaskProgress(tasks);
+    const dependencyLabel = dependencyAudit.valid
+      ? ' · พร้อมเริ่ม ' + taskSummary.readyTaskIds.length + ' · รอ dependency ' + taskSummary.waitingTaskIds.length
+      : ' · dependency ผิดปกติ: ขาด ' + dependencyAudit.missing.length + ' / วนซ้ำ ' + dependencyAudit.cycles.length + ' / ID ซ้ำ ' + dependencyAudit.duplicateIds.length;
+    summary.textContent = tasks.length + ' งาน · เสร็จ ' + done + ' · กำลังทำ ' + active + ' · ติดขัด ' + blocked + ' · รอทำ ' + (tasks.length - done - active - blocked) + dependencyLabel;
     list.replaceChildren();
     const visible = tasks.filter(task => filter.value === 'all' || task.status === filter.value);
     if (!visible.length) {

@@ -41,3 +41,29 @@ test("dependency audit is read-only and bounded",()=>{
  assert.equal(JSON.stringify(input),before);
  assert.equal(auditTaskDependencies(Array.from({length:201},(_,i)=>({id:String(i)}))).valid,false);
 });
+
+test("summarizes dependency readiness and waiting tasks for the orchestrator", () => {
+  const summary = summarizeTaskProgress([
+    {id:"setup",status:"done",dependsOn:[]},
+    {id:"build",status:"todo",dependsOn:["setup"]},
+    {id:"release",status:"todo",dependsOn:["build"]},
+    {id:"independent",status:"todo",dependsOn:[]},
+    {id:"active",status:"in_progress",dependsOn:[]}
+  ]);
+  assert.equal(summary.dependencyAudit.valid,true);
+  assert.deepEqual(summary.readyTaskIds,["build","independent"]);
+  assert.deepEqual(summary.waitingTaskIds,["release"]);
+  assert.match(formatTaskProgressSummary(summary),/พร้อมเริ่ม 2 · รอ dependency 1 · dependency ปกติ/);
+});
+
+test("does not report ready tasks when dependency integrity is invalid", () => {
+  const summary = summarizeTaskProgress([
+    {id:"broken",status:"todo",dependsOn:["missing"]},
+    {id:"cycle-a",status:"todo",dependsOn:["cycle-b"]},
+    {id:"cycle-b",status:"todo",dependsOn:["cycle-a"]}
+  ]);
+  assert.equal(summary.dependencyAudit.valid,false);
+  assert.deepEqual(summary.readyTaskIds,[]);
+  assert.deepEqual(summary.waitingTaskIds,[]);
+  assert.match(formatTaskProgressSummary(summary),/ตรวจ dependency พบข้อผิดพลาด/);
+});
