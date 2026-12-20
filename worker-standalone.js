@@ -1351,10 +1351,18 @@ async function handleKnowledgeReview(request, env, requestId) {
     if (!id || !["approve","reject"].includes(action)) return json({success:false,error:"INVALID_REVIEW_ACTION",message:"ต้องระบุ id และ action เป็น approve หรือ reject"},400,requestId);
     const status = action === "approve" ? "approved" : "rejected";
     try {
-      const result = await env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review").run();
-      const changes = Number(result.meta?.changes ?? result.changes ?? 0);
+      let changes = 0;
+      if (action === "approve") {
+        const update = env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review");
+        const snapshot = env.DB.prepare("INSERT INTO knowledge_versions (id,knowledge_id,version,title,content,source,category,confidence,status,change_type) SELECT ?,id,(SELECT COALESCE(MAX(version),0)+1 FROM knowledge_versions WHERE knowledge_id=knowledge.id),title,content,source,category,confidence,status,'approved' FROM knowledge WHERE id=? AND status='approved'").bind(crypto.randomUUID(),id);
+        const results = await env.DB.batch([update,snapshot]);
+        changes = Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
+      } else {
+        const result = await env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review").run();
+        changes = Number(result.meta?.changes ?? result.changes ?? 0);
+      }
       if (!changes) return json({success:false,error:"PENDING_ITEM_NOT_FOUND",message:"ไม่พบรายการรอตรวจสอบ หรือรายการนี้ถูกตรวจไปแล้ว"},404,requestId);
-      return json({success:true,id,status,modelWeightsUpdated:false,message:action === "approve" ? "อนุมัติความรู้แล้ว และจะพร้อมสำหรับการค้นคืน" : "ปฏิเสธความรู้แล้ว"},200,requestId);
+      return json({success:true,id,status,versionCreated:action === "approve",modelWeightsUpdated:false,message:action === "approve" ? "อนุมัติความรู้แล้ว และบันทึกเวอร์ชันแรกเรียบร้อย" : "ปฏิเสธความรู้แล้ว"},200,requestId);
     } catch(error) {
       console.error("knowledge_review_update_failed",requestId,safeError(error));
       return json({success:false,error:"KNOWLEDGE_REVIEW_UPDATE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
@@ -1370,6 +1378,18 @@ async function handleQualityDiagnostics(env,id){if(!env.DB)return json({success:
 
 function similarityScore(a,b){const A=new Set(normalize(a).split(" ").filter(x=>x.length>=2)),B=new Set(normalize(b).split(" ").filter(x=>x.length>=2));if(!A.size&&!B.size)return 1;const intersection=[...A].filter(x=>B.has(x)).length,union=new Set([...A,...B]).size;return union?intersection/union:0;}
 function detectKnowledgeDuplicates(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],titleSimilarity=similarityScore(a.title,b.title),contentSimilarity=similarityScore(a.content,b.content),exactTitle=normalize(a.title)===normalize(b.title);if(!((exactTitle&&contentSimilarity>=0.65)||(titleSimilarity>=0.85&&contentSimilarity>=0.85)))continue;pairs.push({first:{id:a.id,title:a.title},second:{id:b.id,title:b.title},signals:{titleSimilarity:Number(titleSimilarity.toFixed(2)),contentSimilarity:Number(contentSimilarity.toFixed(2)),exactTitle},status:"possible_duplicate",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
+
+
+async function handleKnowledgeVersions(request,env,requestId){
+  if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED",message:"ต้องยืนยันสิทธิ์ผู้ตรวจสอบก่อนเข้าถึงประวัติเวอร์ชัน"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
+  const id=text(new URL(request.url).searchParams.get("id"),100);
+  if(!id)return json({success:false,error:"KNOWLEDGE_ID_REQUIRED"},400,requestId);
+  try{
+    const result=await env.DB.prepare("SELECT id,knowledge_id,version,title,content,source,category,confidence,status,change_type,created_at FROM knowledge_versions WHERE knowledge_id=? ORDER BY version DESC LIMIT 50").bind(id).all();
+    return json({success:true,knowledgeId:id,count:result.results?.length||0,versions:result.results||[],limit:50,requiresHumanReview:true},200,requestId);
+  }catch(e){console.error("knowledge_versions_read_failed",requestId,safeError(e));return json({success:false,error:"KNOWLEDGE_VERSIONS_READ_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);}
+}
 
 async function handleKnowledgeConflicts(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],conflicts=detectKnowledgeConflicts(items);return json({success:true,scanned:Math.min(items.length,100),conflictCount:conflicts.length,conflicts,autoResolved:false,requiresHumanReview:true,limitation:"ตรวจจากชื่อเรื่อง คำปฏิเสธ และตัวเลข เป็นเพียงสัญญาณเบื้องต้น"},200,id);}catch(e){console.error("conflict_scan_failed",id,safeError(e));return json({success:false,error:"CONFLICT_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 
@@ -1489,6 +1509,7 @@ export default {
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
+      if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
       if (url.pathname === "/api/core/assess" && request.method === "POST") {
