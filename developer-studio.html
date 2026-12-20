@@ -197,7 +197,9 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <div class="task"><b>repo.open / site.open</b><p class="muted small">เปิด Repository หรือเว็บไซต์ Universe AI</p></div>
 </div></div>
 </section>
-<section id="sandbox" class="panel hidden"><h2 class="section-title">Sandbox & Automated Tests</h2><div class="card"><span class="status todo">ยังไม่มี runtime sandbox</span><h3 style="margin-top:12px">พื้นที่ทดลองแยกจาก Production</h3><p class="muted small">เป้าหมาย: isolated runtime, CPU/memory/time limits, network policy, dependency scanning, test reports และ artifact retention</p><p class="muted small">เริ่มจากเชื่อม CI ที่มีอยู่ แล้วค่อยเพิ่ม runtime แยกเมื่อมีผู้ให้บริการและขอบเขตความปลอดภัยชัดเจน</p></div></section>
+<section id="sandbox" class="panel hidden"><h2 class="section-title">Sandbox & Automated Tests</h2>
+<div class="card" id="testCenter"><div class="rowline"><b>Automated Test Center · GitHub Actions main</b><span id="testCenterState" class="status wait">กำลังเชื่อมต่อ</span></div><p class="muted small">อ่าน Workflow run ล่าสุดบน main จาก GitHub โดยตรง แสดงสถานะจริงของ CI และผลราย Job · ไม่ได้รันโค้ดบนอุปกรณ์นี้</p><div id="testCenterSummary" class="grid"><div class="muted small">กำลังโหลดข้อมูล CI…</div></div><div class="rowline" style="margin-top:12px"><b>ผลการทดสอบแยกตาม Job</b><button type="button" class="btn" id="testCenterRefresh">รีเฟรชผลทดสอบ</button></div><div id="testCenterJobs" class="tasks" style="margin-top:10px"></div><div id="testCenterUpdated" class="muted small" style="margin-top:10px">กำลังอ่านข้อมูลจาก GitHub</div></div>
+<div class="card"><span class="status todo">ยังไม่มี runtime sandbox</span><h3 style="margin-top:12px">พื้นที่ทดลองแยกจาก Production</h3><p class="muted small">เป้าหมาย: isolated runtime, CPU/memory/time limits, network policy, dependency scanning, test reports และ artifact retention</p><p class="muted small">เริ่มจากเชื่อม CI ที่มีอยู่ แล้วค่อยเพิ่ม runtime แยกเมื่อมีผู้ให้บริการและขอบเขตความปลอดภัยชัดเจน</p></div></section>
 <section id="skills" class="panel hidden"><h2 class="section-title">Skills & Plugins</h2><div class="grid">
 <div class="card"><h3>Skill Registry</h3><span class="status wait">มี catalogue / heuristic matching</span><p class="muted small">รายการ Skills และกฎการจับคู่ ปัจจุบันยังไม่ใช่ semantic matching</p></div>
 <div class="card"><h3>Plugin Registry</h3><span class="status wait">ตรวจ manifest เท่านั้น</span><p class="muted small">ตรวจ schema, version, source และ permissions allowlist โดยไม่รันโค้ด</p></div>
@@ -494,5 +496,5 @@ document.getElementById('workspaceRead')?.addEventListener('click',()=>workspace
 </script>
 <script src="./command-center.js" defer></script>
 <script src="./task-manager.js" defer></script>
-<script type="module" src="./developer-agent.js"></script>\n<script type="module" src="./developer-patch.js"></script>
+<script type="module" src="./developer-agent.js"></script>\n<script type="module" src="./developer-patch.js"></script>\n<script type="module" src="./test-center.js"></script>
 </body></html>
