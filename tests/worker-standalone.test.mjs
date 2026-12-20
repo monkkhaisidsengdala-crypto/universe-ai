@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "5.0.0");
+  assert.equal(body.version, "5.1.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -72,9 +72,9 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "5.0.0");
-    assert.equal(body.generationBudget.maxOutputTokens, 1536);
-    assert.equal(geminiPayload.generationConfig.maxOutputTokens, 1536);
+    assert.equal(body.version, "5.1.0");
+    assert.equal(body.generationBudget.maxOutputTokens, 1280);
+    assert.equal(geminiPayload.generationConfig.maxOutputTokens, 1280);
     assert.ok(Number.isFinite(body.performanceMetrics.databaseMs));
     assert.ok(Number.isFinite(body.performanceMetrics.cognitionAndPromptMs));
     assert.ok(Number.isFinite(body.performanceMetrics.geminiRequestMs));
@@ -97,6 +97,44 @@ test("chat exposes task plan and transparent heuristic review", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("latency-aware generation budget keeps simple requests compact", async () => {
+  const originalFetch = globalThis.fetch;
+  let maxOutputTokens = null;
+  globalThis.fetch = async (_url, options) => {
+    maxOutputTokens = JSON.parse(options.body).generationConfig.maxOutputTokens;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"สวัสดีครับ"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"สวัสดี"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.version,"5.1.0");
+    assert.equal(maxOutputTokens,768);
+    assert.equal(body.generationBudget.strategy,"latency_aware_task_adaptive");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("latency-aware generation budget preserves headroom for deep tasks", async () => {
+  const originalFetch = globalThis.fetch;
+  let maxOutputTokens = null;
+  globalThis.fetch = async (_url, options) => {
+    maxOutputTokens = JSON.parse(options.body).generationConfig.maxOutputTokens;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"แผนโดยสรุป"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"ช่วยออกแบบระบบอย่างละเอียด"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.taskComplexity,"deep");
+    assert.equal(maxOutputTokens,1792);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("personal memory retrieval ranks relevant memories and excludes unrelated records", async () => {
@@ -199,7 +237,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.0.0");
+  assert.equal(body.version,"5.1.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -238,7 +276,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.0.0");
+  assert.equal(body.version,"5.1.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -267,7 +305,7 @@ test("adaptive strategy selects a task-aware mode and reports no model training"
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.0.0");
+  assert.equal(body.version,"5.1.0");
   assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
   assert.equal(body.adaptiveStrategy.modelTraining,false);
   assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
@@ -296,7 +334,7 @@ test("context intelligence scores relevant context and reports its limitations",
   }}});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.0.0");
+  assert.equal(body.version,"5.1.0");
   assert.equal(body.contextIntelligence.version,"1.0.0");
   assert.equal(body.contextIntelligence.sources.approvedKnowledge,true);
   assert.equal(body.contextIntelligence.counts.approvedKnowledge,1);
@@ -323,7 +361,7 @@ test("context ranking excludes unrelated personal memories", async () => {
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"5.0.0");
+    assert.equal(body.version,"5.1.0");
     assert.equal(body.personalMemoryUsed,1);
     assert.equal(body.contextIntelligence.counts.personalMemory,1);
   } finally { globalThis.fetch = originalFetch; }
@@ -508,7 +546,7 @@ test("evidence metadata reports source, confidence band, and stale knowledge", a
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"5.0.0");
+    assert.equal(body.version,"5.1.0");
     assert.equal(body.evidenceSources[0].source,"official-docs");
     assert.equal(body.evidenceSources[0].confidenceBand,"high_metadata_score");
     assert.equal(body.evidenceSources[0].freshness,"stale");
