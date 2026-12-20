@@ -58,7 +58,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     add("database_connectivity", true, "D1 answered SELECT 1");
   } catch {
     add("database_connectivity", false, "D1 connectivity check failed");
-    return { success: true, ready: false, checks };
+    return { success: true, ready: false, activationAllowed: false, checks };
   }
 
   let objects;
@@ -67,7 +67,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
       "SELECT type, name FROM sqlite_master WHERE type IN ('table','index','trigger')");
   } catch {
     add("schema_catalog", false, "Could not inspect SQLite schema catalog");
-    return { success: true, ready: false, checks };
+    return { success: true, ready: false, activationAllowed: false, checks };
   }
 
   if (!objects.every(item => item && typeof item.type === "string" && typeof item.name === "string")) {
