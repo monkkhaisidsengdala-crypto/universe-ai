@@ -361,15 +361,21 @@ export function buildSemanticUnderstanding(message, history = []) {
   if(/ฟรี|งบประมาณ|free|budget|cost/i.test(normalized))constraints.push("cost_constraint");
   if(/มือถือ|โทรศัพท์|android|mobile/i.test(normalized))constraints.push("mobile_constraint");
   if(/ภาษาไทย|thai|ภาษาอังกฤษ|english/i.test(normalized))constraints.push("language_constraint");
-  const historyCount=Array.isArray(history)?Math.min(history.length,8):0;
+  const historyEntries=Array.isArray(history)?history.slice(-8):[];
+  const historyCount=historyEntries.length;
+  const previousUserMessage=[...historyEntries].reverse().find(item=>item&&item.role!=="assistant"&&String(item.content??item.message??"").trim());
+  const previousUserTaskType=previousUserMessage?classifyTask(String(previousUserMessage.content??previousUserMessage.message??"").slice(0,12000)):"general";
+  const currentTaskType=classifyTask(raw);
+  const taskTypeInherited=referencesPreviousContext&&currentTaskType==="general"&&previousUserTaskType!=="general";
+  const taskType=taskTypeInherited?previousUserTaskType:currentTaskType;
   return {
-    success:true,version:"1.0.0",language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
-    taskType:classifyTask(raw),entities:entities.slice(0,12),
+    success:true,version:"1.1.0",language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
+    taskType,entities:entities.slice(0,12),
     signals:{negation,urgency:/ด่วน|เร็วที่สุด|ทันที|urgent|asap/i.test(normalized)?"high":"normal",
       asksQuestion:/[?？]|ไหม|หรือไม่|อย่างไร|ทำไม|อะไร|เมื่อไร|where|when|why|how|what/i.test(normalized),
       asksForAction:/ช่วย|กรุณา|โปรด|ดำเนินการ|ทำให้|สร้าง|แก้ไข|implement|please/i.test(normalized),
       referencesPreviousContext,historyAvailable:historyCount>0},
-    constraints,context:{historyMessagesAvailable:historyCount},
+    constraints,context:{historyMessagesAvailable:historyCount,hasPreviousUserMessage:Boolean(previousUserMessage),previousUserTaskType,taskTypeInherited},
     confidence:{score:matchedIntents.length?0.72:0.45,method:"transparent_rule_coverage",isCalibrated:false},
     limitations:["จับเจตนาด้วยรูปแบบคำและกฎ ไม่ใช่ embedding หรือความเข้าใจแบบมนุษย์","คำหลายความหมายและบริบทซับซ้อนอาจจำแนกผิด","คะแนนความเชื่อมั่นเป็น heuristic ที่ยังไม่ได้ calibration"]
   };
@@ -408,8 +414,8 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
   const task = clean(message, 12000);
   if (!task) return { success: false, error: "กรุณาป้อนคำถาม" };
   const analysis = analyzeQuery(task);
-  const taskType = classifyTask(task);
   const semanticUnderstanding = buildSemanticUnderstanding(task, history);
+  const taskType = semanticUnderstanding.taskType || classifyTask(task);
   const skills = buildSkillContext(task, skillLimit);
   const safeMemories = Array.isArray(memories)
     ? memories.slice(0, 8).map(item => ({

@@ -9,3 +9,23 @@ test("extracts quoted terms and bounds entities",()=>{const r=buildSemanticUnder
 test("recognizes Hindi and English",()=>{assert.equal(buildSemanticUnderstanding("नमस्ते").language,"hi");assert.equal(buildSemanticUnderstanding("Build an API").language,"en");});
 test("reports heuristic confidence and limitations",()=>{const r=buildSemanticUnderstanding("ช่วยวางแผนระบบ");assert.equal(r.confidence.isCalibrated,false);assert.ok(r.limitations.length>=3);});
 test("rejects empty and oversized messages",()=>{assert.equal(buildSemanticUnderstanding("").error,"EMPTY_MESSAGE");assert.equal(buildSemanticUnderstanding("x".repeat(12001)).error,"MESSAGE_TOO_LONG");});
+
+test("inherits the previous user task type for a short continuation",()=>{
+  const history=[{role:"user",content:"ช่วยพัฒนา GitHub Actions API และ Worker"},{role:"assistant",content:"วางแผนการเชื่อมต่อแล้ว"}];
+  const r=buildSemanticUnderstanding("ต่อ",history);
+  assert.equal(r.intent,"continue");
+  assert.equal(r.taskType,"engineering");
+  assert.equal(r.context.taskTypeInherited,true);
+  assert.equal(r.context.previousUserTaskType,"engineering");
+});
+test("does not override an explicit new task with previous context",()=>{
+  const history=[{role:"user",content:"ช่วยพัฒนา API"},{role:"assistant",content:"ได้ครับ"}];
+  const r=buildSemanticUnderstanding("อธิบายความหมายของระบบนี้",history);
+  assert.equal(r.taskType,"general");
+  assert.equal(r.context.taskTypeInherited,false);
+});
+test("does not infer a task type when prior user context is general",()=>{
+  const r=buildSemanticUnderstanding("ต่อ",[{role:"user",content:"สวัสดีครับ"}]);
+  assert.equal(r.taskType,"general");
+  assert.equal(r.context.taskTypeInherited,false);
+});
