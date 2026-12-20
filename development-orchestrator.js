@@ -66,10 +66,10 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้") + " · " + formatTaskProgressSummary(readTaskProgress());
     renderMemory();
     priorityNode.replaceChildren();
-    const prioritized = prioritizeDevelopmentTasksWithAdaptiveHistory(workflow.planSteps, workflow);
+    const prioritized = prioritizeDevelopmentTasksWithAdaptiveHistory(workflow.planSteps, workflow, memory);
     prioritized.forEach((task, index) => {
       const line = document.createElement("p"); line.className = "small muted";
-      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason + (task.historySignal ? " · " + task.historySignal : "");
+      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason + (task.historySignal ? " · " + task.historySignal : "") + (task.learningSignal ? " · " + task.learningSignal : "");
       priorityNode.append(line);
     });
     const gateHistory = summarizeGateHistory(workflow);

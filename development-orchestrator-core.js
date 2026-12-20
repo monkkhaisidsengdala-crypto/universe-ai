@@ -292,28 +292,37 @@ export function reviewAdaptivePlanAnalysis(workflow, historyIndex, decision, rev
   };
 }
 
-export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workflow) {
+export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workflow, memory) {
   const base = prioritizeDevelopmentTasks(items);
   const history = Array.isArray(workflow?.adaptivePlanHistory) ? workflow.adaptivePlanHistory.slice(-MAX_ADAPTIVE_HISTORY) : [];
   const approved = history.filter(item => item.reviewStatus === "approved" && ADAPTIVE_FAILURE_CATEGORIES.has(item.failureCategory));
+  const lessons = Array.isArray(memory?.lessons) ? memory.lessons.filter(item =>
+    item && item.status === "approved" && item.stage === "adaptive-recovery"
+  ).slice(-50) : [];
   return base.map(item => {
-    const key = item.title.toLocaleLowerCase().replace(/\\s+/g, " ").trim();
+    const key = item.title.toLocaleLowerCase().replace(/\s+/g, " ").trim();
     const repeats = approved.filter(entry =>
-      clean(entry.failedTaskTitle, 160).toLocaleLowerCase().replace(/\\s+/g, " ").trim() === key
+      clean(entry.failedTaskTitle, 160).toLocaleLowerCase().replace(/\s+/g, " ").trim() === key
     ).length;
-    const boost = repeats >= 2 ? Math.min(25, 10 + (repeats - 2) * 5) : 0;
-    const score = item.priorityScore + boost;
+    const matchingLessons = lessons.filter(lesson =>
+      clean(lesson.title, 120).replace(/^ผลทบทวน:\s*/i, "").toLocaleLowerCase().replace(/\s+/g, " ").trim() === key
+    );
+    const historyBoost = repeats >= 2 ? Math.min(25, 10 + (repeats - 2) * 5) : 0;
+    const lessonBoost = matchingLessons.length ? 5 : 0;
+    const score = item.priorityScore + historyBoost + lessonBoost;
     return {
       ...item,
       priorityScore: score,
       priority: score >= 90 ? "high" : score >= 60 ? "medium" : "normal",
       historySignal: repeats >= 2
         ? "มีรายงานปัญหาซ้ำที่ผ่านการอนุมัติ " + repeats + " ครั้ง · ควรตรวจสอบ ไม่ใช่ข้อสรุปสาเหตุ"
+        : "",
+      learningSignal: matchingLessons.length
+        ? "มีบทเรียนการแก้ไขที่อนุมัติแล้ว " + matchingLessons.length + " รายการ · เพิ่มน้ำหนักคำแนะนำ 5 คะแนน"
         : ""
     };
   }).sort((a, b) => b.priorityScore - a.priorityScore);
 }
-
 
 const ADAPTIVE_RECOVERY_OUTCOMES = new Set(["recovered", "persistent", "uncertain"]);
 

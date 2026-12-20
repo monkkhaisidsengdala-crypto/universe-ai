@@ -349,3 +349,29 @@ test("recovery assessment requires one-time human review and preserves the origi
     outcome: "recovered", evidence: "New evidence after approval"
   }).valid, false);
 });
+
+
+test("only approved recovery lessons add a bounded advisory priority signal", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "lesson-guided planning" }).workflow;
+  const base = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API"], workflow, { lessons: [] })[0];
+  const pending = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API"], workflow, {
+    lessons: [{ title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "pending" }]
+  })[0];
+  const rejected = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API"], workflow, {
+    lessons: [{ title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "rejected" }]
+  })[0];
+  assert.equal(pending.priorityScore, base.priorityScore);
+  assert.equal(rejected.priorityScore, base.priorityScore);
+  assert.equal(pending.learningSignal, "");
+  const approved = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API", "Improve mobile UI"], workflow, {
+    lessons: [
+      { title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "approved" },
+      { title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "approved" },
+      { title: "Build API", stage: "general", status: "approved" }
+    ]
+  });
+  const api = approved.find(item => item.title === "Build API");
+  assert.equal(api.priorityScore, base.priorityScore + 5);
+  assert.match(api.learningSignal, /อนุมัติแล้ว 2 รายการ/);
+  assert.equal(approved.find(item => item.title === "Improve mobile UI").learningSignal, "");
+});
