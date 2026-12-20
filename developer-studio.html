@@ -91,7 +91,7 @@ buttons.forEach(button=>button.addEventListener('click',()=>{buttons.forEach(b=>
 const initial=location.hash.slice(1);if(buttons.some(b=>b.dataset.tab===initial))buttons.find(b=>b.dataset.tab===initial).click();
 const API_BASE='https://universe-ai-api.monkkhaisidengdala.workers.dev';
 const setText=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value};
-const fmt=value=>Number.isFinite(Number(value))?Math.round(Number(value)).toLocaleString()+' ms':'—';
+const fmt=value=>(value===null||value===undefined||value==='')?'—':(Number.isFinite(Number(value))?Math.round(Number(value)).toLocaleString()+' ms':'—');
 async function loadLiveStatus(){
  const started=performance.now();
  const health=await fetch(API_BASE+'/',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('Worker HTTP '+r.status);return r.json()});
