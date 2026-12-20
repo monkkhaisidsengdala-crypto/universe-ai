@@ -40,7 +40,7 @@ jobs:
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
-          git fetch origin "$BASE_REF" --depth=1
+          git fetch origin "$BASE_REF:refs/remotes/origin/$BASE_REF" --depth=1
           git diff --no-ext-diff --unified=3 "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/universe-ai-pr.patch"
           node scripts/review-pr-patch.mjs "$RUNNER_TEMP/universe-ai-pr.patch"
       - name: Resolve dependency tree without lifecycle scripts and audit advisories
