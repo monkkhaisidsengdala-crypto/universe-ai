@@ -57,7 +57,7 @@ The PR evidence report now includes a bounded triage summary derived from the ac
 
 ## Cross-run test history
 
-For pull requests, the Node.js 22 job looks for the most recent successful prior run associated with the same pull request, then downloads its non-expired security evidence artifact when available. The current report compares impact, static findings, test execution status, failure areas, and failed stages against that explicit prior report. The artifact is retained for 30 days; if no eligible artifact is available (including the first run), the comparison is omitted. This is bounded artifact-based history, not a permanent database, and GitHub API permissions/rate limits or artifact expiry can prevent retrieval. The comparison detects changed categories and stages, not repeated assertion-level root causes.
+For pull requests, the Node.js 22 job looks for the most recent completed prior run associated with the same pull request (including failed runs with an uploaded artifact), then downloads its non-expired security evidence artifact when available. The current report compares impact, static findings, test execution status, failure areas, and failed stages against that explicit prior report. The artifact is retained for 30 days; if no eligible artifact is available (including the first run), the comparison is omitted. This is bounded artifact-based history, not a permanent database, and GitHub API permissions/rate limits or artifact expiry can prevent retrieval. The comparison detects changed categories and stages, not repeated assertion-level root causes.
 
 ## Test root-cause evidence
 
