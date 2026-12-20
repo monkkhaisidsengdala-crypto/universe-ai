@@ -8,7 +8,7 @@ test("bounds history and summarizes review counts",()=>{let m=createDevelopmentM
 test("rejects unknown IDs and invalid review actions",()=>{assert.equal(reviewDevelopmentLesson(null,"missing","approve").valid,false);assert.equal(reviewDevelopmentLesson(null,"missing","x").valid,false);});
 
 
-import { createDevelopmentLessonFromRecovery, searchApprovedDevelopmentLessons } from "../development-memory-core.js";
+import { createDevelopmentLessonFromRecovery } from "../development-memory-core.js";
 
 test("recovery assessments create pending lessons only after both human reviews", () => {
   const memory = createDevelopmentMemory();
