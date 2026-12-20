@@ -1,6 +1,6 @@
 const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 
-export function buildSecurityReport({ impact, review, moduleImpact = null, metadata = {} } = {}) {
+export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, metadata = {} } = {}) {
   if (!impact || !review) throw new TypeError("impact and review results are required");
   const timestamp = metadata.timestamp || new Date().toISOString();
   const report = {
@@ -39,6 +39,16 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, metad
       unresolvedImports: Array.isArray(moduleImpact.unresolvedImports) ? moduleImpact.unresolvedImports.slice(0, 50) : [],
       graphSummary: moduleImpact.graphSummary || null,
       recommendations: Array.isArray(moduleImpact.recommendations) ? moduleImpact.recommendations.slice(0, 30) : []
+    } : null,
+    regression: regression ? {
+      changedFiles: Array.isArray(regression.changedFiles) ? regression.changedFiles.slice(0, 50) : [],
+      discoveredTestFiles: Number(regression.discoveredTestFiles) || 0,
+      selectedTests: Array.isArray(regression.selectedTests) ? regression.selectedTests.slice(0, 100) : [],
+      coveredChangedFiles: Array.isArray(regression.coveredChangedFiles) ? regression.coveredChangedFiles.slice(0, 50) : [],
+      uncoveredChangedFiles: Array.isArray(regression.uncoveredChangedFiles) ? regression.uncoveredChangedFiles.slice(0, 50) : [],
+      coverage: Number.isFinite(regression.coverage) ? regression.coverage : null,
+      confidence: String(regression.confidence || "unknown"),
+      recommendations: Array.isArray(regression.recommendations) ? regression.recommendations.slice(0, 30) : []
     } : null
   };
   return report;
@@ -105,6 +115,15 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       `- Impacted dependents: ${report.moduleImpact.impactedCount} (${report.moduleImpact.risk})`,
       ...(report.moduleImpact.impactedDependents.length ? report.moduleImpact.impactedDependents.map(file => `- Dependent: ${file}`) : ["- No local dependents identified."]),
       `- Graph inventory: ${report.moduleImpact.graphSummary?.files ?? "n/a"} files, ${report.moduleImpact.graphSummary?.edges ?? "n/a"} edges`
+    ] : []),
+    ...(report.regression ? [
+      "",
+      "## Regression test selection",
+      `- Test files discovered: ${report.regression.discoveredTestFiles}`,
+      `- Selected tests: ${report.regression.selectedTests.length}`,
+      `- Direct-import coverage estimate: ${report.regression.coverage === null ? "n/a" : report.regression.coverage + "%"}`,
+      ...(report.regression.selectedTests.length ? report.regression.selectedTests.map(file => `- Run: ${file}`) : ["- No affected test file selected."]),
+      ...(report.regression.uncoveredChangedFiles.length ? report.regression.uncoveredChangedFiles.map(file => `- Test gap to review: ${file}`) : ["- No direct-import test gaps detected."])
     ] : []),
     "## Limitations",
     "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
