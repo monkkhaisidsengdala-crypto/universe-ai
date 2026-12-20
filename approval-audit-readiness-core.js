@@ -114,7 +114,8 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
       objects.some(item => item.type === "trigger" && item.name === trigger) ? "Required database guard is present" : "Required database guard is missing");
   }
   for (const index of REQUIRED_INDEXES) {
-    add("index:" + index, objectSet.has(index), objectSet.has(index) ? "Required index is present" : "Required index is missing");
+    const present = objects.some(item => item.type === "index" && item.name === index);
+    add("index:" + index, present, present ? "Required index is present" : "Required index is missing or is not an index");
   }
 
   try {
