@@ -69,7 +69,7 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     const prioritized = prioritizeDevelopmentTasksWithAdaptiveHistory(workflow.planSteps, workflow, memory);
     prioritized.forEach((task, index) => {
       const line = document.createElement("p"); line.className = "small muted";
-      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason + (task.historySignal ? " · " + task.historySignal : "") + (task.learningSignal ? " · " + task.learningSignal : "");
+      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason + (task.historySignal ? " · " + task.historySignal : "") + (task.learningSignal ? " · " + task.learningSignal : "") + (task.learningRiskSignal ? " · ความเสี่ยง " + task.learningRisk.toUpperCase() + " · " + task.learningRiskSignal : "");
       priorityNode.append(line);
     });
     const gateHistory = summarizeGateHistory(workflow);

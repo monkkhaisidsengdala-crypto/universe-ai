@@ -307,9 +307,21 @@ export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workfl
     const matchingLessons = lessons.filter(lesson =>
       clean(lesson.title, 120).replace(/^ผลทบทวน:\s*/i, "").toLocaleLowerCase().replace(/\s+/g, " ").trim() === key
     );
+    const outcomes = matchingLessons.flatMap(lesson => Array.isArray(lesson.tags) ? lesson.tags : []);
+    const persistent = outcomes.includes("persistent");
+    const uncertain = outcomes.includes("uncertain");
+    const recovered = outcomes.includes("recovered");
     const historyBoost = repeats >= 2 ? Math.min(25, 10 + (repeats - 2) * 5) : 0;
     const lessonBoost = matchingLessons.length ? 5 : 0;
     const score = item.priorityScore + historyBoost + lessonBoost;
+    const learningRisk = persistent ? "high" : uncertain ? "medium" : "normal";
+    const learningRiskSignal = persistent
+      ? "คำเตือน: มีบทเรียนที่ระบุว่าปัญหายังคงอยู่ · ต้องตรวจหลักฐานล่าสุด"
+      : uncertain
+        ? "ควรระวัง: ผลการแก้ไขเดิมยังไม่แน่ชัด · ตรวจสอบก่อนดำเนินงาน"
+        : recovered
+          ? "มีบทเรียนว่าเคยแก้ไขได้ · ตรวจสอบว่าเงื่อนไขปัจจุบันยังตรงกัน"
+          : "";
     return {
       ...item,
       priorityScore: score,
@@ -319,7 +331,9 @@ export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workfl
         : "",
       learningSignal: matchingLessons.length
         ? "มีบทเรียนการแก้ไขที่อนุมัติแล้ว " + matchingLessons.length + " รายการ · เพิ่มน้ำหนักคำแนะนำ 5 คะแนน"
-        : ""
+        : "",
+      learningRisk,
+      learningRiskSignal
     };
   }).sort((a, b) => b.priorityScore - a.priorityScore);
 }

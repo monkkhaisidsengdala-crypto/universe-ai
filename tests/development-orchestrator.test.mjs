@@ -375,3 +375,38 @@ test("only approved recovery lessons add a bounded advisory priority signal", ()
   assert.match(api.learningSignal, /อนุมัติแล้ว 2 รายการ/);
   assert.equal(approved.find(item => item.title === "Improve mobile UI").learningSignal, "");
 });
+
+
+test("approved recovery outcomes produce distinct task risk advice", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "risk-aware planning" }).workflow;
+  const makeLesson = (title, outcome) => ({
+    title: "ผลทบทวน: " + title, stage: "adaptive-recovery", status: "approved",
+    tags: ["adaptive-recovery", outcome]
+  });
+  const ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(
+    ["Build API", "Fix Worker", "Improve mobile UI"],
+    workflow,
+    { lessons: [makeLesson("Build API", "persistent"), makeLesson("Fix Worker", "uncertain"), makeLesson("Improve mobile UI", "recovered")] }
+  );
+  const api = ranked.find(item => item.title === "Build API");
+  const worker = ranked.find(item => item.title === "Fix Worker");
+  const mobile = ranked.find(item => item.title === "Improve mobile UI");
+  assert.equal(api.learningRisk, "high");
+  assert.match(api.learningRiskSignal, /ปัญหายังคงอยู่/);
+  assert.equal(worker.learningRisk, "medium");
+  assert.match(worker.learningRiskSignal, /ไม่แน่ชัด/);
+  assert.equal(mobile.learningRisk, "normal");
+  assert.match(mobile.learningRiskSignal, /เคยแก้ไขได้/);
+});
+
+test("unapproved recovery outcomes never create risk warnings", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "risk review boundary" }).workflow;
+  const ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API"], workflow, {
+    lessons: [
+      { title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "pending", tags: ["persistent"] },
+      { title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "rejected", tags: ["uncertain"] }
+    ]
+  });
+  assert.equal(ranked[0].learningRisk, "normal");
+  assert.equal(ranked[0].learningRiskSignal, "");
+});
