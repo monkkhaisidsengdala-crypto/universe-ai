@@ -1,6 +1,6 @@
 const MAX_LOCK_LENGTH = 5_000_000;
 const PERMISSIVE = new Set(["MIT","ISC","BSD-2-Clause","BSD-3-Clause","0BSD","Apache-2.0","CC0-1.0","Unlicense","Zlib","BSL-1.0"]);
-const COPYLEFT = /(?:^|[\s(])(?:AGPL|GPL|LGPL|SSPL|EPL|CDDL|MPL)(?:-[0-9.]+)?(?:$|[\s)])/i;
+const COPYLEFT = /\b(?:AGPL|GPL|LGPL|SSPL|EPL|CDDL|MPL)(?:-[A-Za-z0-9.]+)?\b/i;
 
 export function reviewDependencyLicenses(input) {
   const source = String(input ?? "");
