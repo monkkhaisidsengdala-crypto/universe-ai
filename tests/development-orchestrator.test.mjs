@@ -80,3 +80,29 @@ test("failed or unsupported automated evidence never advances a stage", () => {
     type: "unknown", success: true, summary: "Something passed"
   }).valid, false);
 });
+
+test("automated evidence can advance review and CI only in sequence", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "complete automated gates" }).workflow;
+  for (const [stage, proof] of [
+    ["planning", "Plan approved"],
+    ["task-breakdown", "Tasks prioritized"],
+    ["implementation", "Implementation proposal ready"]
+  ]) {
+    const result = completeDevelopmentStage(workflow, stage, proof);
+    assert.equal(result.valid, true);
+    workflow = result.workflow;
+  }
+  for (const [type, summary] of [
+    ["patch-validation", "Patch structure passed"],
+    ["code-review", "Static review completed"],
+    ["regression-tests", "Universe AI tests passed on main"]
+  ]) {
+    const result = applyAutomatedWorkflowEvidence(workflow, { type, success: true, summary });
+    assert.equal(result.valid, true, type);
+    workflow = result.workflow;
+  }
+  assert.equal(workflow.stages[5].status, "done");
+  assert.equal(workflow.stages[6].id, "human-approval");
+  assert.equal(workflow.stages[6].status, "ready");
+  assert.equal(workflow.stages[7].status, "blocked");
+});
