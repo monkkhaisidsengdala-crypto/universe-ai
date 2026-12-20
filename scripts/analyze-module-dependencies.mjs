@@ -33,5 +33,5 @@ for (const file of result.impactedDependents) console.log(`[DEPENDENT] ${file}`)
 for (const item of result.recommendations) console.log(`[CHECK] ${item}`);
 console.log(`Regression tests: ${regression.selectedTests.length} selected; directly linked changed files: ${regression.coverage ?? "n/a"}% heuristic`);
 for (const file of regression.selectedTests) console.log(`[TEST] ${file}`);
-for (const file of regression.uncoveredChangedFiles) console.log(`[TEST-GAP] ${file}`);
+for (const gap of regression.testGapAnalysis.prioritized) console.log(`[TEST-GAP] [${gap.priority.toUpperCase()} ${gap.score}/100] ${gap.file} · ${gap.suggestedCases.join("; ")}`);
 for (const item of regression.recommendations) console.log(`[TEST-CHECK] ${item}`);
