@@ -46,7 +46,7 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
   };
 }
 
-test("readiness passes only when migrations 0007-0009 schema and genesis guards exist", async () => {
+test("readiness passes only when migrations 0007-0010 schema and genesis guards exist", async () => {
   const result = await checkApprovalAuditChainReadiness(makeDb());
   assert.equal(result.ready, true);
   assert.equal(result.activationAllowed, false);
