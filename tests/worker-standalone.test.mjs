@@ -32,6 +32,8 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
+  assert.ok(body.features.includes("Context Intelligence"));
+  assert.ok(body.features.includes("Relevance Confidence Scoring"));
 });
 
 test("feedback summary returns aggregate-only diagnostics", async () => {
