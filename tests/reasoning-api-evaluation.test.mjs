@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../worker-standalone.js";
+
+test("reasoning API returns a deterministic, dependency-valid engineering workflow", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "ช่วยพัฒนาและทดสอบ API ใน GitHub" })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.workflow.taskType, "engineering");
+  assert.equal(body.workflow.executionMode, "plan_only");
+  assert.equal(body.workflow.requiresExternalExecution, false);
+  assert.equal(body.workflow.requiresHumanApprovalForExternalActions, true);
+  assert.equal(body.workflow.validation.valid, true);
+  assert.ok(body.workflow.steps.length >= 4);
+  assert.equal(body.workflow.steps[0].dependsOn.length, 0);
+  assert.ok(body.workflow.steps.every((step, index) => step.order === index + 1));
+  assert.equal(body.requiresModelCall, false);
+});
+
+test("reasoning API rejects malformed, empty, and oversized requests", async () => {
+  const malformed = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{"
+  }), {});
+  assert.equal(malformed.status, 400);
+  assert.equal((await malformed.json()).error, "INVALID_JSON");
+
+  const empty = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "  " })
+  }), {});
+  assert.equal(empty.status, 400);
+  assert.equal((await empty.json()).error, "EMPTY_MESSAGE");
+
+  const oversized = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "x".repeat(12001) })
+  }), {});
+  assert.equal(oversized.status, 413);
+  assert.equal((await oversized.json()).error, "MESSAGE_TOO_LONG");
+});
+
+test("constraint assessment API validates required input and returns structured assessment", async () => {
+  const missing = await worker.fetch(new Request("https://example.test/api/core/assess", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ candidate: "deliver safely" })
+  }), {});
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error, "CONSTRAINTS_REQUIRED");
+
+  const valid = await worker.fetch(new Request("https://example.test/api/core/assess", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ candidate: "Use HTTPS and keep API keys in server secrets.", constraints: ["HTTPS", "API keys"] })
+  }), {});
+  const body = await valid.json();
+  assert.equal(valid.status, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.assessment.length, 2);
+  assert.ok(body.assessment.every(item => typeof item === "object" && item !== null));
+});
