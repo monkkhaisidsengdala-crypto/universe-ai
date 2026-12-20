@@ -113,7 +113,9 @@ import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLes
       memoryPending.append(card);
     });
     memorySuggestions.replaceChildren();
-    const matches=searchApprovedDevelopmentLessons(memory,workflow?.goal||goal.value,5);
+    const blockerContext=analyzeWorkflowBlockers(workflow).blockers.map(item=>item.stage+" "+item.summary).join(" ");
+    const nextStage=workflow?.stages?.find(item=>item.status==="ready")?.id||"";
+    const matches=searchApprovedDevelopmentLessons(memory,[workflow?.goal||goal.value,nextStage,blockerContext].join(" "),5);
     if(!matches.length){const p=document.createElement("p");p.className="small muted";p.textContent="ยังไม่มีบทเรียนที่อนุมัติและตรงกับเป้าหมายนี้";memorySuggestions.append(p);}
     matches.forEach(x=>{const p=document.createElement("p");p.className="small";p.textContent=x.title+" · "+x.lesson;memorySuggestions.append(p);});
   }
@@ -153,7 +155,20 @@ import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLes
       reference: detail.reference || ""
     });
     if (!result.valid) {
-      if (detail.success === false) setStatus(result.reason, "bad");
+      if (detail.success === false) {
+        const failed = recordWorkflowGateFailure(workflow, {
+          type,
+          summary: detail.summary || result.reason,
+          reference: detail.reference || ""
+        });
+        if (failed.valid) {
+          workflow = failed.workflow;
+          save(); render();
+          setStatus("บันทึก Blocker จาก " + type + " แล้ว · ตรวจบทเรียนที่อนุมัติใน Development Memory", "bad");
+        } else {
+          setStatus(failed.reason || result.reason, "bad");
+        }
+      }
       return;
     }
     workflow = result.workflow;
