@@ -14,7 +14,7 @@ function makePatch(fileCount = 9, bodyLength = 3200) {
     "@@ -0,0 +1,1 @@",
     `+const patchFixture = "${body}";`,
     ""
-  ].join("\\n")).join("");
+  ].join("\n")).join("");
 }
 
 test("security review accepts bounded patches larger than the former 24 KiB limit", () => {
