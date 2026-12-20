@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {verifyApprovalPatchBinding} from "../approval-patch-binding-core.js";
+
+const patch=`diff --git a/src/example.js b/src/example.js
+--- a/src/example.js
++++ b/src/example.js
+@@ -1,1 +1,1 @@
+-const value = 1;
++const value = 2;
+`;
+const digest=value=>createHash("sha256").update(value).digest("hex");
+
+test("approval binding accepts only the exact patch digest and file inventory",async()=>{
+ const result=await verifyApprovalPatchBinding({patch,patchSha256:digest(patch),files:["src/example.js"]});
+ assert.equal(result.success,true);
+ assert.deepEqual(result.files,["src/example.js"]);
+ assert.equal(result.patchSha256,digest(patch));
+});
+
+test("approval binding rejects altered patch content",async()=>{
+ const result=await verifyApprovalPatchBinding({patch:patch+"// changed",patchSha256:digest(patch),files:["src/example.js"]});
+ assert.equal(result.error,"APPROVAL_PATCH_DIGEST_MISMATCH");
+});
+
+test("approval binding rejects mismatched file inventory and unsafe paths",async()=>{
+ const digestValue=digest(patch);
+ const mismatch=await verifyApprovalPatchBinding({patch,patchSha256:digestValue,files:["src/other.js"]});
+ assert.equal(mismatch.error,"APPROVAL_PATCH_FILES_MISMATCH");
+ const unsafe=patch.replaceAll("src/example.js","../example.js");
+ const rejected=await verifyApprovalPatchBinding({patch:unsafe,patchSha256:digest(unsafe),files:["../example.js"]});
+ assert.equal(rejected.error,"APPROVAL_PATCH_PATH_INVALID");
+});
