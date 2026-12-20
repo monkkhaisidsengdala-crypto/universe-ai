@@ -2,6 +2,7 @@ import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summ
 import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestrator.js";
 import { fetchGitHubReadSnapshot, compareGitHubCommits } from "./github-read-adapter.js";
 import { validateApprovalRequest } from "./approval-gateway-core.js";
+import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1481,6 +1482,25 @@ async function handleTaskProgress(request, env, requestId) {
 
 
 
+
+async function handleSafeCodeReview(request,requestId) {
+  let body;
+  try { body=await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const patch=typeof body.patch==="string"?body.patch:"";
+  if(patch.length>24000)return json({success:false,error:"PATCH_TOO_LARGE"},413,requestId);
+  const sources=Array.isArray(body.sources)?body.sources:[];
+  if(sources.length>100)return json({success:false,error:"SOURCE_INVENTORY_TOO_LARGE"},413,requestId);
+  let total=0;
+  for(const item of sources){
+    if(!item||typeof item.path!=="string"||typeof item.content!=="string"||item.path.length>240||item.content.length>30000)
+      return json({success:false,error:"INVALID_SOURCE_INVENTORY"},400,requestId);
+    total+=item.content.length;
+    if(total>250000)return json({success:false,error:"SOURCE_INVENTORY_TOO_LARGE"},413,requestId);
+  }
+  const result=reviewSafeCodeProposal({patch,sources});
+  return json({success:result.valid,version:VERSION,review:result,executionEnabled:false,repositoryMutationPerformed:false},result.valid?200:422,requestId);
+}
+
 function authorizedApprovalReviewer(request,env) {
   const configured=String(env.APPROVAL_REVIEW_TOKEN||"");
   return configured.length>=24 && String(request.headers.get("Authorization")||"")==="Bearer "+configured;
@@ -2313,6 +2333,7 @@ export default {
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
       if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
+      if (url.pathname === "/api/code-agent/review" && request.method === "POST") return handleSafeCodeReview(request,requestId);
       if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);

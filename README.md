@@ -222,3 +222,11 @@ Gemini upstream failures return stable public error codes and generic user-facin
 - Request and audit rows are written in one D1 batch. Decisions use a conditional pending/unexpired update and a matching audit insert in one batch.
 - This gateway records approval decisions only. It does not execute GitHub writes, merge pull requests, modify Cloudflare, or deploy.
 - Apply `migrations/0007_approval_gateway.sql` to the D1 database and configure `APPROVAL_REVIEW_TOKEN` before using these routes. No migration or secret configuration is performed by this code change.
+
+
+## Safe Code Agent review endpoint
+
+- `POST /api/code-agent/review` connects the existing Patch Validator, in-memory Patch Sandbox, impact analysis, module dependency analysis, regression test selection, test-plan generation, and heuristic code review.
+- Request body accepts a unified diff and a bounded source inventory (up to 100 files, 30,000 characters per file, 250,000 characters total).
+- Returns a review report and a separate approval requirement; high-impact paths require the repository-write scope.
+- This endpoint does not execute tests, apply patches, write files, create branches or pull requests, merge, or deploy. CI evidence must be retrieved from GitHub Actions independently; client-submitted test claims are not accepted.

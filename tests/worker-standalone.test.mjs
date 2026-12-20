@@ -1387,3 +1387,32 @@ test("approval gateway records request and audit atomically and never executes a
   assert.match(statements[0].sql,/INSERT INTO approval_requests/);
   assert.match(statements[1].sql,/INSERT INTO approval_audit_log/);
 });
+
+
+test("safe code review endpoint validates patch and never executes repository actions", async () => {
+  const patch=`diff --git a/src/example.js b/src/example.js
+--- a/src/example.js
++++ b/src/example.js
+@@ -1,1 +1,1 @@
+-const value = 1;
++const value = 2;
+`;
+  const response=await worker.fetch(new Request("https://example.test/api/code-agent/review",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({patch,sources:[{path:"src/example.js",content:"const value = 1;"}]})
+  }),{});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.review.status,"review_required");
+  assert.equal(body.executionEnabled,false);
+  assert.equal(body.repositoryMutationPerformed,false);
+  assert.equal(body.review.execution.patchApplied,false);
+});
+test("safe code review endpoint rejects oversized source inventory", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/code-agent/review",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({patch:"x",sources:[{path:"src/a.js",content:"x".repeat(30001)}]})
+  }),{});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"INVALID_SOURCE_INVENTORY");
+});
