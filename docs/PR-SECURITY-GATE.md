@@ -20,3 +20,9 @@ The workflow uses read-only repository permissions and does not apply patches, c
 ## Required status checks
 
 This workflow reports results for pull requests. Repository administrators must separately configure GitHub branch protection or a ruleset to require the relevant status checks before merge. This repository automation does not claim that merge blocking is enabled until that setting is verified.
+
+## Patch impact estimate
+
+The PR review runner also calls `patch-impact-core.js` to estimate change impact from changed paths and selected added-line signals. It reports a 0–100 heuristic score, an impact band, affected categories, and suggested checks. Database migrations, workflow files, runtime configuration, and dependency manifests receive higher weights.
+
+The impact score is informational and does not independently approve or block a change. It is not a probability of exploitation, a vulnerability count, or a substitute for migration review, tests, or human approval. The heuristic can miss indirect dependencies and semantic effects.
