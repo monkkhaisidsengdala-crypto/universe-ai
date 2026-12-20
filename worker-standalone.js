@@ -430,7 +430,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.4.0";
+const VERSION = "3.5.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -699,6 +699,28 @@ async function handleKnowledge(request, env, requestId) {
   }
 }
 
+async function handleFeedbackCorrection(request, env, requestId) {
+  if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
+  let body;
+  try { body = await request.json(); }
+  catch { return json({ success:false,error:"INVALID_JSON" },400,requestId); }
+  const question = text(body.question,2000);
+  const correctedAnswer = text(body.correctedAnswer,5000);
+  if (!question || !correctedAnswer) return json({success:false,error:"QUESTION_AND_CORRECTION_REQUIRED"},400,requestId);
+  if (correctedAnswer.length < 10) return json({success:false,error:"CORRECTION_TOO_SHORT"},400,requestId);
+  const id = crypto.randomUUID();
+  const title = "Feedback correction: " + question.slice(0,150);
+  const content = "คำถาม: " + question + "\\nคำตอบที่แก้ไข: " + correctedAnswer;
+  try {
+    await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
+      .bind(id,title,content,"feedback-correction","feedback-correction",0.5,"pending_review").run();
+    return json({success:true,id,status:"pending_review",learningMode:"human_review_required",modelWeightsUpdated:false,message:"รับคำแก้ไขแล้ว ส่งเข้าคิวรอตรวจสอบโดยมนุษย์"},200,requestId);
+  } catch(error) {
+    console.error("feedback_correction_write_failed",requestId,safeError(error));
+    return json({success:false,error:"FEEDBACK_CORRECTION_WRITE_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
 async function handleFeedbackSummary(env, requestId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
   try {
@@ -757,7 +779,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Learning","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -774,6 +796,7 @@ export default {
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
+      if (url.pathname === "/api/feedback/correction" && request.method === "POST") return handleFeedbackCorrection(request,env,requestId);
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
       console.error("worker_unhandled_error",requestId,safeError(error));
