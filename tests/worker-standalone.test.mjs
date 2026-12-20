@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "4.0.0");
+  assert.equal(body.version, "4.1.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -63,7 +63,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "4.0.0");
+    assert.equal(body.version, "4.1.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
@@ -174,7 +174,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.0.0");
+  assert.equal(body.version,"4.1.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -213,7 +213,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.0.0");
+  assert.equal(body.version,"4.1.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -242,7 +242,7 @@ test("adaptive strategy selects a task-aware mode and reports no model training"
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.0.0");
+  assert.equal(body.version,"4.1.0");
   assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
   assert.equal(body.adaptiveStrategy.modelTraining,false);
   assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
@@ -271,7 +271,7 @@ test("context intelligence scores relevant context and reports its limitations",
   }}});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.0.0");
+  assert.equal(body.version,"4.1.0");
   assert.equal(body.contextIntelligence.version,"1.0.0");
   assert.equal(body.contextIntelligence.sources.approvedKnowledge,true);
   assert.equal(body.contextIntelligence.counts.approvedKnowledge,1);
@@ -298,8 +298,88 @@ test("context ranking excludes unrelated personal memories", async () => {
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"4.0.0");
+    assert.equal(body.version,"4.1.0");
     assert.equal(body.personalMemoryUsed,1);
     assert.equal(body.contextIntelligence.counts.personalMemory,1);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("core plan rejects overlong messages before truncation", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"x".repeat(12001)})
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
+});
+
+test("chat rejects overlong messages before calling Gemini", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"x".repeat(12001)})
+  }), {GEMINI_API_KEY:"test-key"});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
+});
+
+test("knowledge submission rejects overlong content before truncation", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/learn", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({title:"test",content:"x".repeat(12001)})
+  }), {DB:mockDb()});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"CONTENT_TOO_LONG");
+});
+
+test("core plan retains knowledge relevance confidence in context diagnostics", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"Universe AI knowledge database"})
+  }), {DB:{prepare() { return {bind() { return {all:async()=>({results:[{
+    id:"k1",title:"Universe AI",content:"Universe AI knowledge database on Cloudflare D1",source:"test",confidence:0.9
+  }]})}; }}; }}});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.ok(body.contextIntelligence.averageRelevanceConfidence > 0);
+});
+
+test("chat exposes relevance assessment and context trust boundary", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentPrompt = "";
+  globalThis.fetch = async (_url, options) => {
+    sentPrompt = JSON.parse(options.body).contents.at(-1).parts[0].text;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Universe AI uses a knowledge database and Gemini to answer questions."}]}}]}),
+      {status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Universe AI knowledge database"})
+    }), {DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.ok(body.review.relevanceAssessment);
+    assert.match(sentPrompt,/ข้อมูลประกอบที่อาจผิด/);
+    assert.match(sentPrompt,/Context Intelligence/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("public knowledge listing excludes pending review records", async () => {
+  let sql = "";
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge"), {
+    DB:{prepare(query) { sql=query; return {all:async()=>({results:[]})}; }}
+  });
+  assert.equal(response.status,200);
+  assert.match(sql,/WHERE status = 'approved'/);
+});
+
+test("health reports degraded when database check fails", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), {
+    DB:{prepare() { return {first:async()=>{throw new Error("D1 unavailable");}}; }}
+  });
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"degraded");
+  assert.equal(body.database,"error");
 });
