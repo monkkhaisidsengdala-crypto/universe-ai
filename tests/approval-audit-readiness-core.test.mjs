@@ -92,7 +92,7 @@ test("readiness is strictly read-only and issues only SELECT or PRAGMA statement
   const result = await checkApprovalAuditChainReadiness(observedDb);
   assert.equal(result.ready, true);
   assert.ok(statements.length > 0);
-  assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())), statements.join("\\n"));
+  assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())), statements.join("\\n"));
 });
 
 test("readiness fails closed when the global genesis head is absent", async () => {
