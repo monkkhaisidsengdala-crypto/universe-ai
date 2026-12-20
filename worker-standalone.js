@@ -340,8 +340,9 @@ function classifyTask(message) {
 
 function prepareCognition({ message, memories = [], history = [], skillLimit = 3 } = {}) {
   const task = clean(message, 12000);
-  if (!task) return { success: false, error: "กรุณาป้อนข้อความ" };
+  if (!task) return { success: false, error: "กรุณาป้อนคำถาม" };
   const analysis = analyzeQuery(task);
+  const taskType = classifyTask(task);
   const skills = buildSkillContext(task, skillLimit);
   const safeMemories = Array.isArray(memories)
     ? memories.slice(0, 8).map(item => ({
@@ -356,20 +357,25 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
         content: clean(item?.content ?? item?.message, 2000)
       })).filter(item => item.content)
     : [];
-  const plan = [
-    "ทำความเข้าใจเป้าหมายและข้อจำกัดของผู้ใช้",
-    "เลือกทักษะและความทรงจำที่เกี่ยวข้อง",
-    "วิเคราะห์ข้อมูลและแยกข้อเท็จจริงจากข้อสันนิษฐาน",
-    "สร้างคำตอบหรือแผนปฏิบัติที่ตรวจสอบได้",
-    "ตรวจความถูกต้อง ความปลอดภัย และความครบถ้วนก่อนตอบ"
-  ];
+  const complexity = task.length > 700 || /ทำแผน|ออกแบบระบบ|วิเคราะห์เชิงลึก|เปรียบเทียบ|แก้ปัญหาหลายขั้น|step.?by.?step|architecture|debug/i.test(task)
+    ? "deep" : "standard";
+  const strategies = {
+    engineering: ["ระบุเป้าหมายและข้อจำกัดทางเทคนิค", "แยกปัญหาเป็นส่วนย่อย", "ตรวจผลกระทบและกรณีผิดพลาด", "เสนอวิธีแก้ที่ทดสอบได้"],
+    research: ["กำหนดคำถามและขอบเขต", "แยกข้อมูลที่มีหลักฐานจากข้อสันนิษฐาน", "ตรวจความน่าเชื่อถือและวันที่ของแหล่งข้อมูล", "สรุปพร้อมข้อจำกัด"],
+    knowledge: ["ค้นความรู้และความจำที่เกี่ยวข้อง", "ตรวจที่มาและความสอดคล้อง", "แยกข้อมูลผู้ใช้ออกจากความรู้ทั่วไป", "ตอบโดยไม่อ้างข้อมูลที่ไม่ได้ค้นพบ"],
+    planning: ["กำหนดผลลัพธ์ที่ต้องการ", "แบ่งงานเป็นลำดับและสิ่งที่ต้องพึ่งพา", "ระบุความเสี่ยงและเกณฑ์สำเร็จ", "เสนอขั้นตอนถัดไปที่ทำได้จริง"],
+    analysis: ["ระบุประเด็นและเกณฑ์เปรียบเทียบ", "พิจารณาหลักฐานและทางเลือก", "ตรวจข้อโต้แย้งและความไม่แน่นอน", "สรุปเหตุผลและข้อจำกัด"],
+    general: ["ตีความเจตนาและบริบท", "เลือกข้อมูลหรือทักษะที่เกี่ยวข้อง", "ตรวจความสมเหตุสมผล", "ตอบให้ตรงและกระชับ"]
+  };
+  const plan = strategies[taskType] || strategies.general;
   return {
-    success: true, coreVersion: COGNITIVE_CORE_VERSION, taskType: classifyTask(task),
+    success: true, coreVersion: COGNITIVE_CORE_VERSION, taskType, complexity,
     task: analysis, plan, skillContext: skills, memories: safeMemories, history: safeHistory,
+    qualityChecklist: ["ตอบตรงคำถาม", "ไม่สร้างแหล่งอ้างอิงหรือความทรงจำเท็จ", "แยกข้อเท็จจริงกับข้อสันนิษฐาน", "ระบุความไม่แน่นอนเมื่อจำเป็น", "ไม่เปิดเผยข้อมูลลับ"],
     policy: {
       doNotInventSources: true, doNotExposeSecrets: true,
       externalActionsRequireAuthorization: true, knowledgeRequiresReview: true,
-      modelWeightsAreNotModified: true
+      modelWeightsAreNotModified: true, provideConciseRationaleNotPrivateChainOfThought: true
     }
   };
 }
@@ -413,7 +419,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.2.0";
+const VERSION = "3.3.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -590,8 +596,9 @@ async function handleChat(request, env, requestId) {
     "คำถามปัจจุบันของผู้ใช้:\n" + message,
     memoryBlock,
     personalMemoryBlock,
-    "\nประเภทงาน: " + cognition.taskType,
-    "\nแผนตรวจสอบ: " + cognition.plan.join(" → "),
+    "\nประเภทงาน: " + cognition.taskType + " | ระดับการวิเคราะห์: " + cognition.complexity,
+    "\nแผนคิดวิเคราะห์: " + cognition.plan.join(" → "),
+    "\nรายการตรวจคุณภาพ: " + cognition.qualityChecklist.join(" | "),
     skillInstructions ? "\nแนวทางทักษะที่เกี่ยวข้อง:\n" + skillInstructions : "",
     "\nข้อกำหนด: แนะนำตัวว่า Universe AI ไม่ใช่ Google AI; ห้ามอ้างความสามารถหรือฐานข้อมูลที่ไม่มีจริง; ระบุข้อจำกัดเมื่อไม่แน่ใจ; ตอบภาษาที่ผู้ใช้ใช้; แยกข้อเท็จจริงกับข้อสันนิษฐาน; ไม่เปิดเผย secrets."
   ].join("\n");
@@ -603,7 +610,7 @@ async function handleChat(request, env, requestId) {
       method:"POST",
       headers:{ "Content-Type":"application/json", "x-goog-api-key":env.GEMINI_API_KEY },
       body:JSON.stringify({
-        systemInstruction:{ parts:[{ text:"คุณคือ Universe AI ผู้ช่วย AI อิสระที่ใช้โมเดล Gemini เป็นเครื่องมือภาษา ไม่ใช่ผลิตภัณฑ์ของ Google โดยตรง ตอบอย่างสุภาพ รอบคอบ และซื่อสัตย์ต่อข้อจำกัด" }] },
+        systemInstruction:{ parts:[{ text:"คุณคือ Universe AI ผู้ช่วย AI อิสระที่ใช้โมเดล Gemini เป็นเครื่องมือภาษา ไม่ใช่ผลิตภัณฑ์ของ Google โดยตรง ทำหน้าที่เป็นผู้ช่วยคิดวิเคราะห์อย่างเป็นระบบ: เข้าใจเจตนาและบริบทก่อนตอบ เลือกวิธีคิดตามประเภทงาน แยกข้อเท็จจริงจากข้อสันนิษฐาน ตรวจความสอดคล้องของคำตอบ ระบุความไม่แน่นอนเมื่อจำเป็น และเสนอขั้นตอนที่ตรวจสอบได้ ห้ามแต่งแหล่งอ้างอิงหรืออ้างว่าทำสิ่งที่ยังไม่ได้ทำ ไม่เปิดเผย chain-of-thought ภายใน แต่สามารถสรุปเหตุผลและข้อสรุปที่ตรวจสอบได้ ตอบภาษาของผู้ใช้ สุภาพ ชัดเจน และไม่กล่าวอ้างว่ามีสติหรือความรู้สึก" }] },
         contents,
         generationConfig:{ temperature:0.5, maxOutputTokens:2048 }
       }),
@@ -707,7 +714,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Cognitive Core","Skill Selection","D1 Knowledge Retrieval","Opt-in Long-term Memory","Human-reviewed Learning","Feedback Storage","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Quality Self-Check","Skill Selection","D1 Knowledge Retrieval","Opt-in Long-term Memory","Human-reviewed Learning","Feedback Storage","Structured Diagnostics"]
   },200,requestId);
 }
 
