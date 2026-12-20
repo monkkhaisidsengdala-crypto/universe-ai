@@ -1,10 +1,12 @@
 import { transitionProgressTask } from './task-progress-core.js';
 import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
 import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BYTES } from './task-backup-core.js';
+import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-history-core.js';
 
 (() => {
   'use strict';
   const KEY = 'universe-ai-command-tasks-v1';
+  const ARCHIVE_KEY = 'universe-ai-command-task-archive-v1';
   const list = document.getElementById('taskManagerList');
   const form = document.getElementById('taskManagerForm');
   const input = document.getElementById('taskManagerInput');
@@ -20,6 +22,7 @@ import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BY
   const allowed = new Set(['todo', 'in_progress', 'blocked', 'done']);
   const labels = { todo: 'รอทำ', in_progress: 'กำลังทำ', blocked: 'ติดขัด', done: 'เสร็จแล้ว' };
   let tasks = load();
+  let archive = loadArchive();
   let latestPlan = null;
 
   function load() {
@@ -30,12 +33,15 @@ import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BY
     } catch { return []; }
   }
 
+  function loadArchive() { try { const value = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || '[]'); return Array.isArray(value) ? value.filter(e => e?.task?.id && e?.task?.title).slice(-100) : []; } catch { return []; } }
+
   function publishProgress() {
     window.dispatchEvent(new CustomEvent('universe:task-progress', { detail: { summary: summarizeTaskProgress(tasks) } }));
   }
 
   function save() {
     try {
+      localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archive.slice(-100)));
       localStorage.setItem(KEY, JSON.stringify(tasks.slice(0, 200)));
       publishProgress();
       status.textContent = 'บันทึกในเบราว์เซอร์นี้แล้ว';
@@ -51,6 +57,26 @@ import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BY
     if (!clean || tasks.length >= 200) return false;
     tasks.unshift({ id: crypto.randomUUID(), title: clean, status: 'todo', source, dependsOn: [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     return true;
+  }
+
+  function renderArchive() {
+    const target = document.getElementById('taskManagerArchiveList');
+    if (!target) return;
+    target.replaceChildren();
+    if (!archive.length) { const p=document.createElement('p'); p.className='small muted'; p.textContent='ไม่มีงานที่ถูกลบ'; target.append(p); return; }
+    archive.slice().reverse().forEach(entry => {
+      const row=document.createElement('div'); row.className='task-manager-item';
+      const info=document.createElement('div'); info.className='task-manager-content';
+      const title=document.createElement('strong'); title.textContent=entry.task.title;
+      const meta=document.createElement('div'); meta.className='small muted'; meta.textContent='ลบเมื่อ '+new Date(entry.deletedAt).toLocaleString()+' · '+entry.reason;
+      info.append(title,meta);
+      const actions=document.createElement('div'); actions.className='task-manager-controls';
+      const restore=document.createElement('button'); restore.type='button'; restore.className='btn'; restore.textContent='กู้คืน';
+      restore.addEventListener('click',()=>{ const result=restoreArchivedTask(tasks,archive,entry.task.id); if(!result.valid){status.textContent=result.reason;status.className='status wait';return;} tasks=result.tasks;archive=result.archive;save();render();renderArchive();status.textContent='กู้คืนแล้ว '+result.restored+' งาน (รวม dependency ที่จำเป็น)';status.className='status ok'; });
+      const purge=document.createElement('button'); purge.type='button'; purge.className='btn task-manager-remove'; purge.textContent='ลบถาวร';
+      purge.addEventListener('click',()=>{ if(!window.confirm('ลบรายการนี้ออกจากถังงานอย่างถาวรหรือไม่?')) return; archive=purgeArchivedTask(archive,entry.task.id);save();renderArchive(); });
+      actions.append(restore,purge);row.append(info,actions);target.append(row);
+    });
   }
 
   function render() {
@@ -115,9 +141,10 @@ import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BY
       remove.textContent = 'ลบ';
       remove.setAttribute('aria-label', 'ลบงาน: ' + task.title);
       remove.addEventListener('click', () => {
-        tasks = tasks.filter(item => item.id !== task.id);
+        const archived = archiveTasks(tasks, archive, [task.id], { reason: 'deleted' });
+        tasks = archived.tasks; archive = archived.archive;
         save();
-        render();
+        render(); renderArchive();
       });
       actions.append(select, remove);
       row.append(content, actions);
@@ -205,13 +232,15 @@ import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BY
   });
 
   document.getElementById('taskManagerClearDone')?.addEventListener('click', () => {
-    const before = tasks.length;
-    tasks = tasks.filter(task => task.status !== 'done');
+    const ids = tasks.filter(task => task.status === 'done').map(task => task.id);
+    const archived = archiveTasks(tasks, archive, ids, { reason: 'clear-done' });
+    tasks = archived.tasks; archive = archived.archive;
     save();
-    status.textContent = 'ล้างงานที่เสร็จแล้ว ' + (before - tasks.length) + ' รายการ';
-    render();
+    status.textContent = 'ย้ายงานที่เสร็จแล้วไปถังงาน ' + archived.archived + ' รายการ';
+    render(); renderArchive();
   });
 
   render();
+  renderArchive();
   status.textContent = 'โหลดรายการงานแล้ว · จัดเก็บเฉพาะเบราว์เซอร์นี้';
 })();

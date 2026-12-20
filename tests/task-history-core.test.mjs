@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { archiveTasks, restoreArchivedTask, purgeArchivedTask, MAX_ARCHIVED_TASKS } from "../task-history-core.js";
+const a={id:"a",title:"A",status:"todo",dependsOn:[]};
+const b={id:"b",title:"B",status:"todo",dependsOn:["a"]};
+test("archives deleted task without mutating active tasks",()=>{const r=archiveTasks([a,b],[],["a"]);assert.equal(r.archived,1);assert.deepEqual(r.tasks,[b]);assert.equal(r.archive[0].task.id,"a");});
+test("restores dependency closure from archive",()=>{const ar=archiveTasks([a,b],[],["a","b"]);const r=restoreArchivedTask([],ar.archive,"b");assert.equal(r.valid,true);assert.deepEqual(r.tasks.map(t=>t.id),["a","b"]);assert.equal(r.restored,2);});
+test("refuses restore when dependency is unavailable",()=>{const r=restoreArchivedTask([], [{task:b}], "b");assert.equal(r.valid,false);});
+test("refuses duplicate IDs and active task cap safely",()=>{assert.equal(restoreArchivedTask([a],[{task:a}],"a").restored,undefined);const many=Array.from({length:200},(_,i)=>({id:String(i),title:"x"}));assert.equal(restoreArchivedTask(many,[{task:{...b,id:"extra",dependsOn:[]}}],"extra").valid,false);});
+test("archive is bounded and purge removes only selected ID",()=>{const items=Array.from({length:MAX_ARCHIVED_TASKS+2},(_,i)=>({id:String(i),title:"x",status:"todo"}));const r=archiveTasks(items,[],items.map(t=>t.id));assert.equal(r.archive.length,MAX_ARCHIVED_TASKS);assert.equal(purgeArchivedTask(r.archive,"3").some(e=>e.task.id==="3"),false);});
