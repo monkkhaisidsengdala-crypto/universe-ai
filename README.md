@@ -101,3 +101,12 @@ These diagnostics improve transparency but do not independently verify facts or 
 - Tests cover workflow ordering, input validation, aggregate-only memory insights, and invalid profile IDs.
 
 The 4.4.0 workflow is plan-only. External actions require explicit authorization, and model weights are not modified.
+
+
+## Advanced Cognitive Architecture (4.5.0)
+
+- Reasoning workflows now include deterministic priority scores and a structural plan review that checks dependency validity and the presence of a verification step.
+- `POST /api/core/assess` accepts a candidate response and up to 20 constraints, then reports keyword-overlap coverage and which terms were detected.
+- `POST /api/core/plan` exposes planning priorities and structural review diagnostics.
+- Constraint coverage and plan review are heuristics, not semantic verification, proof of correctness, or guarantees that a task was completed.
+- No schema migration is required. No external action is executed, no feedback is auto-approved, and Gemini model weights are not changed.
