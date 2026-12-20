@@ -502,6 +502,53 @@ function reviewResponse({ answer, message } = {}) {
   };
 }
 
+function evaluateResponseQuality({ message, answer, evidence = [] } = {}) {
+  const question = clean(message, 12000);
+  const response = clean(answer, 12000);
+  if (!question || !response) return { success: false, error: "QUESTION_AND_ANSWER_REQUIRED" };
+
+  const safeEvidence = Array.isArray(evidence) ? evidence.slice(0, 8).map(item => ({
+    title: text(item?.title, 200),
+    content: text(item?.content, 3000),
+    source: text(item?.source, 200),
+    created_at: text(item?.created_at, 64)
+  })) : [];
+  const review = reviewResponse({ message: question, answer: response });
+  const support = assessEvidenceSupport(response, safeEvidence);
+  const sources = describeEvidence(safeEvidence);
+  const relevance = review.relevanceAssessment.coverage;
+  const freshness = sources.length
+    ? sources.every(item => item.freshness === "current") ? 10
+      : sources.some(item => item.freshness === "stale") ? 0 : 5
+    : 0;
+  const dimensions = [
+    { id: "answer_presence", score: response ? 15 : 0, max: 15 },
+    { id: "useful_length", score: response.length >= 40 ? 10 : response.length > 0 ? 5 : 0, max: 10 },
+    { id: "query_term_overlap", score: relevance >= 0.5 ? 20 : relevance > 0 ? 10 : 0, max: 20 },
+    { id: "evidence_overlap", score: support.coverage >= 0.5 ? 25 : support.coverage > 0 ? 12 : 0, max: 25 },
+    { id: "source_metadata", score: sources.some(item => item.sourceProvided) ? 10 : 0, max: 10 },
+    { id: "evidence_freshness", score: freshness, max: 10 },
+    { id: "review_flags", score: review.warnings.length === 0 ? 10 : 0, max: 10 }
+  ];
+  const score = dimensions.reduce((sum, item) => sum + item.score, 0);
+  return {
+    success: true,
+    version: "1.0.0",
+    score,
+    maxScore: 100,
+    band: score >= 80 ? "strong_heuristic_signals" : score >= 50 ? "mixed_heuristic_signals" : "needs_review",
+    dimensions,
+    checks: review.checks,
+    warnings: [...review.warnings, ...(safeEvidence.length ? [] : ["ไม่มีหลักฐานประกอบให้ตรวจสอบ"])],
+    evidence: { ...support, sources },
+    verified: false,
+    requiresHumanReview: true,
+    modelTraining: false,
+    method: "deterministic_heuristic_rubric",
+    limitation: "คะแนนนี้วัดสัญญาณเชิงโครงสร้างและการทับซ้อนของคำเท่านั้น ไม่ได้พิสูจน์ความถูกต้อง ความหมาย หรือความจริงของคำตอบ"
+  };
+}
+
 function createReflection({ message, answer, rating, correction = "" } = {}) {
   if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5))
     return { success: false, error: "คะแนนต้องอยู่ระหว่าง 1 ถึง 5" };
@@ -1455,6 +1502,15 @@ export default {
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
       if (url.pathname === "/api/feedback/correction" && request.method === "POST") return handleFeedbackCorrection(request,env,requestId);
+      if (url.pathname === "/api/quality/evaluate" && request.method === "POST") {
+        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const message = String(body.message ?? "").trim();
+        const answer = String(body.answer ?? "").trim();
+        if (message.length > 12000 || answer.length > 12000) return json({success:false,error:"TEXT_TOO_LONG"},413,requestId);
+        const evaluation = evaluateResponseQuality({ message, answer, evidence: body.evidence });
+        if (!evaluation.success) return json(evaluation,400,requestId);
+        return json({success:true,evaluation},200,requestId);
+      }
       if (url.pathname === "/api/quality/diagnostics" && request.method === "GET") return handleQualityDiagnostics(env,requestId);
       if (url.pathname === "/api/quality/metrics" && request.method === "GET") return handleQualityMetrics(env,requestId);
       if (url.pathname === "/api/quality/reflection" && request.method === "POST") return handleQualityReflection(request,env,requestId);
