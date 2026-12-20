@@ -5,6 +5,7 @@ import { analyzePatchImpact } from "../patch-impact-core.js";
 import { buildSecurityReport, compareSecurityReports, renderSecurityReportMarkdown } from "../security-intelligence-core.js";
 import { buildTestExecutionPlan, summarizeTestExecution } from "../test-execution-core.js";
 import { analyzeTestFailure } from "../test-failure-core.js";
+import { analyzeTestRootCause } from "../test-root-cause-core.js";
 
 const patchPath = process.argv[2];
 if (!patchPath) {
@@ -51,8 +52,11 @@ const fullRun = spawnSync("npm", ["test"], {
 });
 const testExecution = summarizeTestExecution(executionPlan, selectedRun, fullRun, Date.now() - executionStarted);
 const testFailure = analyzeTestFailure({ execution: testExecution, changedFiles: impact.files, impactedDependents: moduleImpact.impactedDependents });
+const testRootCause = analyzeTestRootCause({ selectedResult: selectedRun, fullResult: fullRun, changedFiles: impact.files, impactedDependents: moduleImpact.impactedDependents });
 console.log("Test execution intelligence: " + testExecution.status + "; selected=" + testExecution.selectedTests.length + " (" + testExecution.selectedStatus + "); full-suite=" + testExecution.fullSuiteStatus);
 console.log("Test failure triage: " + testFailure.status + "; areas=" + testFailure.likelyAreas.join(", "));
+console.log("Test root-cause evidence: " + testRootCause.status + "; classes=" + testRootCause.likelyClasses.join(", "));
+for (const failure of testRootCause.failures) console.log(`[ROOT-CAUSE-CANDIDATE] ${failure.stage}: ${failure.classification}; ${failure.excerpts.join(" | ")}`);
 for (const recommendation of testFailure.recommendations) console.log(`[TEST-TRIAGE] ${recommendation}`);
 if (selectedRun && selectedRun.status !== 0) console.error("Selected regression tests failed:", (selectedRun.stderr || selectedRun.stdout || "").slice(-4000));
 if (fullRun.status !== 0) console.error("Full regression suite failed:", (fullRun.stderr || fullRun.stdout || "").slice(-6000));
@@ -64,6 +68,7 @@ const report = buildSecurityReport({
   regression: moduleImpact.regression,
   testExecution,
   testFailure,
+  testRootCause,
   metadata: {
     commit: process.env.GITHUB_SHA || "local",
     pullRequest: process.env.GITHUB_PR_NUMBER || null,
