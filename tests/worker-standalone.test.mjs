@@ -1383,11 +1383,16 @@ test("approval gateway records request and audit atomically and never executes a
     prepare(sql){return {bind(...values){return {sql,values};}}},
     async batch(items){statements.push(...items);return items.map(()=>({meta:{changes:1}}));}
   };
-  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
-    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
-    body:JSON.stringify({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply a reviewed and tested patch",expiresInHours:4,patch,patchSha256,baseCommitSha:"b".repeat(40),branch:"agent/reviewed-change",files:["src/a.js"]})
-  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
-  const body=await response.json();
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({name:"agent/reviewed-change",commit:{sha:"b".repeat(40)}}),{status:200,headers:{"Content-Type":"application/json"}});
+  let response,body;
+  try {
+    response=await worker.fetch(new Request("https://example.test/api/approvals",{
+      method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+      body:JSON.stringify({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply a reviewed and tested patch",expiresInHours:4,patch,patchSha256,baseCommitSha:"b".repeat(40),branch:"agent/reviewed-change",files:["src/a.js"]})
+    }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+    body=await response.json();
+  } finally { globalThis.fetch=originalFetch; }
   assert.equal(response.status,201);
   assert.equal(body.request.status,"pending");
   assert.equal(body.executionEnabled,false);
@@ -1447,4 +1452,23 @@ test("approval gateway rejects a patch whose bytes do not match the reviewed dig
   assert.equal(response.status,409);
   assert.equal(body.error,"APPROVAL_PATCH_DIGEST_MISMATCH");
   assert.equal(batches,0);
+});
+
+test("approval gateway rejects a branch whose live GitHub head differs from the declared base", async () => {
+  let batches=0;
+  const db={prepare(){return {bind(){return {};}}},async batch(){batches++;return [];}};
+  const patch="diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1,1 +1,1 @@\n-const value = 1;\n+const value = 2;\n";
+  const patchSha256=createHash("sha256").update(patch).digest("hex");
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({name:"agent/reviewed-change",commit:{sha:"c".repeat(40)}}),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+      method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+      body:JSON.stringify({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply a reviewed and tested patch",expiresInHours:4,patch,patchSha256,baseCommitSha:"b".repeat(40),branch:"agent/reviewed-change",files:["src/a.js"]})
+    }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+    const body=await response.json();
+    assert.equal(response.status,409);
+    assert.equal(body.error,"GITHUB_BRANCH_BASE_MISMATCH");
+    assert.equal(batches,0);
+  } finally { globalThis.fetch=originalFetch; }
 });
