@@ -48,6 +48,13 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, regre
       uncoveredChangedFiles: Array.isArray(regression.uncoveredChangedFiles) ? regression.uncoveredChangedFiles.slice(0, 50) : [],
       coverage: Number.isFinite(regression.coverage) ? regression.coverage : null,
       confidence: String(regression.confidence || "unknown"),
+      testGapAnalysis: regression.testGapAnalysis ? {
+        totalGaps: Number(regression.testGapAnalysis.totalGaps) || 0,
+        counts: regression.testGapAnalysis.counts || {},
+        prioritized: Array.isArray(regression.testGapAnalysis.prioritized) ? regression.testGapAnalysis.prioritized.slice(0, 100) : [],
+        inventoryTruncated: Boolean(regression.testGapAnalysis.inventoryTruncated),
+        confidence: String(regression.testGapAnalysis.confidence || "unknown")
+      } : null,
       recommendations: Array.isArray(regression.recommendations) ? regression.recommendations.slice(0, 30) : []
     } : null
   };
@@ -124,6 +131,10 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       `- Direct-import coverage estimate: ${report.regression.coverage === null ? "n/a" : report.regression.coverage + "%"}`,
       ...(report.regression.selectedTests.length ? report.regression.selectedTests.map(file => `- Run: ${file}`) : ["- No affected test file selected."]),
       ...(report.regression.uncoveredChangedFiles.length ? report.regression.uncoveredChangedFiles.map(file => `- Test gap to review: ${file}`) : ["- No direct-import test gaps detected."])
+      ...(report.regression.testGapAnalysis ? [
+        `- Total untested-module candidates: ${report.regression.testGapAnalysis.totalGaps}`,
+        ...report.regression.testGapAnalysis.prioritized.slice(0, 20).map(gap => `- [${gap.priority.toUpperCase()} ${gap.score}/100] ${gap.file}: ${gap.suggestedCases.join("; ")}`)
+      ] : [])
     ] : []),
     "## Limitations",
     "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
