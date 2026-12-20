@@ -145,3 +145,11 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 - Regression is flagged only when each half has at least five samples, the recent average is more than 20% slower, and the absolute increase is at least 100 ms. This is an operational signal, not causal proof or a controlled benchmark.
 - Samples older than 30 days are deleted during chat metric writes. The query is bounded to at most 200 recent samples.
 - Apply `migrations/0003_performance_metrics.sql` to D1 before expecting historical samples. Until applied, chat remains available and metric writes degrade gracefully; the history endpoint returns `PERFORMANCE_METRICS_NOT_READY`.
+
+
+## Latency-Aware Generation Budget (5.1.0)
+
+- Standard general and knowledge requests use a 768-token output ceiling; standard engineering, research, planning, and analysis requests use 1,280; deep tasks use 1,792.
+- This reduces maximum generation headroom compared with 5.0.0 while preserving larger budgets for complex tasks.
+- A lower maximum does not guarantee a faster response: actual latency depends on generated length, provider load, network conditions, and model behavior.
+- Monitor production latency and answer quality together before making further reductions. No model weights are changed and no additional D1 migration is required.
