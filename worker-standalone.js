@@ -413,7 +413,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.1.0";
+const VERSION = "3.2.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -471,6 +471,55 @@ async function retrieveKnowledge(db, message) {
   return await search(identifiers);
 }
 
+
+function validProfileId(value) {
+  const id = String(value || "").trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+
+async function saveLongTermMemory(db, profileId, content) {
+  const value = text(content, 1000);
+  if (!profileId || !value) return { saved: false };
+  const id = crypto.randomUUID();
+  await db.prepare(
+    "INSERT INTO user_memories (id, profile_id, content) VALUES (?, ?, ?)"
+  ).bind(id, profileId, value).run();
+  return { saved: true, id };
+}
+
+async function retrieveLongTermMemory(db, profileId, message) {
+  if (!profileId) return [];
+  const terms = [...new Set(
+    analyzeQuery(message).searchTerms
+      .map(term => String(term).trim().slice(0, 48))
+      .filter(term => term.length >= 2)
+  )].slice(0, 6);
+  if (!terms.length) return [];
+  const where = terms.map(() => "instr(lower(content), lower(?)) > 0").join(" OR ");
+  const params = [profileId, ...terms];
+  const result = await db.prepare(
+    "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? AND (" +
+    where + ") ORDER BY created_at DESC LIMIT 6"
+  ).bind(...params).all();
+  return result.results || [];
+}
+
+async function handleMemoryList(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  const url = new URL(request.url);
+  const profileId = validProfileId(url.searchParams.get("profileId"));
+  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
+    ).bind(profileId).all();
+    return json({success:true,count:result.results?.length || 0,memories:result.results || []},200,requestId);
+  } catch (error) {
+    console.error("memory_read_failed",requestId,safeError(error));
+    return json({success:false,error:"MEMORY_READ_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
 async function handleChat(request, env, requestId) {
   if (!env.GEMINI_API_KEY) return json({ success:false, error:"CONFIG_MISSING", message:"GEMINI_API_KEY is not configured" }, 500, requestId);
   let body;
@@ -482,6 +531,23 @@ async function handleChat(request, env, requestId) {
   if (message.length > 12000) return json({ success:false, error:"MESSAGE_TOO_LONG", message:"Message exceeds 12000 characters" }, 413, requestId);
 
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+  const profileId = validProfileId(body.profileId);
+  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\\s*[:：-]?\\s*(.+)$/is);
+  let memorySaved = false;
+  let personalMemories = [];
+  let memoryStatus = env.DB && profileId ? "ok" : "disabled";
+  if (env.DB && profileId) {
+    try {
+      if (rememberMatch && rememberMatch[1].trim()) {
+        const saved = await saveLongTermMemory(env.DB, profileId, rememberMatch[1].trim());
+        memorySaved = saved.saved;
+      }
+      personalMemories = await retrieveLongTermMemory(env.DB, profileId, message);
+    } catch (error) {
+      memoryStatus = "error";
+      console.error("long_term_memory_failed", requestId, safeError(error));
+    }
+  }
   let memories = [];
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
   let knowledgeError = null;
@@ -498,6 +564,10 @@ async function handleChat(request, env, requestId) {
   if (!cognition.success) return json({ success:false, error:"COGNITION_INPUT_INVALID", message:cognition.error }, 400, requestId);
 
   const skillInstructions = cognition.skillContext.instructions.join("\n");
+  const personalMemoryBlock = personalMemories.length
+    ? "\\n\\nความทรงจำระยะยาวที่ผู้ใช้บันทึกไว้โดยสมัครใจ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\\n" +
+      personalMemories.map(m => "- " + text(m.content,1000)).join("\\n")
+    : "";
   const memoryBlock = memories.length
     ? "\n\nความรู้จากฐานข้อมูลที่ผ่านการอนุมัติ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
       memories.map(k => "หัวข้อ: " + text(k.title,200) + "\nเนื้อหา: " + text(k.content,1500) + "\nที่มา: " + text(k.source,200)).join("\n\n")
@@ -566,6 +636,7 @@ async function handleChat(request, env, requestId) {
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
     knowledgeStatus, knowledgeError,
+    memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     review
   }, 200, requestId);
@@ -648,7 +719,7 @@ export default {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
-      if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
+      if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);\n      if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
