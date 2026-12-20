@@ -1128,3 +1128,42 @@ test("chat degrades gracefully when exact-commit CI lookup times out",async()=>{
     assert.match(body.answer,/ยังตอบได้แม้ CI lookup ขัดข้อง/);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+
+test("GitHub CI lookup classifies rate limits and provides a bounded retry hint", async () => {
+  const sha = "a".repeat(40);
+  const result = await (await import("../worker-standalone.js")).fetchCommitCiEvidence(sha, {
+    fetchImpl: async () => new Response("{}", {
+      status:403,
+      headers:{"x-ratelimit-remaining":"0","retry-after":"7200"}
+    })
+  });
+  assert.equal(result.success,false);
+  assert.equal(result.error,"GITHUB_RATE_LIMITED");
+  assert.equal(result.stage,"runs");
+  assert.equal(result.retryable,true);
+  assert.equal(result.retryAfterSeconds,3600);
+});
+
+test("GitHub CI lookup distinguishes access denial from temporary server failure", async () => {
+  const sha = "b".repeat(40);
+  const denied = await (await import("../worker-standalone.js")).fetchCommitCiEvidence(sha, {
+    fetchImpl: async () => new Response("{}", {status:403})
+  });
+  assert.equal(denied.error,"GITHUB_ACCESS_DENIED");
+  assert.equal(denied.retryable,false);
+
+  let calls = 0;
+  const unavailable = await (await import("../worker-standalone.js")).fetchCommitCiEvidence(sha, {
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) return new Response(JSON.stringify({workflow_runs:[{
+        id:7,run_number:1,path:".github/workflows/test.yml",event:"push",head_sha:sha
+      }]}),{status:200});
+      return new Response("{}",{status:503});
+    }
+  });
+  assert.equal(unavailable.error,"GITHUB_SERVER_ERROR");
+  assert.equal(unavailable.stage,"jobs");
+  assert.equal(unavailable.retryable,true);
+});

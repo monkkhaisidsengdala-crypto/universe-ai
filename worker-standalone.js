@@ -1013,6 +1013,40 @@ const CI_REPOSITORY = "monkkhaisidsengdala-crypto/universe-ai";
 const CI_WORKFLOW_PATH = ".github/workflows/test.yml";
 
 // Read-only, repository-pinned GitHub Actions lookup. Never accepts a repository URL.
+function classifyGitHubApiFailure(response, stage) {
+  const status = Number(response?.status) || 0;
+  const retryAfterRaw = response?.headers?.get?.("retry-after");
+  const retryAfterValue = retryAfterRaw && /^\\d+$/.test(retryAfterRaw)
+    ? Number(retryAfterRaw) : null;
+  const retryAfterSeconds = Number.isFinite(retryAfterValue)
+    ? Math.min(3600, Math.max(0, retryAfterValue)) : null;
+  const remaining = response?.headers?.get?.("x-ratelimit-remaining");
+  let error = "GITHUB_REQUEST_REJECTED";
+  let retryable = false;
+  if (status === 429 || (status === 403 && (remaining === "0" || retryAfterSeconds !== null))) {
+    error = "GITHUB_RATE_LIMITED";
+    retryable = true;
+  } else if (status === 401 || status === 403) {
+    error = "GITHUB_ACCESS_DENIED";
+  } else if (status === 404) {
+    error = "GITHUB_RESOURCE_NOT_FOUND";
+  } else if (status >= 500 && status <= 599) {
+    error = "GITHUB_SERVER_ERROR";
+    retryable = true;
+  } else if (status === 0) {
+    error = "GITHUB_HTTP_STATUS_UNAVAILABLE";
+    retryable = true;
+  }
+  return {
+    success:false,
+    error,
+    stage,
+    upstreamStatus:status || null,
+    retryable,
+    ...(retryAfterSeconds === null ? {} : { retryAfterSeconds })
+  };
+}
+
 export async function fetchCommitCiEvidence(commitSha, { fetchImpl = fetch } = {}) {
   const sha = String(commitSha ?? "").trim().toLowerCase();
   if (!/^[a-f0-9]{40}$/.test(sha)) {
@@ -1029,7 +1063,7 @@ export async function fetchCommitCiEvidence(commitSha, { fetchImpl = fetch } = {
     // enrichment cannot hold a chat response indefinitely.
     const signal = AbortSignal.timeout(8000);
     const runsResponse = await fetchImpl(base + "/actions/runs?head_sha=" + sha + "&per_page=20", { headers, signal });
-    if (!runsResponse.ok) return { success:false, error:"GITHUB_RUNS_UNAVAILABLE", upstreamStatus:runsResponse.status };
+    if (!runsResponse.ok) return classifyGitHubApiFailure(runsResponse, "runs");
     const runsPayload = await runsResponse.json();
     const candidates = (Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [])
       .filter(run => run && run.head_sha === sha && run.event === "push" &&
@@ -1043,7 +1077,7 @@ export async function fetchCommitCiEvidence(commitSha, { fetchImpl = fetch } = {
       };
     }
     const jobsResponse = await fetchImpl(base + "/actions/runs/" + run.id + "/jobs?per_page=100", { headers, signal });
-    if (!jobsResponse.ok) return { success:false, error:"GITHUB_JOBS_UNAVAILABLE", upstreamStatus:jobsResponse.status };
+    if (!jobsResponse.ok) return classifyGitHubApiFailure(jobsResponse, "jobs");
     const jobsPayload = await jobsResponse.json();
     const jobs = Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];
     const matrixJobs = [22,24].map(version => {
