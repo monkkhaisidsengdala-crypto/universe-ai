@@ -2,6 +2,7 @@ import { transitionProgressTask, rollbackProgressTask } from './task-progress-co
 import { summarizeTaskProgress, auditTaskDependencies } from './task-orchestrator-bridge-core.js';
 import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BYTES } from './task-backup-core.js';
 import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-history-core.js';
+import { planNextTasks } from './task-priority-planner-core.js';
 
 (() => {
   'use strict';
@@ -24,6 +25,14 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
   let tasks = load();
   let archive = loadArchive();
   let latestPlan = null;
+  let recommendationPanel = document.getElementById('taskManagerRecommendations');
+  if (!recommendationPanel) {
+    recommendationPanel = document.createElement('section');
+    recommendationPanel.id = 'taskManagerRecommendations';
+    recommendationPanel.className = 'task-manager-recommendations';
+    recommendationPanel.setAttribute('aria-live', 'polite');
+    summary.insertAdjacentElement('afterend', recommendationPanel);
+  }
 
   function load() {
     try {
@@ -55,7 +64,7 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
   function add(title, source = 'manual') {
     const clean = String(title || '').trim().slice(0, 500);
     if (!clean || tasks.length >= 200) return false;
-    tasks.unshift({ id: crypto.randomUUID(), title: clean, status: 'todo', source, dependsOn: [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    tasks.unshift({ id: crypto.randomUUID(), title: clean, status: 'todo', source, priority: 'medium', dependsOn: [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     return true;
   }
 
@@ -79,6 +88,35 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
     });
   }
 
+
+  function renderRecommendations() {
+    const plan = planNextTasks(tasks, { limit: 3 });
+    recommendationPanel.replaceChildren();
+    const heading=document.createElement('h3');
+    heading.textContent='งานถัดไปที่สมองกลางแนะนำ';
+    recommendationPanel.append(heading);
+    if (!plan.valid) {
+      const warning=document.createElement('p'); warning.className='small muted';
+      warning.textContent=plan.reason+' · ตรวจ dependency ด้านบนก่อน';
+      recommendationPanel.append(warning); return;
+    }
+    if (!plan.recommendations.length) {
+      const empty=document.createElement('p'); empty.className='small muted';
+      empty.textContent='ยังไม่มีงานที่พร้อมเริ่ม · งานติดขัด '+plan.blockedTaskIds.length+' · รอ dependency '+plan.waitingTaskIds.length;
+      recommendationPanel.append(empty); return;
+    }
+    const intro=document.createElement('p'); intro.className='small muted';
+    intro.textContent='จัดอันดับจากระดับความสำคัญและอายุงาน โดยเลือกเฉพาะงานที่ dependency ครบแล้ว · ไม่เปลี่ยนสถานะอัตโนมัติ';
+    recommendationPanel.append(intro);
+    plan.recommendations.forEach(item => {
+      const row=document.createElement('div'); row.className='task-manager-item';
+      const info=document.createElement('div'); info.className='task-manager-content';
+      const title=document.createElement('strong'); title.textContent=item.rank+'. '+item.title;
+      const reason=document.createElement('div'); reason.className='small muted'; reason.textContent=item.reason+' · คะแนน '+item.score;
+      info.append(title,reason); row.append(info); recommendationPanel.append(row);
+    });
+  }
+
   function render() {
     const done = tasks.filter(task => task.status === 'done').length;
     const active = tasks.filter(task => task.status === 'in_progress').length;
@@ -89,6 +127,7 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
       ? ' · พร้อมเริ่ม ' + taskSummary.readyTaskIds.length + ' · รอ dependency ' + taskSummary.waitingTaskIds.length
       : ' · dependency ผิดปกติ: ขาด ' + dependencyAudit.missing.length + ' / วนซ้ำ ' + dependencyAudit.cycles.length + ' / ID ซ้ำ ' + dependencyAudit.duplicateIds.length;
     summary.textContent = tasks.length + ' งาน · เสร็จ ' + done + ' · กำลังทำ ' + active + ' · ติดขัด ' + blocked + ' · รอทำ ' + (tasks.length - done - active - blocked) + dependencyLabel;
+    renderRecommendations();
     list.replaceChildren();
     const visible = tasks.filter(task => filter.value === 'all' || task.status === filter.value);
     if (!visible.length) {
@@ -111,6 +150,12 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
       content.append(title, meta);
       const actions = document.createElement('div');
       actions.className = 'task-manager-controls';
+      const priority = document.createElement('select');
+      priority.setAttribute('aria-label', 'ระดับความสำคัญ: ' + task.title);
+      [['critical','เร่งด่วน'],['high','สูง'],['medium','ปานกลาง'],['low','ต่ำ']].forEach(([value,label]) => {
+        const option=document.createElement('option'); option.value=value; option.textContent='สำคัญ: '+label; option.selected=(task.priority || 'medium')===value; priority.append(option);
+      });
+      priority.addEventListener('change', () => { task.priority=priority.value; task.updatedAt=new Date().toISOString(); save(); render(); });
       const select = document.createElement('select');
       select.setAttribute('aria-label', 'สถานะงาน: ' + task.title);
       Object.entries(labels).forEach(([value, label]) => {
@@ -172,7 +217,7 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
         save();
         render(); renderArchive();
       });
-      actions.append(select, rollback, remove);
+      actions.append(priority, select, rollback, remove);
       row.append(content, actions);
       list.append(row);
     });
@@ -245,7 +290,7 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
       const id = crypto.randomUUID();
       const title = String(step || '').trim().slice(0, 500);
       if (!title) return;
-      tasks.unshift({ id, title, status: 'todo', source: 'ai-plan', dependsOn: previousId ? [previousId] : [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      tasks.unshift({ id, title, status: 'todo', source: 'ai-plan', priority: 'medium', dependsOn: previousId ? [previousId] : [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       previousId = id;
     });
     const added = tasks.length - before;
