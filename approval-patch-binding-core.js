@@ -17,7 +17,9 @@ function validateUnifiedDiff(patch) {
     inHunk=false;
     return true;
   };
-  for(let lineIndex=0;lineIndex<lines.length;lineIndex++) {\n    const line=lines[lineIndex];\n    if(line===""&&lineIndex===lines.length-1)continue;
+  for(let lineIndex=0;lineIndex<lines.length;lineIndex++) {
+    const line=lines[lineIndex];
+    if(line===""&&lineIndex===lines.length-1)continue;
     if(line.startsWith("diff --git ")) {
       if(!finishHunk())return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
       if(current&&!current.hasHunk)return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
