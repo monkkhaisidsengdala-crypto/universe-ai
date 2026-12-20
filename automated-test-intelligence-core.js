@@ -7,7 +7,7 @@ const RULES=[
 {id:"http-contract",type:"contract",pattern:/\b(?:Response|fetch|Request)\s*\(|\b(?:status|headers)\s*:/,title:"ตรวจสอบ HTTP contract",cases:["method และ status code ถูกต้อง","response headers และ content type ถูกต้อง","error response ไม่เปิดเผยรายละเอียดภายใน"]},
 {id:"security-boundary",type:"security",pattern:/\b(?:eval|Function|innerHTML|child_process|exec|spawn|process\.env)\b/,title:"ตรวจสอบ security boundary",cases:["ข้อมูลที่ไม่น่าเชื่อถือไม่กลายเป็น code หรือ HTML","secret ไม่ปรากฏใน response หรือ log","การเรียก capability ที่มีสิทธิ์สูงถูกจำกัด"]},
 {id:"ui-state",type:"integration",pattern:/\b(?:addEventListener|onClick|onChange|localStorage|document\.|window\.)/,title:"ตรวจสอบ UI state และ interaction",cases:["สถานะ loading, success และ error","keyboard และ accessibility interaction","mobile viewport และ persistence behavior"]},
-{id:"module-api",type:"unit",pattern:/\b(?:export\s+(?:async\s+)?function|export\s+class|export\s+const|function\s+[A-Za-z_$])\b/,title:"ตรวจสอบ public module contract",cases:["export signature และ return shape","optional, null และ invalid arguments","backward compatibility ของ caller เดิม"]}
+{id:"module-api",type:"unit",pattern:/\b(?:export\s+(?:async\s+)?function|export\s+class|function\s+[A-Za-z_$])\b/,title:"ตรวจสอบ public module contract",cases:["export signature และ return shape","optional, null และ invalid arguments","backward compatibility ของ caller เดิม"]}
 ];
 function occurrences(s,re){return (String(s).match(re)||[]).length;}
 export function generateTestPlan({sandbox=null,regression=null,moduleImpact=null}={}){
