@@ -24,7 +24,7 @@ test("flags floating and non-registry dependency sources", () => {
 test("flags lifecycle install hooks without executing them", () => {
   const result = reviewDependencyManifest(JSON.stringify({ scripts: { postinstall: "node setup.js" } }));
   assert.ok(result.findings.some(item => item.id === "lifecycle-script"));
-  assert.match(result.summary, /ไม่รัน scripts/);
+  assert.match(result.summary, /ไม่ได้รัน scripts/);
 });
 
 test("rejects invalid, oversized and non-object manifests", () => {
