@@ -39,14 +39,14 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
 test("readiness passes only when migrations 0007-0009 schema and genesis guards exist", async () => {
   const result = await checkApprovalAuditChainReadiness(makeDb());
   assert.equal(result.ready, true);
-  assert.equal(result.activationAllowed, true);
+  assert.equal(result.activationAllowed, false);
   assert.ok(result.checks.every(check => check.passed));
 });
 
 test("readiness fails closed when D1 binding is missing", async () => {
   const result = await checkApprovalAuditChainReadiness(null);
   assert.equal(result.ready, false);
-  assert.equal(result.activationAllowed, undefined);
+  assert.equal(result.activationAllowed, false);
   assert.ok(result.checks.some(check => check.name === "d1_binding" && !check.passed));
 });
 
