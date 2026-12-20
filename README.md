@@ -137,3 +137,11 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 - Thresholds are initial operational heuristics, not service-level objectives. Tune them only after collecting representative production observations.
 - The endpoint explicitly reports that historical regression is not detected because no historical sample store or baseline comparison is implemented in this release.
 - Tests verify the diagnostic contract and preserve the distinction between a single-request warning and a measured historical regression.
+
+## Historical Performance Intelligence (5.0.0)
+
+- Successful chat requests store phase durations and a generated request ID in D1. Prompts, answers, and profile IDs are not stored in this table.
+- `GET /api/performance/metrics?limit=100` compares the newest half of the returned samples with the preceding half and reports phase averages, p50/p95 latency, dominant phases, and a regression signal.
+- Regression is flagged only when each half has at least five samples, the recent average is more than 20% slower, and the absolute increase is at least 100 ms. This is an operational signal, not causal proof or a controlled benchmark.
+- Samples older than 30 days are deleted during chat metric writes. The query is bounded to at most 200 recent samples.
+- Apply `migrations/0003_performance_metrics.sql` to D1 before expecting historical samples. Until applied, chat remains available and metric writes degrade gracefully; the history endpoint returns `PERFORMANCE_METRICS_NOT_READY`.
