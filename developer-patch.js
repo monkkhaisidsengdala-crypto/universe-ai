@@ -11,8 +11,17 @@ import { validateUnifiedPatch } from "./developer-patch-core.js";
   if (!input || !validate || !clear || !output || !status) return;
   importAiPatch?.addEventListener("click", () => {
     const answer = aiOutput?.textContent || "";
-    const fenced = answer.match(/```(?:diff|patch)?\\s*\\n([\\s\\S]*?)\\n```/i);
-    const candidate = fenced ? fenced[1] : answer.slice(answer.indexOf("diff --git "));
+    const fenceStart = answer.indexOf("```");
+    let candidate = "";
+    if (fenceStart >= 0) {
+      const contentStart = answer.indexOf("\n", fenceStart);
+      const fenceEnd = contentStart >= 0 ? answer.indexOf("```", contentStart + 1) : -1;
+      if (contentStart >= 0 && fenceEnd > contentStart) candidate = answer.slice(contentStart + 1, fenceEnd);
+    }
+    if (!candidate) {
+      const diffStart = answer.indexOf("diff --git ");
+      if (diffStart >= 0) candidate = answer.slice(diffStart);
+    }
     if (!candidate || !candidate.includes("diff --git ")) {
       output.textContent = "ไม่พบ unified diff ในผล AI · ให้สั่ง AI ระบุ Patch ใน code fence ```diff";
       status.textContent = "ไม่พบ Patch";
