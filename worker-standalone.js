@@ -357,7 +357,7 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
         content: clean(item?.content ?? item?.message, 2000)
       })).filter(item => item.content)
     : [];
-  const complexity = task.length > 700 || /ทำแผน|ออกแบบระบบ|วิเคราะห์เชิงลึก|เปรียบเทียบ|แก้ปัญหาหลายขั้น|step.?by.?step|architecture|debug/i.test(task)
+  const complexity = task.length > 700 || /ทำแผน|วางแผน.*ละเอียด|แบบละเอียด|รายละเอียดเชิงลึก|ออกแบบระบบ|วิเคราะห์เชิงลึก|เปรียบเทียบ|แก้ปัญหาหลายขั้น|step.?by.?step|architecture|debug/i.test(task)
     ? "deep" : "standard";
   const strategies = {
     engineering: ["ระบุเป้าหมายและข้อจำกัดทางเทคนิค", "แยกปัญหาเป็นส่วนย่อย", "ตรวจผลกระทบและกรณีผิดพลาด", "เสนอวิธีแก้ที่ทดสอบได้"],
