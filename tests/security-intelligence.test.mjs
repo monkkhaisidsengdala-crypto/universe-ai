@@ -122,3 +122,23 @@ test("compares test execution recovery and recurring failure areas across runs",
   assert.deepEqual(comparison.testFailure.resolvedAreas, ["security"]);
   assert.deepEqual(comparison.testFailure.resolvedFailedStages, ["full-suite"]);
 });
+
+test("includes bounded root cause evidence in report and markdown", () => {
+  const report = buildSecurityReport({
+    impact: { score: 5, level: "low", files: ["src/api.js"] },
+    review: { validInput: true, verdict: "review", counts: { high: 0, medium: 0, low: 0 } },
+    testRootCause: {
+      status: "failure-evidence-analyzed",
+      likelyClasses: ["assertion"],
+      relatedFiles: ["src/api.js"],
+      failures: [{ stage: "full-suite", classification: "assertion", exitCode: 1, excerpts: ["AssertionError: expected false to equal true"] }],
+      recommendations: ["ตรวจ expected/actual"],
+      confidence: "bounded-log-pattern-analysis",
+      limitations: ["heuristic"]
+    }
+  });
+  assert.equal(report.testRootCause.status, "failure-evidence-analyzed");
+  const markdown = renderSecurityReportMarkdown(report);
+  assert.match(markdown, /Test root-cause evidence/);
+  assert.match(markdown, /AssertionError/);
+});
