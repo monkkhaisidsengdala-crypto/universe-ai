@@ -510,7 +510,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "5.1.0";
+const VERSION = "5.2.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -945,24 +945,93 @@ function analyzePerformance(metrics = {}) {
 }
 
 function summarizePerformanceHistory(rows = []) {
-  const samples = rows.map(row => ({ totalMs:Number(row.total_ms)||0, databaseMs:Number(row.database_ms)||0, cognitionAndPromptMs:Number(row.cognition_prompt_ms)||0, geminiRequestMs:Number(row.gemini_ms)||0, evaluationMs:Number(row.evaluation_ms)||0, dominantPhase:String(row.dominant_phase||'unclassified') })).filter(row => Number.isFinite(row.totalMs) && row.totalMs >= 0);
+  const numericOrNull = value => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
+  const samples = rows.map(row => ({
+    totalMs:Number(row.total_ms)||0,
+    databaseMs:Number(row.database_ms)||0,
+    cognitionAndPromptMs:Number(row.cognition_prompt_ms)||0,
+    geminiRequestMs:Number(row.gemini_ms)||0,
+    evaluationMs:Number(row.evaluation_ms)||0,
+    dominantPhase:String(row.dominant_phase||"unclassified"),
+    promptChars:Number(row.prompt_chars)||0,
+    historyMessages:Number(row.history_messages)||0,
+    taskType:String(row.task_type||"unknown"),
+    taskComplexity:String(row.task_complexity||"unknown"),
+    outputTokenBudget:Number(row.output_token_budget)||0,
+    promptTokens:numericOrNull(row.prompt_token_count),
+    outputTokens:numericOrNull(row.candidates_token_count),
+    totalTokens:numericOrNull(row.total_token_count)
+  })).filter(row => Number.isFinite(row.totalMs) && row.totalMs >= 0);
   const average = values => values.length ? Number((values.reduce((sum,value)=>sum+value,0)/values.length).toFixed(2)) : null;
   const percentile = (values,fraction) => { if(!values.length) return null; const sorted=[...values].sort((a,b)=>a-b); return Number(sorted[Math.min(sorted.length-1,Math.ceil(sorted.length*fraction)-1)].toFixed(2)); };
   const totals=samples.map(row=>row.totalMs);
-  const split=Math.floor(samples.length/2); const recent=samples.slice(0,split); const previous=samples.slice(split);
-  const recentAverageMs=average(recent.map(row=>row.totalMs)); const previousAverageMs=average(previous.map(row=>row.totalMs));
+  const split=Math.floor(samples.length/2);
+  const recent=samples.slice(0,split);
+  const previous=samples.slice(split);
+  const recentAverageMs=average(recent.map(row=>row.totalMs));
+  const previousAverageMs=average(previous.map(row=>row.totalMs));
   const enoughHistory=recent.length>=5 && previous.length>=5;
   const regression=enoughHistory && recentAverageMs>previousAverageMs*1.2 && recentAverageMs-previousAverageMs>=100;
   const improvement=enoughHistory && previousAverageMs>recentAverageMs*1.2 && previousAverageMs-recentAverageMs>=100;
-  const phaseCounts={}; for(const row of samples) phaseCounts[row.dominantPhase]=(phaseCounts[row.dominantPhase]||0)+1;
-  return {method:'rolling_window_comparison',sampleCount:samples.length,window:'latest_samples_split_into_recent_and_previous_halves',averagesMs:{total:average(totals),database:average(samples.map(row=>row.databaseMs)),cognitionAndPrompt:average(samples.map(row=>row.cognitionAndPromptMs)),gemini:average(samples.map(row=>row.geminiRequestMs)),evaluation:average(samples.map(row=>row.evaluationMs))},percentilesMs:{p50:percentile(totals,0.5),p95:percentile(totals,0.95)},comparison:{recentSampleCount:recent.length,previousSampleCount:previous.length,recentAverageMs,previousAverageMs,changePercent:enoughHistory&&previousAverageMs>0?Number((((recentAverageMs-previousAverageMs)/previousAverageMs)*100).toFixed(2)):null},historicalRegressionDetected:Boolean(regression),trend:regression?'regression_detected':improvement?'improving':enoughHistory?'stable_or_mixed':'insufficient_history',dominantPhaseCounts:phaseCounts,limitations:'เปรียบเทียบค่าเฉลี่ยของตัวอย่างสองช่วง ไม่ได้ควบคุม workload, network หรือ model load และไม่ยืนยันสาเหตุ'};
+  const phaseCounts={};
+  for(const row of samples) phaseCounts[row.dominantPhase]=(phaseCounts[row.dominantPhase]||0)+1;
+  const taskGroups={};
+  for(const row of samples) {
+    if(!taskGroups[row.taskType]) taskGroups[row.taskType]=[];
+    taskGroups[row.taskType].push(row);
+  }
+  const byTaskType=Object.fromEntries(Object.entries(taskGroups).map(([taskType,items])=>[taskType,{
+    sampleCount:items.length,
+    averageTotalMs:average(items.map(row=>row.totalMs)),
+    averageGeminiMs:average(items.map(row=>row.geminiRequestMs)),
+    averagePromptChars:average(items.map(row=>row.promptChars)),
+    averagePromptTokens:average(items.map(row=>row.promptTokens).filter(value=>value!==null)),
+    averageOutputTokens:average(items.map(row=>row.outputTokens).filter(value=>value!==null))
+  }]));
+  const promptTokenSamples=samples.filter(row=>row.promptTokens!==null);
+  const outputTokenSamples=samples.filter(row=>row.outputTokens!==null);
+  const totalTokenSamples=samples.filter(row=>row.totalTokens!==null);
+  return {
+    method:"rolling_window_comparison",
+    sampleCount:samples.length,
+    window:"latest_samples_split_into_recent_and_previous_halves",
+    averagesMs:{
+      total:average(totals),
+      database:average(samples.map(row=>row.databaseMs)),
+      cognitionAndPrompt:average(samples.map(row=>row.cognitionAndPromptMs)),
+      gemini:average(samples.map(row=>row.geminiRequestMs)),
+      evaluation:average(samples.map(row=>row.evaluationMs))
+    },
+    percentilesMs:{p50:percentile(totals,0.5),p95:percentile(totals,0.95)},
+    comparison:{
+      recentSampleCount:recent.length,
+      previousSampleCount:previous.length,
+      recentAverageMs,
+      previousAverageMs,
+      changePercent:enoughHistory&&previousAverageMs>0?Number((((recentAverageMs-previousAverageMs)/previousAverageMs)*100).toFixed(2)):null
+    },
+    historicalRegressionDetected:Boolean(regression),
+    trend:regression?"regression_detected":improvement?"improving":enoughHistory?"stable_or_mixed":"insufficient_history",
+    dominantPhaseCounts:phaseCounts,
+    diagnostics:{
+      averagePromptChars:average(samples.map(row=>row.promptChars)),
+      averageHistoryMessages:average(samples.map(row=>row.historyMessages)),
+      averageOutputTokenBudget:average(samples.map(row=>row.outputTokenBudget)),
+      tokenUsageSampleCount:totalTokenSamples.length,
+      averagePromptTokens:average(promptTokenSamples.map(row=>row.promptTokens)),
+      averageOutputTokens:average(outputTokenSamples.map(row=>row.outputTokens)),
+      averageTotalTokens:average(totalTokenSamples.map(row=>row.totalTokens)),
+      byTaskType
+    },
+    limitations:"เปรียบเทียบค่าเฉลี่ยของตัวอย่างสองช่วง ไม่ได้ควบคุม workload, network หรือ model load; token metadata อาจไม่มีในบาง response และข้อมูลนี้ไม่ยืนยันสาเหตุของ latency"
+  };
 }
 async function handlePerformanceMetrics(request,env,requestId) {
   if(!env.DB) return json({success:false,error:'DATABASE_UNAVAILABLE'},503,requestId);
   const requested=Number(new URL(request.url).searchParams.get('limit')||100);
   const limit=Math.max(10,Math.min(Number.isFinite(requested)?Math.floor(requested):100,200));
   try {
-    const result=await env.DB.prepare('SELECT created_at,total_ms,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,dominant_phase FROM performance_metrics ORDER BY created_at DESC LIMIT ?').bind(limit).all();
+    const result=await env.DB.prepare('SELECT created_at,total_ms,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,dominant_phase,prompt_chars,history_messages,task_type,task_complexity,output_token_budget,prompt_token_count,candidates_token_count,total_token_count FROM performance_metrics ORDER BY created_at DESC LIMIT ?').bind(limit).all();
     return json({success:true,version:VERSION,performanceHistory:summarizePerformanceHistory(result.results||[]),storage:{table:'performance_metrics',retentionDays:30,requestedLimit:limit},privacy:{storesPrompt:false,storesAnswer:false,storesProfileId:false}},200,requestId);
   } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql before using historical metrics.',detail:safeError(error)},503,requestId); }
 }
@@ -1107,6 +1176,12 @@ async function handleChat(request, env, requestId) {
     }, 502, requestId);
   }
 
+  const usageMetadata = data.usageMetadata || {};
+  const tokenUsage = {
+    promptTokenCount: Number.isFinite(Number(usageMetadata.promptTokenCount)) ? Number(usageMetadata.promptTokenCount) : null,
+    candidatesTokenCount: Number.isFinite(Number(usageMetadata.candidatesTokenCount)) ? Number(usageMetadata.candidatesTokenCount) : null,
+    totalTokenCount: Number.isFinite(Number(usageMetadata.totalTokenCount)) ? Number(usageMetadata.totalTokenCount) : null
+  };
   const answer = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
   if (!answer) {
     const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "EMPTY_RESPONSE";
@@ -1128,7 +1203,7 @@ async function handleChat(request, env, requestId) {
   let performanceHistoryStored = false;
   if (env.DB) {
     try {
-      await env.DB.prepare("INSERT INTO performance_metrics (request_id,version,created_at,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,total_ms,dominant_phase) VALUES (?,?,datetime('now'),?,?,?,?,?,?)").bind(requestId,VERSION,performanceMetrics.databaseMs,performanceMetrics.cognitionAndPromptMs,performanceMetrics.geminiRequestMs,performanceMetrics.evaluationMs,performanceMetrics.totalMs,performanceInsights.dominantPhase).run();
+      await env.DB.prepare("INSERT INTO performance_metrics (request_id,version,created_at,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,total_ms,dominant_phase,prompt_chars,history_messages,task_type,task_complexity,output_token_budget,prompt_token_count,candidates_token_count,total_token_count,model) VALUES (?,?,datetime('now'),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(requestId,VERSION,performanceMetrics.databaseMs,performanceMetrics.cognitionAndPromptMs,performanceMetrics.geminiRequestMs,performanceMetrics.evaluationMs,performanceMetrics.totalMs,performanceInsights.dominantPhase,prompt.length,cognition.history.length,cognition.taskType,cognition.complexity,outputTokenBudget,tokenUsage.promptTokenCount,tokenUsage.candidatesTokenCount,tokenUsage.totalTokenCount,MODEL).run();
       await env.DB.prepare("DELETE FROM performance_metrics WHERE created_at < datetime('now','-30 days')").bind().run();
       performanceHistoryStored = true;
     } catch(error) { console.warn('performance_history_write_failed',requestId,safeError(error)); }
@@ -1142,6 +1217,7 @@ async function handleChat(request, env, requestId) {
     generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"latency_aware_task_adaptive", previousBudgetPolicy:"5.0.0", policyNote:"Reduced output ceilings may improve latency; production impact must be measured and answer quality monitored." },
     performanceMetrics,
     performanceInsights,
+    performanceDiagnostics:{ model:MODEL, promptChars:prompt.length, historyMessages:cognition.history.length, taskType:cognition.taskType, taskComplexity:cognition.complexity, outputTokenBudget, tokenUsage },
     performanceHistoryStored,
     promptSizeChars: prompt.length,
     historyMessagesUsed: cognition.history.length,
@@ -1315,7 +1391,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis"]
+    features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis","Prompt and Token Diagnostics","Task-Aware Performance History"]
   },200,requestId);
 }
 
