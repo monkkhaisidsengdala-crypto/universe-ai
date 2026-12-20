@@ -28,7 +28,7 @@ export function validateStoredApprovalMetadata(row={}) {
   try { files=JSON.parse(row.files_json); } catch { return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"}; }
   if(!Array.isArray(files))return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
  }
- if(files.length>100||files.some(file=>typeof file!=="string"||!file||file.length>240||file.startsWith("/")||file.includes("\\\\")||/[\\u0000-\\u001f]/.test(file)||file.split("/").some(part=>!part||part==="."||part===".."))||new Set(files).size!==files.length)
+ if(files.length>100||files.some(file=>typeof file!=="string"||!file||file.length>240||file.startsWith("/")||file.includes("\\")||/[\u0000-\u001f]/.test(file)||file.split("/").some(part=>!part||part==="."||part===".."))||new Set(files).size!==files.length)
   return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
  const sortedFiles=[...files].sort();
  if(JSON.stringify(files)!==JSON.stringify(sortedFiles))return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
