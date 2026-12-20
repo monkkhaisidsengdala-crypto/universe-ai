@@ -1,5 +1,6 @@
 import { transitionProgressTask } from './task-progress-core.js';
 import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
+import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BYTES } from './task-backup-core.js';
 
 (() => {
   'use strict';
@@ -11,6 +12,9 @@ import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
   const filter = document.getElementById('taskManagerFilter');
   const summary = document.getElementById('taskManagerSummary');
   const createFromPlan = document.getElementById('taskManagerCreatePlan');
+  const exportButton = document.getElementById('taskManagerExport');
+  const importButton = document.getElementById('taskManagerImport');
+  const importFile = document.getElementById('taskManagerImportFile');
   if (!list || !form || !input || !status || !filter || !summary || !createFromPlan) return;
 
   const allowed = new Set(['todo', 'in_progress', 'blocked', 'done']);
@@ -131,6 +135,41 @@ import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
     input.value = '';
     save();
     render();
+  });
+
+  exportButton?.addEventListener('click', () => {
+    const backup = exportTaskBackup(tasks);
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'universe-ai-task-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = 'สำรองงานแล้ว ' + backup.tasks.length + ' รายการ';
+    status.className = 'status ok';
+  });
+  importButton?.addEventListener('click', () => importFile?.click());
+  importFile?.addEventListener('change', async () => {
+    const file = importFile.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > MAX_TASK_BACKUP_BYTES) throw new Error('ไฟล์ใหญ่เกิน 1 MB');
+      const parsed = JSON.parse(await file.text());
+      const checked = importTaskBackup(parsed);
+      if (!checked.valid) throw new Error(checked.reason);
+      const merge = window.confirm('พบ ' + checked.tasks.length + ' งานในไฟล์\nกด OK เพื่อผสานกับงานปัจจุบัน (เก็บงานเดิมเมื่อ ID ซ้ำ)\nกด Cancel เพื่อยกเลิก');
+      if (!merge) return;
+      const merged = mergeTaskBackup(checked.tasks, tasks, { conflict: 'keep-existing' });
+      if (!merged.valid) throw new Error(merged.reason);
+      tasks = merged.tasks;
+      save(); render();
+      status.textContent = 'ผสานสำเร็จ · เพิ่ม ' + merged.added + ' · คงเดิม ' + merged.kept + ' · แทนที่ ' + merged.replaced;
+      status.className = 'status ok';
+    } catch (error) {
+      status.textContent = 'นำเข้าไม่สำเร็จ: ' + String(error.message || 'ไฟล์ไม่ถูกต้อง').slice(0, 180);
+      status.className = 'status bad';
+    } finally { importFile.value = ''; }
   });
 
   filter.addEventListener('change', render);
