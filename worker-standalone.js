@@ -811,7 +811,7 @@ export function buildAutonomousDecision({
     ? Math.max(0, Math.min(8, Math.floor(Number(historyCount)))) : 0;
   const semanticUnderstanding = buildSemanticUnderstanding(task, history);
   const taskType = semanticUnderstanding.taskType || classifyTask(task);
-  const workflow = buildReasoningWorkflow(task, { taskType });
+  const workflow = buildReasoningWorkflow(task, { taskType, semanticFrame: semanticUnderstanding.semanticFrame });
   const riskRules = [
     ["destructive_change", /ลบ(ข้อมูล|ไฟล์|ฐานข้อมูล|บัญชี)|delete|drop table|destroy|wipe/i],
     ["production_change", /deploy|production|เผยแพร่|ขึ้นระบบจริง|release to production/i],
@@ -966,6 +966,29 @@ function reviewReasoningPlan(workflow) {
   };
 }
 
+function buildSemanticFocusSteps(semanticFrame, previousStepId) {
+  const targets = new Set(Array.isArray(semanticFrame?.targets) ? semanticFrame.targets.slice(0, 8) : []);
+  const focus = [];
+  if (targets.has("api") && targets.has("worker")) {
+    focus.push({ id: "focus_worker_api_contract", action: "ตรวจสัญญาการเชื่อมต่อระหว่าง Worker และ API รวมรูปแบบคำขอและข้อผิดพลาด" });
+  }
+  if (targets.has("repository") && targets.has("tests")) {
+    focus.push({ id: "focus_repository_ci_evidence", action: "ตรวจผล CI ของ Repository และผูกหลักฐานกับ Commit ที่ทดสอบจริง" });
+  }
+  if (targets.has("ai_system") && targets.has("memory")) {
+    focus.push({ id: "focus_brain_memory_cycle", action: "ตรวจการเชื่อมสมองกลางกับความจำ การบันทึก และการเรียกคืนข้อมูล" });
+  }
+  if (targets.has("website") && targets.has("mobile")) {
+    focus.push({ id: "focus_mobile_experience", action: "ตรวจการใช้งานเว็บไซต์บนหน้าจอมือถือและการป้อนคำสั่ง" });
+  }
+  return focus.slice(0, 4).map((item, index, all) => ({
+    id: item.id,
+    order: index + 1,
+    action: item.action,
+    dependsOn: [index ? all[index - 1].id : previousStepId]
+  }));
+}
+
 // 4.4.0: deterministic multi-step reasoning plans with dependency validation.
 function buildReasoningWorkflow(message, options = {}) {
   const allowedTaskTypes = new Set(["engineering","research","knowledge","planning","analysis","general"]);
@@ -1011,12 +1034,23 @@ function buildReasoningWorkflow(message, options = {}) {
       ["respond", "จัดทำคำตอบที่ตรงคำถาม", ["check"]]
     ]
   };
-  const steps = (templates[taskType] || templates.general).map((item, index) => ({
+  const baseSteps = (templates[taskType] || templates.general).map((item, index) => ({
     id: item[0], order: index + 1, action: item[1], dependsOn: item[2]
   }));
+  const semanticFrame = options?.semanticFrame && typeof options.semanticFrame === "object"
+    ? options.semanticFrame : null;
+  const focusSteps = buildSemanticFocusSteps(semanticFrame, baseSteps.at(-1)?.id || "understand");
+  const steps = [...baseSteps, ...focusSteps].slice(0, 12).map((step, index) => ({ ...step, order: index + 1 }));
   const validation = validateReasoningWorkflow(steps);
+  const semanticContext = semanticFrame ? {
+    actions: Array.isArray(semanticFrame.actions) ? semanticFrame.actions.slice(0, 5) : [],
+    targets: Array.isArray(semanticFrame.targets) ? semanticFrame.targets.slice(0, 8) : [],
+    desiredOutputs: Array.isArray(semanticFrame.desiredOutputs) ? semanticFrame.desiredOutputs.slice(0, 5) : [],
+    relations: Array.isArray(semanticFrame.relations) ? semanticFrame.relations.slice(0, 8) : [],
+    unresolvedSlots: Array.isArray(semanticFrame.unresolvedSlots) ? semanticFrame.unresolvedSlots.slice(0, 4) : []
+  } : null;
   return {
-    version: "1.0.0", taskType, steps, validation,
+    version: "1.1.0", taskType, steps, semanticContext, validation,
     executionMode: "plan_only",
     requiresExternalExecution: false,
     requiresHumanApprovalForExternalActions: true,

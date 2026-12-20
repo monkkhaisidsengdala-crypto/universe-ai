@@ -84,3 +84,29 @@ test("bounds semantic frame and reports a missing target slot",()=>{
   assert.ok(r.semanticFrame.targets.length<=8);
   assert.deepEqual(r.semanticFrame.unresolvedSlots,["target"]);
 });
+
+
+import { buildAutonomousDecision } from "../worker-standalone.js";
+
+test("uses semantic targets and relations to add focused internal planning steps", () => {
+  const message = "เชื่อม Worker กับ API ใน GitHub repository และทดสอบ CI";
+  const decision = buildAutonomousDecision({ message });
+  assert.equal(decision.success, true);
+  assert.ok(decision.workflow.semanticContext.targets.includes("api"));
+  assert.ok(decision.workflow.semanticContext.targets.includes("worker"));
+  assert.ok(decision.workflow.semanticContext.targets.includes("repository"));
+  assert.ok(decision.workflow.semanticContext.targets.includes("tests"));
+  assert.ok(decision.workflow.steps.some(step => step.id === "focus_worker_api_contract"));
+  assert.ok(decision.workflow.steps.some(step => step.id === "focus_repository_ci_evidence"));
+  assert.equal(decision.workflow.validation.valid, true);
+  assert.equal(decision.workflow.executionMode, "plan_only");
+  assert.equal(decision.risk.externalActionExecuted, false);
+});
+
+test("adds internal memory-cycle focus without treating heuristic targets as verified facts", () => {
+  const message = "พัฒนาสมองกลางและความจำของ AI";
+  const decision = buildAutonomousDecision({ message });
+  assert.ok(decision.workflow.steps.some(step => step.id === "focus_brain_memory_cycle"));
+  assert.ok(decision.workflow.semanticContext.relations.some(relation => relation.type === "uses"));
+  assert.equal(decision.workflow.planReview.verified, false);
+});
