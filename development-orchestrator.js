@@ -11,7 +11,8 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
   const createButton = document.getElementById("orchestratorCreate");
   const completeButton = document.getElementById("orchestratorComplete");
   const addTasksButton = document.getElementById("orchestratorAddTasks");
-  const summaryNode = document.getElementById("orchestratorSummary");\n  const priorityNode = document.getElementById("orchestratorPriorities");
+  const summaryNode = document.getElementById("orchestratorSummary");
+  const priorityNode = document.getElementById("orchestratorPriorities");
   if (!goal || !evidence || !status || !progress || !stagesNode || !createButton || !completeButton || !addTasksButton || !summaryNode || !priorityNode) return;
   let workflow = load();
   let selectedStage = null;
@@ -43,7 +44,20 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
       return;
     }
     const summary = summarizeDevelopmentWorkflow(workflow);
-    const health = analyzeWorkflowBlockers(workflow);\n    summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้");\n    priorityNode.replaceChildren();\n    const prioritized = prioritizeDevelopmentTasks(workflow.planSteps);\n    prioritized.forEach((task, index) => {\n      const line = document.createElement("p"); line.className = "small muted";\n      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason;\n      priorityNode.append(line);\n    });\n    health.blockers.forEach(blocker => {\n      const line = document.createElement("p"); line.className = "small";\n      line.textContent = "ติดขัด: " + blocker.summary + " · " + blocker.recommendation;\n      priorityNode.append(line);\n    });
+    const health = analyzeWorkflowBlockers(workflow);
+    summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้");
+    priorityNode.replaceChildren();
+    const prioritized = prioritizeDevelopmentTasks(workflow.planSteps);
+    prioritized.forEach((task, index) => {
+      const line = document.createElement("p"); line.className = "small muted";
+      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason;
+      priorityNode.append(line);
+    });
+    health.blockers.forEach(blocker => {
+      const line = document.createElement("p"); line.className = "small";
+      line.textContent = "ติดขัด: " + blocker.summary + " · " + blocker.recommendation;
+      priorityNode.append(line);
+    });
     progress.textContent = summary.progressPercent + "%";
     completeButton.disabled = !summary.nextStage;
     addTasksButton.disabled = !workflow.planSteps.length;
