@@ -1,0 +1,99 @@
+const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
+
+export function buildSecurityReport({ impact, review, metadata = {} } = {}) {
+  if (!impact || !review) throw new TypeError("impact and review results are required");
+  const timestamp = metadata.timestamp || new Date().toISOString();
+  const report = {
+    schemaVersion: 1,
+    generatedAt: timestamp,
+    commit: String(metadata.commit || "unknown").slice(0, 80),
+    pullRequest: metadata.pullRequest ? String(metadata.pullRequest).slice(0, 40) : null,
+    baseRef: String(metadata.baseRef || "unknown").slice(0, 120),
+    headRef: String(metadata.headRef || "unknown").slice(0, 120),
+    impact: {
+      score: Number(impact.score) || 0,
+      level: LEVEL_RANK[impact.level] === undefined ? "unknown" : impact.level,
+      files: Array.isArray(impact.files) ? impact.files.slice(0, 8) : [],
+      addedLines: Number(impact.addedLines) || 0,
+      deletedLines: Number(impact.deletedLines) || 0,
+      categories: Array.isArray(impact.categories) ? impact.categories.slice(0, 20) : [],
+      signals: Array.isArray(impact.signals) ? impact.signals.slice(0, 50) : [],
+      recommendations: Array.isArray(impact.recommendations) ? impact.recommendations.slice(0, 30) : []
+    },
+    review: {
+      validInput: Boolean(review.validInput),
+      verdict: String(review.verdict || "unknown"),
+      counts: {
+        high: Number(review.counts?.high) || 0,
+        medium: Number(review.counts?.medium) || 0,
+        low: Number(review.counts?.low) || 0
+      },
+      findings: Array.isArray(review.findings) ? review.findings.slice(0, 100) : []
+    }
+  };
+  return report;
+}
+
+export function compareSecurityReports(previous, current) {
+  if (!previous || !current || previous.schemaVersion !== 1 || current.schemaVersion !== 1) {
+    return { comparable: false, reason: "ต้องใช้รายงาน schemaVersion 1 ทั้งสองชุด" };
+  }
+  const oldScore = Number(previous.impact?.score);
+  const newScore = Number(current.impact?.score);
+  if (!Number.isFinite(oldScore) || !Number.isFinite(newScore)) {
+    return { comparable: false, reason: "คะแนนความเสี่ยงไม่ถูกต้อง" };
+  }
+  const previousFindings = previous.review?.counts || {};
+  const currentFindings = current.review?.counts || {};
+  const previousFiles = new Set(previous.impact?.files || []);
+  const currentFiles = new Set(current.impact?.files || []);
+  const addedFiles = [...currentFiles].filter(file => !previousFiles.has(file));
+  const removedFiles = [...previousFiles].filter(file => !currentFiles.has(file));
+  const scoreDelta = newScore - oldScore;
+  const oldLevel = previous.impact?.level || "unknown";
+  const newLevel = current.impact?.level || "unknown";
+  const levelDelta = LEVEL_RANK[newLevel] === undefined || LEVEL_RANK[oldLevel] === undefined
+    ? null : LEVEL_RANK[newLevel] - LEVEL_RANK[oldLevel];
+  const findingDelta = {};
+  for (const key of ["high", "medium", "low"]) {
+    findingDelta[key] = (Number(currentFindings[key]) || 0) - (Number(previousFindings[key]) || 0);
+  }
+  return {
+    comparable: true,
+    scoreDelta,
+    direction: scoreDelta > 0 ? "increased" : scoreDelta < 0 ? "decreased" : "unchanged",
+    levelDelta,
+    previousLevel: oldLevel,
+    currentLevel: newLevel,
+    findingDelta,
+    addedFiles,
+    removedFiles
+  };
+}
+
+export function renderSecurityReportMarkdown(report, comparison = null) {
+  const lines = [
+    "# Universe AI Security Review",
+    "",
+    `- Generated: ${report.generatedAt}`,
+    `- Commit: ${report.commit}`,
+    `- Pull request: ${report.pullRequest || "n/a"}`,
+    `- Impact: ${report.impact.level} (${report.impact.score}/100)`,
+    `- Changed files: ${report.impact.files.length}`,
+    `- Added/deleted lines: +${report.impact.addedLines}/-${report.impact.deletedLines}`,
+    `- Static findings: high ${report.review.counts.high}, medium ${report.review.counts.medium}, low ${report.review.counts.low}`,
+    "",
+    "## Affected files",
+    ...report.impact.files.map(file => `- ${file}`),
+    "",
+    "## Recommended checks",
+    ...(report.impact.recommendations.length ? report.impact.recommendations.map(item => `- ${item}`) : ["- No additional heuristic recommendations."]),
+    "",
+    "## Limitations",
+    "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
+  ];
+  if (comparison?.comparable) {
+    lines.splice(10, 0, "", "## Comparison with supplied baseline", `- Score change: ${comparison.scoreDelta >= 0 ? "+" : ""}${comparison.scoreDelta} (${comparison.direction})`, `- Impact level: ${comparison.previousLevel} → ${comparison.currentLevel}`, `- Finding count delta: high ${comparison.findingDelta.high}, medium ${comparison.findingDelta.medium}, low ${comparison.findingDelta.low}`);
+  }
+  return lines.join("\n") + "\n";
+}
