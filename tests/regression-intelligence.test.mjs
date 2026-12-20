@@ -43,3 +43,29 @@ test("detects test naming and directory conventions", () => {
   assert.equal(result.discoveredTestFiles, 2);
   assert.deepEqual(result.selectedTests, ["__tests__/a.spec.js"]);
 });
+
+test("prioritizes untested security and API modules above ordinary modules", () => {
+  const graph = buildModuleGraph([
+    { path: "src/auth-security.js", content: "export const check = true;" },
+    { path: "src/worker-api.js", content: "export const handle = true;" },
+    { path: "src/format.js", content: "export const format = true;" },
+    { path: "tests/format.test.js", content: 'import "../src/format.js";' }
+  ]);
+  const result = analyzeRegressionCoverage(graph, ["src/auth-security.js", "src/worker-api.js"]);
+  const gaps = result.testGapAnalysis.prioritized;
+  assert.ok(gaps.find(item => item.file === "src/auth-security.js").score >
+    gaps.find(item => item.file === "src/worker-api.js").score);
+  assert.equal(gaps.find(item => item.file === "src/auth-security.js").priority, "critical");
+  assert.ok(gaps.find(item => item.file === "src/auth-security.js").suggestedCases.some(value => value.includes("สิทธิ์")));
+});
+
+test("reports repository modules without direct test imports as review candidates", () => {
+  const graph = buildModuleGraph([
+    { path: "src/a.js", content: "export const a = 1;" },
+    { path: "src/b.js", content: "export const b = 1;" },
+    { path: "tests/a.test.js", content: 'import "../src/a.js";' }
+  ]);
+  const result = analyzeRegressionCoverage(graph, []);
+  assert.equal(result.testGapAnalysis.totalGaps, 1);
+  assert.equal(result.testGapAnalysis.prioritized[0].file, "src/b.js");
+});
