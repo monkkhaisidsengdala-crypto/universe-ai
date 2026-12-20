@@ -1127,7 +1127,7 @@ async function handleChat(request, env, requestId) {
   if (env.DB) {
     try {
       await env.DB.prepare("INSERT INTO performance_metrics (request_id,version,created_at,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,total_ms,dominant_phase) VALUES (?,?,datetime('now'),?,?,?,?,?,?)").bind(requestId,VERSION,performanceMetrics.databaseMs,performanceMetrics.cognitionAndPromptMs,performanceMetrics.geminiRequestMs,performanceMetrics.evaluationMs,performanceMetrics.totalMs,performanceInsights.dominantPhase).run();
-      await env.DB.prepare("DELETE FROM performance_metrics WHERE created_at < datetime('now','-30 days')").run();
+      await env.DB.prepare("DELETE FROM performance_metrics WHERE created_at < datetime('now','-30 days')").bind().run();
       performanceHistoryStored = true;
     } catch(error) { console.warn('performance_history_write_failed',requestId,safeError(error)); }
   }
