@@ -119,10 +119,11 @@ import { validateGoalPlan } from './goal-plan-validator-core.js';
         const info=document.createElement('div');
         info.className='task-manager-content';
         const title=document.createElement('strong');
-        title.textContent='ชุดที่ '+wave.wave+' · ทำพร้อมกันได้ '+wave.tasks.length+' งาน';
+        const waveTasks = wave.taskIds.map(id => tasks.find(task => task.id === id)).filter(Boolean);
+        title.textContent='ชุดที่ '+wave.wave+' · ทำพร้อมกันได้ '+waveTasks.length+' งาน';
         const names=document.createElement('div');
         names.className='small muted';
-        names.textContent=wave.tasks.map(item=>item.title).join(' · ');
+        names.textContent=waveTasks.map(item=>item.title).join(' · ');
         info.append(title,names); group.append(info); recommendationPanel.append(group);
       });
       if (plan.unschedulableTaskIds.length) {
