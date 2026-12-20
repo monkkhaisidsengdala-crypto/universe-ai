@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../worker-standalone.js";
+
+function mockDb() {
+  return {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => ({ results: [] }),
+            run: async () => ({ success: true })
+          };
+        },
+        first: async () => ({
+          total: 8,
+          average_rating: 3.75,
+          low_ratings: 1,
+          high_ratings: 5
+        }),
+        all: async () => ({ results: [] })
+      };
+    }
+  };
+}
+
+test("health reports cognitive core 3.4.0 and database availability", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.version, "3.4.0");
+  assert.equal(body.database, "connected");
+  assert.ok(body.features.includes("Feedback Aggregation"));
+});
+
+test("feedback summary returns aggregate-only diagnostics", async () => {
+  const response = await worker.fetch(
+    new Request("https://example.test/api/feedback/summary"),
+    { DB: mockDb() }
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.feedbackSummary.total, 8);
+  assert.equal(body.feedbackSummary.averageRating, 3.75);
+  assert.equal(body.modelWeightsUpdated, false);
+  assert.equal(body.learningMode, "human_reviewed_feedback_only");
+});
+
+test("chat exposes task plan and transparent heuristic review", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: "แผนงานมี 3 ขั้นตอน และควรทดสอบผลลัพธ์ก่อนยืนยันความสำเร็จ" }] } }]
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "ช่วยวางแผนพัฒนา Universe AI" })
+    }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.version, "3.4.0");
+    assert.equal(body.taskType, "planning");
+    assert.equal(body.taskComplexity, "standard");
+    assert.ok(Array.isArray(body.reasoningPlan));
+    assert.equal(body.review.method, "heuristic");
+    assert.equal(body.review.verdict, "heuristic_checks_passed_not_verified");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
