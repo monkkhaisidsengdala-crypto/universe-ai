@@ -38,7 +38,7 @@ const REQUIRED_INDEXES = [
 
 async function readRows(db, sql) {
   const result = await db.prepare(sql).all();
-  if (!result || !Array.isArray(result.results)) throw new Error("READINESS_QUERY_INVALID_RESULT");
+  if (!result || result.success === false || !Array.isArray(result.results)) throw new Error("READINESS_QUERY_INVALID_RESULT");
   return result.results;
 }
 
