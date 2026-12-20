@@ -1016,7 +1016,7 @@ const CI_WORKFLOW_PATH = ".github/workflows/test.yml";
 function classifyGitHubApiFailure(response, stage) {
   const status = Number(response?.status) || 0;
   const retryAfterRaw = response?.headers?.get?.("retry-after");
-  const retryAfterValue = retryAfterRaw && /^\\d+$/.test(retryAfterRaw)
+  const retryAfterValue = retryAfterRaw && /^\d+$/.test(retryAfterRaw)
     ? Number(retryAfterRaw) : null;
   const retryAfterSeconds = Number.isFinite(retryAfterValue)
     ? Math.min(3600, Math.max(0, retryAfterValue)) : null;
