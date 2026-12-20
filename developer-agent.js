@@ -75,11 +75,17 @@ import { buildEngineeringBrainReport, renderEngineeringBrainContext } from "./en
     setBusy(true);
     output.textContent = 'กำลังส่ง source ที่เลือกให้ AI วิเคราะห์…';
     try {
-      const brain = await collectEngineeringContext(pathInput.value.trim(), editor.value, goal.value);
-      const data = await post('/api/chat', { message: prompt + "\n\n" + renderEngineeringBrainContext(brain), history: [] });
+      let brain = null;
+      try {
+        brain = await collectEngineeringContext(pathInput.value.trim(), editor.value, goal.value);
+      } catch (contextError) {
+        brain = { valid: false, warnings: ["Engineering Brain ใช้ไม่ได้ในครั้งนี้: " + String(contextError.message || contextError).slice(0, 180)] };
+      }
+      const brainContext = renderEngineeringBrainContext(brain);
+      const data = await post('/api/chat', { message: prompt + (brainContext ? "\n\n" + brainContext : "\n\nEngineering Brain unavailable; analyze only the selected source and state this limitation."), history: [] });
       const answer = data.answer || data.reply || data.response;
       if (!answer) throw new Error('AI ไม่ได้ส่งผลวิเคราะห์กลับมา');
-      output.textContent = answer + '\n\n---\nEngineering Brain: วิเคราะห์ไฟล์ ' + brain.analyzedFiles.length + ' ไฟล์ · ผลกระทบ ' + brain.impactLevel + ' · ไม่ได้รัน tests\nสถานะ: ข้อเสนอจาก AI เท่านั้น · ไม่ได้แก้ไข repository · ไม่ได้รัน tests';
+      output.textContent = answer + '\n\n---\nEngineering Brain: ' + (brain.valid ? 'วิเคราะห์ไฟล์ ' + brain.analyzedFiles.length + ' ไฟล์ · ผลกระทบ ' + brain.impactLevel : 'ไม่พร้อมใช้งาน · ใช้ source หลักไฟล์เดียว') + ' · ไม่ได้รัน tests\nสถานะ: ข้อเสนอจาก AI เท่านั้น · ไม่ได้แก้ไข repository · ไม่ได้รัน tests';
       setStatus('วิเคราะห์เสร็จแล้ว · ยังไม่แก้ไฟล์', 'success');
     } catch (error) {
       output.textContent = 'วิเคราะห์ไม่สำเร็จ: ' + (error.message || 'เกิดข้อผิดพลาด');
