@@ -128,3 +128,12 @@ The 4.4.0 workflow is plan-only. External actions require explicit authorization
 ## Request Performance Metrics (4.8.0)
 
 Successful chat responses include server-side phase timings in milliseconds: database work, cognition and prompt preparation, Gemini request, response evaluation, and total request time. Metrics contain durations only and do not include message content, memory text, or secrets. Use production observations before claiming latency improvements.
+
+
+## Performance Intelligence (4.9.0)
+
+- Chat responses include a per-request performance assessment identifying the dominant measured phase, phases exceeding documented fixed thresholds, and unclassified request overhead.
+- The response includes prompt character count and bounded history message count as metadata only; it does not expose prompt text or memory content.
+- Thresholds are initial operational heuristics, not service-level objectives. Tune them only after collecting representative production observations.
+- The endpoint explicitly reports that historical regression is not detected because no historical sample store or baseline comparison is implemented in this release.
+- Tests verify the diagnostic contract and preserve the distinction between a single-request warning and a measured historical regression.
