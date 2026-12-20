@@ -2280,7 +2280,8 @@ export default {
         if (raw.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
         if (!raw) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
         const workflow = buildReasoningWorkflow(raw);
-        return json({success:true,version:VERSION,workflow,requiresModelCall:false},200,requestId);
+        const toolPlan = buildToolPlan(raw);
+        return json({success:true,version:VERSION,workflow,toolPlan,requiresModelCall:false,executionEnabled:false},200,requestId);
       }
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);

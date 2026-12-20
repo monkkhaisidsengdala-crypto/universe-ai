@@ -189,3 +189,10 @@ Gemini upstream failures return stable public error codes and generic user-facin
 - Unknown tool IDs and oversized requests are rejected. Arbitrary URLs, shell commands, code, and executable payloads are not accepted.
 - This release is plan-only: it does not invoke GitHub, mutate D1, execute code, merge changes, or deploy. Runtime adapters, scoped authorization, audit logging, and enforced approval are required before execution.
 - Human approval is required for write operations; automatic deployment and arbitrary code execution remain disabled.
+
+
+## Reasoning-to-tool planning integration (1.1.0)
+
+- `POST /api/core/reasoning` now returns both the reasoning workflow and an allowlisted tool plan for the same user goal.
+- The response explicitly reports `executionEnabled: false`; this integration only proposes tools and never invokes adapters or changes external state.
+- Regression coverage verifies CI evidence and repository-proposal selection while asserting that no execution occurs.

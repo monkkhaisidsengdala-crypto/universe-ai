@@ -1288,3 +1288,19 @@ test("tool orchestrator rejects unknown tools and oversized goals",async()=>{
  let response=await send({goal:"test",tools:["shell.exec"]});assert.equal(response.status,400);assert.equal((await response.json()).error,"UNKNOWN_TOOL");
  response=await send({goal:"x".repeat(4001)});assert.equal(response.status,413);assert.equal((await response.json()).error,"GOAL_TOO_LONG");
 });
+
+
+test("reasoning endpoint attaches a bounded tool plan without executing tools",async()=>{
+ const response=await worker.fetch(new Request("https://example.test/api/core/reasoning",{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({message:"ช่วยตรวจสอบ GitHub CI และพัฒนาโค้ด Universe AI"})
+ }),{});
+ const body=await response.json();
+ assert.equal(response.status,200);
+ assert.ok(body.workflow);
+ assert.ok(body.toolPlan.selectedToolIds.includes("ci.evidence"));
+ assert.ok(body.toolPlan.selectedToolIds.includes("repository.proposal"));
+ assert.equal(body.toolPlan.execution.performed,false);
+ assert.equal(body.executionEnabled,false);
+ assert.equal(body.requiresModelCall,false);
+});
