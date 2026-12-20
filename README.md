@@ -58,6 +58,10 @@ Knowledge records remain pending human review. Feedback does not fine-tune Gemin
 
 All improvement workflows require human review. They do not fine-tune Gemini or modify model weights.
 
+## D1 Knowledge Versioning
+
+See [`docs/D1-KNOWLEDGE-VERSIONING.md`](docs/D1-KNOWLEDGE-VERSIONING.md) for the reviewed production runbook for migration 0005, schema verification, and safe API checks. The migration must be applied to the intended remote D1 database before version history and rollback can be used in production; a code build alone does not apply D1 migrations.
+
 ## Deploy frontend
 
 Cloudflare Pages can deploy the repository from GitHub. The site is static and uses no build command.
