@@ -1,33 +1,78 @@
-
 /*
- * Universe AI - Learning Engine V1
- * Safe knowledge analysis and learning utilities
- * Does not modify the existing Gemini chat system.
+ * Universe AI - Learning Engine 2.0.0
+ * Safe knowledge preparation, evaluation and feedback utilities.
+ * This module is separate from the live Cloudflare Worker until imported there.
  */
 
-const CONFIG = {
-  version: "1.0.0",
+const CONFIG = Object.freeze({
+  version: "2.0.0",
   maxTextLength: 12000,
-  minConfidence: 0.60
-};
+  minConfidence: 0.60,
+  maxTerms: 20
+});
 
-// 1. วิเคราะห์คำถามและวางแผนการค้นหาความรู้
-export function analyzeQuery(message) {
-  const query = String(message || "").trim();
+const TERM_GROUPS = [
+  ["จักรวาล", "universe"],
+  ["ความจำ", "ความทรงจำ", "memory", "จำได้"],
+  ["ฐานข้อมูล", "database", "d1"],
+  ["คลาวด์แฟลร์", "cloudflare"],
+  ["เรียนรู้", "learning", "การเรียนรู้"],
+  ["เอไอ", "ai", "ปัญญาประดิษฐ์"],
+  ["ระบบ", "system"],
+  ["ประวัติ", "history", "บทสนทนา"],
+  ["คำตอบ", "answer", "ตอบกลับ"],
+  ["ความคิดเห็น", "feedback", "คะแนน"]
+];
 
-  if (!query) {
-    return {
-      success: false,
-      error: "กรุณาป้อนคำถาม"
-    };
+function cleanText(value, max = CONFIG.maxTextLength) {
+  return String(value ?? "").trim().slice(0, max);
+}
+
+function createId() {
+  return "universe_" + crypto.randomUUID();
+}
+
+// Normalize text while preserving Thai and other Unicode letters.
+export function normalizeQuery(message) {
+  return cleanText(message)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Expand common Thai/English concepts into searchable terms.
+export function expandQuery(message) {
+  const query = normalizeQuery(message);
+  if (!query) return [];
+
+  const terms = new Set([query]);
+  for (const group of TERM_GROUPS) {
+    if (group.some(term => query.includes(normalizeQuery(term)))) {
+      for (const term of group) terms.add(normalizeQuery(term));
+    }
   }
+
+  for (const word of query.split(" ")) {
+    if (word.length >= 2) terms.add(word);
+  }
+  return [...terms].filter(Boolean).slice(0, CONFIG.maxTerms);
+}
+
+// Analyze an incoming question and provide a safe retrieval plan.
+export function analyzeQuery(message) {
+  const query = cleanText(message);
+  if (!query) return { success: false, error: "กรุณาป้อนคำถาม" };
 
   return {
     success: true,
-    query: query.slice(0, CONFIG.maxTextLength),
+    query,
+    normalizedQuery: normalizeQuery(query),
+    searchTerms: expandQuery(query),
     language: /[\u0E00-\u0E7F]/.test(query) ? "th" : "en",
     tasks: [
       "understand_question",
+      "expand_search_terms",
       "find_relevant_knowledge",
       "check_sources",
       "evaluate_answer"
@@ -36,20 +81,18 @@ export function analyzeQuery(message) {
   };
 }
 
-// 2. ตรวจสอบแหล่งข้อมูลที่อนุญาต
+// Validate HTTPS sources against an explicit allowlist.
 export function validateSource(sourceUrl, allowedDomains = []) {
   try {
     const url = new URL(sourceUrl);
-
     if (url.protocol !== "https:") {
       return { valid: false, reason: "ต้องใช้ HTTPS" };
     }
 
     const domain = url.hostname.toLowerCase();
-
-    const allowed = allowedDomains.some(item => {
-      const host = item.toLowerCase();
-      return domain === host || domain.endsWith("." + host);
+    const allowed = Array.isArray(allowedDomains) && allowedDomains.some(item => {
+      const host = String(item).toLowerCase().replace(/^\.+|\.+$/g, "");
+      return host && (domain === host || domain.endsWith("." + host));
     });
 
     return {
@@ -62,30 +105,27 @@ export function validateSource(sourceUrl, allowedDomains = []) {
   }
 }
 
-// 3. สร้างรายการความรู้พร้อมแหล่งที่มา
+// Create knowledge in pending state; this function never auto-approves it.
 export function createKnowledgeRecord({
   title,
   content,
   source,
   category = "general"
-}) {
-  const text = String(content || "").trim();
-
-  if (!text || text.length > CONFIG.maxTextLength) {
-    return {
-      success: false,
-      error: "เนื้อหาว่างเปล่าหรือยาวเกินกำหนด"
-    };
+} = {}) {
+  const text = cleanText(content);
+  if (!text) return { success: false, error: "เนื้อหาว่างเปล่า" };
+  if (String(content).length > CONFIG.maxTextLength) {
+    return { success: false, error: "เนื้อหายาวเกินกำหนด" };
   }
 
   return {
     success: true,
     record: {
       id: createId(),
-      title: String(title || "Untitled").slice(0, 200),
+      title: cleanText(title || "Untitled", 200),
       content: text,
-      source: String(source || "unknown"),
-      category: String(category).slice(0, 100),
+      source: cleanText(source || "unknown", 500),
+      category: cleanText(category || "general", 100),
       createdAt: new Date().toISOString(),
       status: "pending_review",
       version: CONFIG.version
@@ -93,101 +133,90 @@ export function createKnowledgeRecord({
   };
 }
 
-// 4. ประเมินคุณภาพความรู้
+// Score evidence quality. A high score only makes a record eligible for review.
 export function evaluateKnowledge({
   relevance = 0,
   reliability = 0,
   completeness = 0
-}) {
+} = {}) {
   const values = [relevance, reliability, completeness];
-
   if (values.some(v => !Number.isFinite(v) || v < 0 || v > 1)) {
-    return {
-      success: false,
-      error: "คะแนนต้องอยู่ระหว่าง 0 ถึง 1"
-    };
+    return { success: false, error: "คะแนนต้องอยู่ระหว่าง 0 ถึง 1" };
   }
 
-  const score =
-    relevance * 0.4 +
-    reliability * 0.4 +
-    completeness * 0.2;
-
+  const score = relevance * 0.4 + reliability * 0.4 + completeness * 0.2;
   return {
     success: true,
     score: Number(score.toFixed(2)),
-    recommendedStatus:
-      score >= CONFIG.minConfidence
-        ? "eligible_for_review"
-        : "needs_improvement"
+    recommendedStatus: score >= CONFIG.minConfidence
+      ? "eligible_for_review"
+      : "needs_improvement",
+    requiresHumanApproval: true
   };
 }
 
-// 5. บันทึกความคิดเห็นเพื่อปรับปรุงระบบ
+// Validate and normalize feedback before it is stored by the API.
 export function recordFeedback({
   question,
   answer,
   rating,
   comment = ""
-}) {
+} = {}) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    return {
-      success: false,
-      error: "คะแนนต้องอยู่ระหว่าง 1 ถึง 5"
-    };
+    return { success: false, error: "คะแนนต้องอยู่ระหว่าง 1 ถึง 5" };
   }
 
   return {
     success: true,
     feedback: {
       id: createId(),
-      question: String(question || "").slice(0, 2000),
-      answer: String(answer || "").slice(0, 5000),
+      question: cleanText(question, 2000),
+      answer: cleanText(answer, 5000),
       rating,
-      comment: String(comment).slice(0, 1000),
+      comment: cleanText(comment, 1000),
       createdAt: new Date().toISOString(),
       status: "recorded"
     }
   };
 }
 
-// 6. เสนอแนวทางพัฒนาระบบจากคะแนน
+// Summarize feedback and recommend human-reviewed improvements.
 export function suggestImprovement(evaluations = []) {
   if (!Array.isArray(evaluations) || evaluations.length === 0) {
     return {
       success: true,
-      suggestions: ["รวบรวมผลการประเมินก่อนเริ่มปรับปรุง"]
+      sampleSize: 0,
+      suggestions: ["รวบรวมผลการประเมินก่อนเริ่มปรับปรุง"],
+      requiresHumanApproval: true
     };
   }
 
-  const average =
-    evaluations.reduce((sum, item) => sum + item.rating, 0) /
-    evaluations.length;
+  const valid = evaluations
+    .map(item => Number(item?.rating))
+    .filter(rating => Number.isInteger(rating) && rating >= 1 && rating <= 5);
 
+  if (!valid.length) {
+    return { success: false, error: "ไม่พบคะแนนที่ถูกต้อง" };
+  }
+
+  const average = valid.reduce((sum, rating) => sum + rating, 0) / valid.length;
   const suggestions = [];
 
   if (average < 3) {
-    suggestions.push("ตรวจสอบความถูกต้องของคำตอบ");
-    suggestions.push("ปรับปรุงแหล่งข้อมูลความรู้");
+    suggestions.push("ตรวจสอบความถูกต้องของคำตอบ", "ปรับปรุงแหล่งข้อมูลความรู้");
   } else if (average < 4) {
-    suggestions.push("เพิ่มความครบถ้วนของข้อมูล");
-    suggestions.push("ทดสอบคำถามเพิ่มเติม");
+    suggestions.push("เพิ่มความครบถ้วนของข้อมูล", "ทดสอบคำถามเพิ่มเติม");
   } else {
     suggestions.push("รักษาคุณภาพคำตอบและติดตามผลต่อเนื่อง");
   }
 
   return {
     success: true,
+    sampleSize: valid.length,
     averageRating: Number(average.toFixed(2)),
     suggestions,
     requiresHumanApproval: true
   };
 }
 
-// สร้าง ID สำหรับข้อมูลแต่ละรายการ
-function createId() {
-  return "universe_" +
-    Date.now().toString(36) +
-    "_" +
-    Math.random().toString(36).slice(2, 9);
-}
+export const learningEngineVersion = CONFIG.version;
