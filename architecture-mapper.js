@@ -1,3 +1,4 @@
+import { buildArchitectureMap, formatArchitectureMap } from "./architecture-map-core.js";
 (() => {
   const button=document.getElementById("architectureMapRun"),output=document.getElementById("architectureMapOutput"),status=document.getElementById("architectureMapStatus");
   if(!button||!output||!status)return;
