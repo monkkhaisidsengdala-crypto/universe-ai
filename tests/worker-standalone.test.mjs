@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "3.7.0");
+  assert.equal(body.version, "3.8.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -61,7 +61,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "3.7.0");
+    assert.equal(body.version, "3.8.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
@@ -130,7 +130,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"3.7.0");
+  assert.equal(body.version,"3.8.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -169,7 +169,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"3.7.0");
+  assert.equal(body.version,"3.8.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -188,4 +188,29 @@ test("core planning remains available when D1 knowledge retrieval fails", async 
   assert.equal(body.knowledgeStatus,"error");
   assert.equal(body.knowledgeUsed,0);
   assert.ok(Array.isArray(body.reasoningPlan));
+});
+
+
+test("adaptive strategy selects a task-aware mode and reports no model training", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนพัฒนา Universe AI แบบละเอียด"})
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"3.8.0");
+  assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
+  assert.equal(body.adaptiveStrategy.modelTraining,false);
+  assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
+});
+
+test("adaptive strategy uses evidence-first mode for research tasks", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ค้นคว้าข่าวล่าสุดพร้อมแหล่งอ้างอิง"})
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.adaptiveStrategy.mode,"evidence_first");
+  assert.ok(body.adaptiveStrategy.safeguards.some(item=>item.includes("แหล่งข้อมูล")));
 });
