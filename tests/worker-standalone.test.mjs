@@ -1472,3 +1472,38 @@ test("approval gateway rejects a branch whose live GitHub head differs from the 
     assert.equal(batches,0);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+ 
+test("approval review is single-use and replay cannot execute an action", async () => {
+  let batchCalls=0;
+  const batches=[];
+  const db={
+    prepare(sql){return {bind(...values){return {sql,values};}},
+    async batch(items){
+      batchCalls++;
+      batches.push(items);
+      return batchCalls===1
+        ? [{meta:{changes:1}},{meta:{changes:1}}]
+        : [{meta:{changes:0}},{meta:{changes:0}}];
+    }
+  };
+  const review=()=>new Request("https://example.test/api/approvals/review",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-once",decision:"approve",reviewReason:"Reviewed patch and evidence"})
+  });
+  const env={DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)};
+  const first=await worker.fetch(review(),env);
+  const firstBody=await first.json();
+  assert.equal(first.status,200);
+  assert.equal(firstBody.status,"approved");
+  assert.equal(firstBody.executionEnabled,false);
+  assert.equal(firstBody.actionExecuted,false);
+  const second=await worker.fetch(review(),env);
+  const secondBody=await second.json();
+  assert.equal(second.status,409);
+  assert.equal(secondBody.error,"APPROVAL_NOT_PENDING_OR_EXPIRED");
+  assert.equal(batchCalls,2);
+  assert.match(batches[0][0].sql,/status='pending' AND expires_at>\?/);
+  assert.match(batches[0][1].sql,/INSERT INTO approval_audit_log/);
+});
