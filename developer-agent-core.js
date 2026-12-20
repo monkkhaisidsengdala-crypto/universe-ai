@@ -11,9 +11,15 @@ export function validateDeveloperFilePath(value) {
   return { valid: true, path: filePath };
 }
 
+export function redactSensitiveSource(source) {
+  return String(source ?? "")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]")
+    .replace(/(\\b(?:api[_-]?key|secret|password|passwd|token|access[_-]?key)\\b\\s*[:=]\\s*)(["']?)[A-Za-z0-9_\\-./+=]{12,}\\2/gi, "$1[REDACTED]");
+}
+
 export function buildDeveloperPrompt({ goal, filePath, source }) {
   const cleanGoal = String(goal ?? "").trim();
-  const cleanSource = String(source ?? "");
+  const cleanSource = redactSensitiveSource(source);
   const path = validateDeveloperFilePath(filePath);
   if (!cleanGoal) throw new Error("กรุณาระบุเป้าหมายที่ต้องการให้ AI วิเคราะห์");
   if (cleanGoal.length > MAX_DEVELOPER_GOAL_LENGTH) throw new Error("เป้าหมายยาวเกิน 1,000 ตัวอักษร");
