@@ -1,4 +1,4 @@
-import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory, reviewAdaptivePlanAnalysis, prioritizeDevelopmentTasksWithAdaptiveHistory } from "./development-orchestrator-core.js";
+import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory, reviewAdaptivePlanAnalysis, prioritizeDevelopmentTasksWithAdaptiveHistory, recordAdaptiveRecoveryAssessment, reviewAdaptiveRecoveryAssessment } from "./development-orchestrator-core.js";
 import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLesson, searchApprovedDevelopmentLessons, summarizeDevelopmentMemory } from "./development-memory-core.js";
 import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE_KEY } from "./task-orchestrator-bridge-core.js";
 
@@ -90,6 +90,41 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
       const reviewStatus = entry.reviewStatus || "pending";
       line.textContent = "Adaptive · " + String(entry.failedTaskTitle || "").slice(0, 160) + " · " + entry.failureCategory + " · " + (reviewStatus === "approved" ? "อนุมัติแล้ว" : reviewStatus === "rejected" ? "ปฏิเสธแล้ว" : "รอตรวจสอบ");
       card.append(line);
+      const recovery = entry.recoveryAssessment;
+      if (reviewStatus === "approved" && (!recovery || recovery.reviewStatus === "rejected")) {
+        card.append(button("บันทึกผลหลังแก้ไข", () => {
+          const outcome = window.prompt("ผลประเมิน: recovered / persistent / uncertain", "uncertain");
+          if (outcome === null) return;
+          const proof = window.prompt("หลักฐานผลตรวจ (อย่างน้อย 8 ตัวอักษร)", "");
+          if (proof === null) return;
+          const sha = window.prompt("Commit SHA 40 ตัว (ไม่บังคับ)", "") || "";
+          const assessed = recordAdaptiveRecoveryAssessment(workflow, (workflow.adaptivePlanHistory || []).length - adaptiveEntries.length + index, { outcome: outcome.trim(), evidence: proof, commitSha: sha });
+          if (!assessed.valid) { setStatus(assessed.reason, "bad"); return; }
+          workflow = assessed.workflow; if (!save()) return; render();
+          setStatus("บันทึกผลหลังแก้ไขแล้ว · รอผู้ตรวจอนุมัติ ยังไม่ถือเป็นบทเรียนที่ยืนยันแล้ว", "wait");
+        }));
+      }
+      if (recovery) {
+        const recoveryLine = document.createElement("p"); recoveryLine.className = "small muted";
+        recoveryLine.textContent = "ผลหลังแก้ไข: " + recovery.outcome + " · " + recovery.reviewStatus + (recovery.commitSha ? " · commit " + recovery.commitSha.slice(0, 8) : "");
+        card.append(recoveryLine);
+        const proofLine = document.createElement("p"); proofLine.className = "small"; proofLine.textContent = "หลักฐานผู้ประเมิน: " + recovery.evidence;
+        card.append(proofLine);
+        if (recovery.reviewStatus === "pending") {
+          card.append(button("อนุมัติผลประเมิน", () => {
+            const reviewed = reviewAdaptiveRecoveryAssessment(workflow, (workflow.adaptivePlanHistory || []).length - adaptiveEntries.length + index, "approve");
+            if (!reviewed.valid) { setStatus(reviewed.reason, "bad"); return; }
+            workflow = reviewed.workflow; if (!save()) return; render();
+            setStatus("อนุมัติผลประเมินแล้ว · เป็นการทบทวนโดยมนุษย์ ไม่ใช่การตรวจ CI อัตโนมัติ", "ok");
+          }));
+          card.append(button("ปฏิเสธผลประเมิน", () => {
+            const reviewed = reviewAdaptiveRecoveryAssessment(workflow, (workflow.adaptivePlanHistory || []).length - adaptiveEntries.length + index, "reject");
+            if (!reviewed.valid) { setStatus(reviewed.reason, "bad"); return; }
+            workflow = reviewed.workflow; if (!save()) return; render();
+            setStatus("ปฏิเสธผลประเมินแล้ว · จะไม่ใช้เป็นบทเรียนที่อนุมัติ", "wait");
+          }));
+        }
+      }
       if (reviewStatus === "pending") {
         card.append(button("อนุมัติให้ใช้เป็นสัญญาณจัดลำดับ", () => {
           const reviewed = reviewAdaptivePlanAnalysis(workflow, (workflow.adaptivePlanHistory || []).length - adaptiveEntries.length + index, "approve");

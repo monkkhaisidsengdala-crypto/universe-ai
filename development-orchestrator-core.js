@@ -314,6 +314,61 @@ export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workfl
   }).sort((a, b) => b.priorityScore - a.priorityScore);
 }
 
+
+const ADAPTIVE_RECOVERY_OUTCOMES = new Set(["recovered", "persistent", "uncertain"]);
+
+export function recordAdaptiveRecoveryAssessment(workflow, historyIndex, {
+  outcome, evidence, commitSha = "", assessedAt = new Date().toISOString()
+} = {}) {
+  const history = Array.isArray(workflow?.adaptivePlanHistory) ? workflow.adaptivePlanHistory : [];
+  if (!Number.isInteger(historyIndex) || historyIndex < 0 || historyIndex >= history.length) {
+    return { valid: false, reason: "ไม่พบประวัติความล้มเหลวที่ต้องการประเมิน" };
+  }
+  if (history[historyIndex].reviewStatus !== "approved") {
+    return { valid: false, reason: "ต้องอนุมัติประวัติความล้มเหลวก่อนประเมินผลการแก้ไข" };
+  }
+  if (!ADAPTIVE_RECOVERY_OUTCOMES.has(outcome)) {
+    return { valid: false, reason: "ผลประเมินต้องเป็น recovered, persistent หรือ uncertain" };
+  }
+  const proof = clean(evidence, 500);
+  if (proof.length < 8) return { valid: false, reason: "กรุณาระบุหลักฐานอย่างน้อย 8 ตัวอักษร" };
+  const sha = clean(commitSha, 40);
+  if (sha && !/^[a-f0-9]{40}$/i.test(sha)) {
+    return { valid: false, reason: "Commit SHA ต้องเป็นเลขฐานสิบหก 40 ตัวอักษร" };
+  }
+  const entry = history[historyIndex];
+  if (entry.recoveryAssessment?.reviewStatus === "approved") {
+    return { valid: false, reason: "ผลประเมินรายการนี้ได้รับการอนุมัติแล้ว" };
+  }
+  const assessment = {
+    outcome, evidence: proof, commitSha: sha,
+    reviewStatus: "pending", reviewedAt: null,
+    assessedAt: clean(assessedAt, 40)
+  };
+  const updated = history.map((item, index) => index === historyIndex
+    ? { ...item, recoveryAssessment: assessment }
+    : item);
+  return { valid: true, workflow: { ...workflow, adaptivePlanHistory: updated, updatedAt: assessment.assessedAt }, assessment };
+}
+
+export function reviewAdaptiveRecoveryAssessment(workflow, historyIndex, decision, reviewedAt = new Date().toISOString()) {
+  const history = Array.isArray(workflow?.adaptivePlanHistory) ? workflow.adaptivePlanHistory : [];
+  if (!Number.isInteger(historyIndex) || historyIndex < 0 || historyIndex >= history.length) {
+    return { valid: false, reason: "ไม่พบผลประเมินที่ต้องการทบทวน" };
+  }
+  if (decision !== "approve" && decision !== "reject") {
+    return { valid: false, reason: "คำสั่งทบทวนไม่ถูกต้อง" };
+  }
+  const assessment = history[historyIndex].recoveryAssessment;
+  if (!assessment || assessment.reviewStatus !== "pending") {
+    return { valid: false, reason: "ไม่มีผลประเมินที่รอทบทวน" };
+  }
+  const updated = history.map((item, index) => index === historyIndex
+    ? { ...item, recoveryAssessment: { ...assessment, reviewStatus: decision === "approve" ? "approved" : "rejected", reviewedAt: clean(reviewedAt, 40) } }
+    : item);
+  return { valid: true, workflow: { ...workflow, adaptivePlanHistory: updated, updatedAt: clean(reviewedAt, 40) } };
+}
+
 export function summarizeAdaptivePlanHistory(workflow) {
   const history = Array.isArray(workflow?.adaptivePlanHistory)
     ? workflow.adaptivePlanHistory.slice(-MAX_ADAPTIVE_HISTORY) : [];

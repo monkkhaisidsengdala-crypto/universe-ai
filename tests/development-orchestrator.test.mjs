@@ -305,3 +305,47 @@ test("rejected and pending history cannot change priority and review is one-time
   const ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(["Improve mobile UI"], workflow);
   assert.equal(ranked[0].historySignal, "");
 });
+
+import { recordAdaptiveRecoveryAssessment, reviewAdaptiveRecoveryAssessment } from "../development-orchestrator-core.js";
+
+test("requires approved failure history and evidence before recording recovery assessment", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "recovery evidence" }).workflow;
+  const recorded = recordAdaptivePlanAnalysis(workflow, {
+    valid: true, failedTaskId: "task-a", failedTaskTitle: "Build API",
+    failureCategory: "dependency", directImpactTaskIds: [], indirectImpactTaskIds: [],
+    independentReadyTaskIds: [], retryRecommended: false
+  });
+  workflow = recorded.workflow;
+  assert.equal(recordAdaptiveRecoveryAssessment(workflow, 0, { outcome: "recovered", evidence: "CI passed" }).valid, false);
+  workflow = reviewAdaptivePlanAnalysis(workflow, 0, "approve").workflow;
+  assert.equal(recordAdaptiveRecoveryAssessment(workflow, 0, { outcome: "recovered", evidence: "short" }).valid, false);
+  assert.equal(recordAdaptiveRecoveryAssessment(workflow, 0, { outcome: "recovered", evidence: "CI passed on follow-up", commitSha: "bad-sha" }).valid, false);
+  const assessed = recordAdaptiveRecoveryAssessment(workflow, 0, {
+    outcome: "recovered", evidence: "CI run passed on follow-up commit",
+    commitSha: "a".repeat(40), assessedAt: "2026-12-20T14:00:00Z"
+  });
+  assert.equal(assessed.valid, true);
+  assert.equal(assessed.assessment.reviewStatus, "pending");
+  assert.equal(assessed.assessment.commitSha, "a".repeat(40));
+});
+
+test("recovery assessment requires one-time human review and preserves the original failure", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "review recovery" }).workflow;
+  workflow = recordAdaptivePlanAnalysis(workflow, {
+    valid: true, failedTaskId: "task-b", failedTaskTitle: "Fix Worker",
+    failureCategory: "configuration", directImpactTaskIds: [], indirectImpactTaskIds: [],
+    independentReadyTaskIds: [], retryRecommended: false
+  }).workflow;
+  workflow = reviewAdaptivePlanAnalysis(workflow, 0, "approve").workflow;
+  workflow = recordAdaptiveRecoveryAssessment(workflow, 0, {
+    outcome: "persistent", evidence: "The same regression remains after retry"
+  }).workflow;
+  const reviewed = reviewAdaptiveRecoveryAssessment(workflow, 0, "approve", "2026-12-20T14:02:00Z");
+  assert.equal(reviewed.valid, true);
+  assert.equal(reviewed.workflow.adaptivePlanHistory[0].recoveryAssessment.reviewStatus, "approved");
+  assert.equal(reviewed.workflow.adaptivePlanHistory[0].reviewStatus, "approved");
+  assert.equal(reviewAdaptiveRecoveryAssessment(reviewed.workflow, 0, "reject").valid, false);
+  assert.equal(recordAdaptiveRecoveryAssessment(reviewed.workflow, 0, {
+    outcome: "recovered", evidence: "New evidence after approval"
+  }).valid, false);
+});
