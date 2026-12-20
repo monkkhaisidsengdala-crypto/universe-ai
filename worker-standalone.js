@@ -508,7 +508,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "4.9.0";
+const VERSION = "5.0.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -942,6 +942,29 @@ function analyzePerformance(metrics = {}) {
   };
 }
 
+function summarizePerformanceHistory(rows = []) {
+  const samples = rows.map(row => ({ totalMs:Number(row.total_ms)||0, databaseMs:Number(row.database_ms)||0, cognitionAndPromptMs:Number(row.cognition_prompt_ms)||0, geminiRequestMs:Number(row.gemini_ms)||0, evaluationMs:Number(row.evaluation_ms)||0, dominantPhase:String(row.dominant_phase||'unclassified') })).filter(row => Number.isFinite(row.totalMs) && row.totalMs >= 0);
+  const average = values => values.length ? Number((values.reduce((sum,value)=>sum+value,0)/values.length).toFixed(2)) : null;
+  const percentile = (values,fraction) => { if(!values.length) return null; const sorted=[...values].sort((a,b)=>a-b); return Number(sorted[Math.min(sorted.length-1,Math.ceil(sorted.length*fraction)-1)].toFixed(2)); };
+  const totals=samples.map(row=>row.totalMs);
+  const split=Math.floor(samples.length/2); const recent=samples.slice(0,split); const previous=samples.slice(split);
+  const recentAverageMs=average(recent.map(row=>row.totalMs)); const previousAverageMs=average(previous.map(row=>row.totalMs));
+  const enoughHistory=recent.length>=5 && previous.length>=5;
+  const regression=enoughHistory && recentAverageMs>previousAverageMs*1.2 && recentAverageMs-previousAverageMs>=100;
+  const improvement=enoughHistory && previousAverageMs>recentAverageMs*1.2 && previousAverageMs-recentAverageMs>=100;
+  const phaseCounts={}; for(const row of samples) phaseCounts[row.dominantPhase]=(phaseCounts[row.dominantPhase]||0)+1;
+  return {method:'rolling_window_comparison',sampleCount:samples.length,window:'latest_samples_split_into_recent_and_previous_halves',averagesMs:{total:average(totals),database:average(samples.map(row=>row.databaseMs)),cognitionAndPrompt:average(samples.map(row=>row.cognitionAndPromptMs)),gemini:average(samples.map(row=>row.geminiRequestMs)),evaluation:average(samples.map(row=>row.evaluationMs))},percentilesMs:{p50:percentile(totals,0.5),p95:percentile(totals,0.95)},comparison:{recentSampleCount:recent.length,previousSampleCount:previous.length,recentAverageMs,previousAverageMs,changePercent:enoughHistory&&previousAverageMs>0?Number((((recentAverageMs-previousAverageMs)/previousAverageMs)*100).toFixed(2)):null},historicalRegressionDetected:Boolean(regression),trend:regression?'regression_detected':improvement?'improving':enoughHistory?'stable_or_mixed':'insufficient_history',dominantPhaseCounts:phaseCounts,limitations:'เปรียบเทียบค่าเฉลี่ยของตัวอย่างสองช่วง ไม่ได้ควบคุม workload, network หรือ model load และไม่ยืนยันสาเหตุ'};
+}
+async function handlePerformanceMetrics(request,env,requestId) {
+  if(!env.DB) return json({success:false,error:'DATABASE_UNAVAILABLE'},503,requestId);
+  const requested=Number(new URL(request.url).searchParams.get('limit')||100);
+  const limit=Math.max(10,Math.min(Number.isFinite(requested)?Math.floor(requested):100,200));
+  try {
+    const result=await env.DB.prepare('SELECT created_at,total_ms,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,dominant_phase FROM performance_metrics ORDER BY created_at DESC LIMIT ?').bind(limit).all();
+    return json({success:true,version:VERSION,performanceHistory:summarizePerformanceHistory(result.results||[]),storage:{table:'performance_metrics',retentionDays:30,requestedLimit:limit},privacy:{storesPrompt:false,storesAnswer:false,storesProfileId:false}},200,requestId);
+  } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql before using historical metrics.',detail:safeError(error)},503,requestId); }
+}
+
 async function handleChat(request, env, requestId) {
   const requestStartedAt = performance.now();
   if (!env.GEMINI_API_KEY) return json({ success:false, error:"CONFIG_MISSING", message:"GEMINI_API_KEY is not configured" }, 500, requestId);
@@ -1100,6 +1123,14 @@ async function handleChat(request, env, requestId) {
     totalMs: Math.round((performance.now() - requestStartedAt) * 100) / 100
   };
   const performanceInsights = analyzePerformance(performanceMetrics);
+  let performanceHistoryStored = false;
+  if (env.DB) {
+    try {
+      await env.DB.prepare("INSERT INTO performance_metrics (request_id,version,created_at,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,total_ms,dominant_phase) VALUES (?,?,datetime('now'),?,?,?,?,?,?)").bind(requestId,VERSION,performanceMetrics.databaseMs,performanceMetrics.cognitionAndPromptMs,performanceMetrics.geminiRequestMs,performanceMetrics.evaluationMs,performanceMetrics.totalMs,performanceInsights.dominantPhase).run();
+      await env.DB.prepare("DELETE FROM performance_metrics WHERE created_at < datetime('now','-30 days')").run();
+      performanceHistoryStored = true;
+    } catch(error) { console.warn('performance_history_write_failed',requestId,safeError(error)); }
+  }
   return json({
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
@@ -1109,6 +1140,7 @@ async function handleChat(request, env, requestId) {
     generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"task_adaptive" },
     performanceMetrics,
     performanceInsights,
+    performanceHistoryStored,
     promptSizeChars: prompt.length,
     historyMessagesUsed: cognition.history.length,
     reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
@@ -1293,6 +1325,7 @@ export default {
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
+      if (url.pathname === "/api/performance/metrics" && request.method === "GET") return handlePerformanceMetrics(request,env,requestId);
       if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
