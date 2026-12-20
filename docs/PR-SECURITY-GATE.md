@@ -26,3 +26,9 @@ This workflow reports results for pull requests. Repository administrators must 
 The PR review runner also calls `patch-impact-core.js` to estimate change impact from changed paths and selected added-line signals. It reports a 0–100 heuristic score, an impact band, affected categories, and suggested checks. Database migrations, workflow files, runtime configuration, and dependency manifests receive higher weights.
 
 The impact score is informational and does not independently approve or block a change. It is not a probability of exploitation, a vulnerability count, or a substitute for migration review, tests, or human approval. The heuristic can miss indirect dependencies and semantic effects.
+
+## Review evidence artifacts
+
+For pull requests, the Node.js 22 job writes a versioned JSON report and a readable Markdown summary to the runner temporary directory. The workflow uploads these files as a GitHub Actions artifact with a 30-day retention period. The report contains the commit and pull request references, heuristic impact score, affected paths, recommendations, and static review finding counts.
+
+The comparison helper accepts a prior schema-version-1 report and computes score, severity-band, finding-count, and changed-file deltas. The current workflow does not automatically fetch or select a previous artifact as a baseline; comparisons require a trusted baseline report to be supplied explicitly. Artifact retention is finite and is not a permanent audit database.
