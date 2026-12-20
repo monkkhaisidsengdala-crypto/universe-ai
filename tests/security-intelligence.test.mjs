@@ -161,3 +161,18 @@ test("includes fix proposal and regression plan in report markdown", () => {
   assert.match(markdown, /Fix proposal and regression plan/);
   assert.match(markdown, /tests\/api\.test\.mjs/);
 });
+
+test("compares recurring failure patterns and persistent regression gaps across reports", () => {
+  const previous = makeReport(20, "medium");
+  const current = makeReport(22, "medium");
+  previous.testRootCause = { likelyClasses: ["assertion", "timeout"], failures: [{ stage: "full-suite", classification: "assertion" }] };
+  current.testRootCause = { likelyClasses: ["assertion", "network-or-service"], failures: [{ stage: "full-suite", classification: "assertion" }, { stage: "selected-regression", classification: "network-or-service" }] };
+  previous.regression = { selectedTests: ["tests/a.test.mjs"], testGapAnalysis: { prioritized: [{ file: "src/legacy.js" }, { file: "src/new.js" }] } };
+  current.regression = { selectedTests: ["tests/a.test.mjs", "tests/b.test.mjs"], testGapAnalysis: { prioritized: [{ file: "src/legacy.js" }, { file: "src/next.js" }] } };
+  const comparison = compareSecurityReports(previous, current);
+  assert.deepEqual(comparison.regressionHistory.recurringFailurePatterns, ["full-suite:assertion"]);
+  assert.deepEqual(comparison.regressionHistory.newFailurePatterns, ["selected-regression:network-or-service"]);
+  assert.deepEqual(comparison.regressionHistory.persistentTestGaps, ["src/legacy.js"]);
+  assert.deepEqual(comparison.regressionHistory.resolvedTestGaps, ["src/new.js"]);
+  assert.deepEqual(comparison.regressionHistory.recurringSelectedTests, ["tests/a.test.mjs"]);
+});
