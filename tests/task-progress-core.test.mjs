@@ -63,3 +63,14 @@ test("rolling back completion removes only the evidence tied to that transition"
  assert.equal(result.tasks[0].status,"todo");
  assert.equal(result.tasks[0].evidence.length,0);
 });
+
+test("blocks rollback when any transitive descendant is done, even with inconsistent imported statuses",()=>{
+ const tasks=[
+  {id:"root",title:"Root",status:"done",dependsOn:[],history:[{from:"todo",to:"done",at:"2026-12-20T00:00:00Z",evidence:"Root verified"}],evidence:[{summary:"Root verified",recordedAt:"2026-12-20T00:00:00Z"}]},
+  {id:"middle",title:"Middle",status:"todo",dependsOn:["root"],history:[],evidence:[]},
+  {id:"leaf",title:"Leaf",status:"done",dependsOn:["middle"],history:[],evidence:[]}
+ ];
+ const result=rollbackProgressTask(tasks,"root",{confirm:true,reason:"Recheck dependency chain"});
+ assert.equal(result.valid,false);
+ assert.match(result.reason,/งานปลายทาง/);
+});

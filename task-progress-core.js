@@ -83,8 +83,22 @@ export function rollbackProgressTask(tasks, taskId, { confirm = false, reason = 
   const history = Array.isArray(current.history) ? current.history : [];
   const last = history[history.length - 1];
   if (!last || last.to !== current.status || !STATUSES.has(last.from)) return { valid:false, reason:"ไม่พบประวัติสถานะล่าสุดที่ย้อนกลับได้" };
-  const completedDependents = tasks.filter(task => task.status === "done" && Array.isArray(task.dependsOn) && task.dependsOn.includes(taskId));
-  if (completedDependents.length) return { valid:false, reason:"ย้อนสถานะไม่ได้: มีงานที่พึ่งพางานนี้และเสร็จแล้ว" };
+  // Walk the full downstream dependency graph, not just immediate children.
+  // This also protects against inconsistent imported/legacy records where an
+  // intermediate task is not marked done but a later descendant is.
+  const byId = new Map(tasks.filter(task => task && typeof task.id === "string").map(task => [task.id, task]));
+  const descendants = new Set();
+  const queue = [taskId];
+  while (queue.length) {
+    const parentId = queue.shift();
+    for (const task of tasks) {
+      if (!task || !Array.isArray(task.dependsOn) || !task.dependsOn.includes(parentId) || descendants.has(task.id)) continue;
+      descendants.add(task.id);
+      queue.push(task.id);
+    }
+  }
+  const completedDependents = [...descendants].filter(id => byId.get(id)?.status === "done");
+  if (completedDependents.length) return { valid:false, reason:"ย้อนสถานะไม่ได้: มีงานปลายทางที่พึ่งพางานนี้และเสร็จแล้ว (" + completedDependents.slice(0, 5).join(", ") + ")" };
   const previousBlock = last.from === "blocked"
     ? [...history].reverse().find(event => event.to === "blocked")?.reason || "ย้อนกลับสู่สถานะติดขัด"
     : null;
