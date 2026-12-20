@@ -107,7 +107,20 @@ export function compareSecurityReports(previous, current) {
     currentLevel: newLevel,
     findingDelta,
     addedFiles,
-    removedFiles
+    removedFiles,
+    testExecution: {
+      previous: previous.testExecution?.status || "unknown",
+      current: current.testExecution?.status || "unknown",
+      improved: previous.testExecution?.status === "failed" && current.testExecution?.status === "passed"
+    },
+    testFailure: {
+      previous: previous.testFailure?.status || "unknown",
+      current: current.testFailure?.status || "unknown",
+      addedAreas: (current.testFailure?.likelyAreas || []).filter(area => !(previous.testFailure?.likelyAreas || []).includes(area)),
+      resolvedAreas: (previous.testFailure?.likelyAreas || []).filter(area => !(current.testFailure?.likelyAreas || []).includes(area)),
+      newFailedStages: (current.testFailure?.failedStages || []).filter(stage => !(previous.testFailure?.failedStages || []).includes(stage)),
+      resolvedFailedStages: (previous.testFailure?.failedStages || []).filter(stage => !(current.testFailure?.failedStages || []).includes(stage))
+    }
   };
 }
 
@@ -171,7 +184,7 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
     "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
   ];
   if (comparison?.comparable) {
-    lines.splice(10, 0, "", "## Comparison with supplied baseline", `- Score change: ${comparison.scoreDelta >= 0 ? "+" : ""}${comparison.scoreDelta} (${comparison.direction})`, `- Impact level: ${comparison.previousLevel} → ${comparison.currentLevel}`, `- Finding count delta: high ${comparison.findingDelta.high}, medium ${comparison.findingDelta.medium}, low ${comparison.findingDelta.low}`);
+    lines.splice(10, 0, "", "## Comparison with supplied baseline", `- Score change: ${comparison.scoreDelta >= 0 ? "+" : ""}${comparison.scoreDelta} (${comparison.direction})`, `- Impact level: ${comparison.previousLevel} → ${comparison.currentLevel}`, `- Finding count delta: high ${comparison.findingDelta.high}, medium ${comparison.findingDelta.medium}, low ${comparison.findingDelta.low}`, `- Test execution: ${comparison.testExecution.previous} → ${comparison.testExecution.current}${comparison.testExecution.improved ? " (recovered)" : ""}`, `- Test failure areas added/resolved: ${comparison.testFailure.addedAreas.join(", ") || "none"} / ${comparison.testFailure.resolvedAreas.join(", ") || "none"}`, `- Failed stages added/resolved: ${comparison.testFailure.newFailedStages.join(", ") || "none"} / ${comparison.testFailure.resolvedFailedStages.join(", ") || "none"}`);
   }
   return lines.join("\n") + "\n";
 }
