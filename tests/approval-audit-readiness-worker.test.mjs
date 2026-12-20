@@ -35,7 +35,7 @@ test("GET readiness endpoint returns ready without enabling the chain",async()=>
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.ready,true);
-  assert.equal(body.activationAllowed,true);
+  assert.equal(body.activationAllowed,false);
   assert.ok(body.checks.every(check=>check.passed));
 });
 
