@@ -158,3 +158,62 @@ test("highlights human approval as a release blocker", () => {
   assert.equal(analysis.status, "blocked");
   assert.equal(analysis.blockers[0].type, "human-approval");
 });
+
+
+import { summarizeGateHistory } from "../development-orchestrator-core.js";
+
+test("tracks failed gates and only marks them resolved after a successful matching gate", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "verify recovery" }).workflow;
+  workflow = completeDevelopmentStage(workflow, "planning", "Plan ready").workflow;
+  workflow = completeDevelopmentStage(workflow, "task-breakdown", "Tasks ready").workflow;
+  workflow = completeDevelopmentStage(workflow, "implementation", "Patch drafted").workflow;
+  const failed = recordWorkflowGateFailure(workflow, {
+    type: "patch-validation",
+    summary: "Patch hunk count mismatch",
+    recordedAt: "2026-12-20T12:20:00Z"
+  });
+  assert.equal(failed.valid, true);
+  let history = summarizeGateHistory(failed.workflow);
+  assert.equal(history.open, 1);
+  assert.equal(history.resolved, 0);
+
+  const wrongGate = applyAutomatedWorkflowEvidence(failed.workflow, {
+    type: "code-review", success: true, summary: "Review completed"
+  });
+  assert.equal(wrongGate.valid, false);
+
+  const recovered = applyAutomatedWorkflowEvidence(failed.workflow, {
+    type: "patch-validation", success: true, summary: "Patch validation passed",
+    reference: "https://github.com/example/run/2",
+    completedAt: "2026-12-20T12:25:00Z"
+  });
+  assert.equal(recovered.valid, true);
+  history = summarizeGateHistory(recovered.workflow);
+  assert.equal(history.open, 0);
+  assert.equal(history.resolved, 1);
+  assert.equal(history.verified, 1);
+  assert.equal(recovered.workflow.lastGateFailure, null);
+});
+
+test("detects recurring gate failure patterns in bounded history", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "repeat failures" }).workflow;
+  workflow = completeDevelopmentStage(workflow, "planning", "Plan ready").workflow;
+  workflow = completeDevelopmentStage(workflow, "task-breakdown", "Tasks ready").workflow;
+  workflow = completeDevelopmentStage(workflow, "implementation", "Patch drafted").workflow;
+  for (let i = 0; i < 2; i++) {
+    const failed = recordWorkflowGateFailure(workflow, {
+      type: "patch-validation",
+      summary: "Invalid hunk count",
+      recordedAt: "2026-12-20T12:30:0" + i + "Z"
+    });
+    workflow = failed.workflow;
+    const recovered = applyAutomatedWorkflowEvidence(workflow, {
+      type: "patch-validation", success: true, summary: "Validation passed",
+      completedAt: "2026-12-20T12:31:0" + i + "Z"
+    });
+    workflow = recovered.workflow;
+  }
+  const history = summarizeGateHistory(workflow);
+  assert.ok(history.recurringPatterns.some(value => value.includes("patch-validation:invalid hunk count")));
+  assert.ok(history.totalEvents <= 20);
+});
