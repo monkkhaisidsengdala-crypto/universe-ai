@@ -45,8 +45,9 @@ function boundedPaths(values) {
 }
 
 export function buildFixProposal({ rootCause = {}, changedFiles = [], impactedDependents = [], selectedTests = [] } = {}) {
-  const classes = Array.isArray(rootCause.likelyClasses)
-    ? [...new Set(rootCause.likelyClasses.map(String))].filter(value => Object.hasOwn(FIX_GUIDANCE, value)).slice(0, 10)
+  const hasFailureEvidence = rootCause.status === "failure-evidence-analyzed";
+  const classes = hasFailureEvidence && Array.isArray(rootCause.likelyClasses)
+    ? [...new Set(rootCause.likelyClasses.map(String))].filter(value => value !== "unclassified" && Object.hasOwn(FIX_GUIDANCE, value)).slice(0, 10)
     : [];
   const files = boundedPaths([...(Array.isArray(rootCause.relatedFiles) ? rootCause.relatedFiles : []), ...changedFiles, ...impactedDependents]);
   const tests = boundedPaths(selectedTests);
@@ -66,7 +67,7 @@ export function buildFixProposal({ rootCause = {}, changedFiles = [], impactedDe
       acceptanceCriteria: ["เพิ่มหรือปรับ regression test ให้ทำซ้ำปัญหาได้", "ชุดทดสอบที่เกี่ยวข้องและ full suite ต้องผ่าน", "ให้ผู้ตรวจทานยืนยัน diff และผลกระทบก่อน merge"]
     };
   });
-  const hasFailure = rootCause.status === "failure-evidence-analyzed" && classes.length > 0;
+  const hasFailure = hasFailureEvidence && classes.length > 0;
   return {
     schemaVersion: 1,
     status: hasFailure ? "proposal-ready-for-human-review" : "insufficient-failure-evidence",
