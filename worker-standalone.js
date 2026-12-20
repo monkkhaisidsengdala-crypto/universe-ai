@@ -1,0 +1,635 @@
+/* Universe AI Worker 3.1.0 — standalone bundle. Generated from repository modules. */
+
+/*
+ * Universe AI - Learning Engine 2.0.0
+ * Safe knowledge preparation, evaluation and feedback utilities.
+ * This module is separate from the live Cloudflare Worker until imported there.
+ */
+
+const CONFIG = Object.freeze({
+  version: "2.0.0",
+  maxTextLength: 12000,
+  minConfidence: 0.60,
+  maxTerms: 20
+});
+
+const TERM_GROUPS = [
+  ["จักรวาล", "universe"],
+  ["ความจำ", "ความทรงจำ", "memory", "จำได้"],
+  ["ฐานข้อมูล", "database", "d1"],
+  ["คลาวด์แฟลร์", "cloudflare"],
+  ["เรียนรู้", "learning", "การเรียนรู้"],
+  ["เอไอ", "ai", "ปัญญาประดิษฐ์"],
+  ["ระบบ", "system"],
+  ["ประวัติ", "history", "บทสนทนา"],
+  ["คำตอบ", "answer", "ตอบกลับ"],
+  ["ความคิดเห็น", "feedback", "คะแนน"]
+];
+
+function cleanText(value, max = CONFIG.maxTextLength) {
+  return String(value ?? "").trim().slice(0, max);
+}
+
+function createId() {
+  return "universe_" + crypto.randomUUID();
+}
+
+// Normalize text while preserving Thai and other Unicode letters.
+function normalizeQuery(message) {
+  return cleanText(message)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Expand common Thai/English concepts into searchable terms.
+function expandQuery(message) {
+  const query = normalizeQuery(message);
+  if (!query) return [];
+
+  const terms = new Set([query]);
+  for (const group of TERM_GROUPS) {
+    if (group.some(term => query.includes(normalizeQuery(term)))) {
+      for (const term of group) terms.add(normalizeQuery(term));
+    }
+  }
+
+  for (const word of query.split(" ")) {
+    if (word.length >= 2) terms.add(word);
+  }
+  return [...terms].filter(Boolean).slice(0, CONFIG.maxTerms);
+}
+
+// Analyze an incoming question and provide a safe retrieval plan.
+function analyzeQuery(message) {
+  const query = cleanText(message);
+  if (!query) return { success: false, error: "กรุณาป้อนคำถาม" };
+
+  return {
+    success: true,
+    query,
+    normalizedQuery: normalizeQuery(query),
+    searchTerms: expandQuery(query),
+    language: /[\u0E00-\u0E7F]/.test(query) ? "th" : "en",
+    tasks: [
+      "understand_question",
+      "expand_search_terms",
+      "find_relevant_knowledge",
+      "check_sources",
+      "evaluate_answer"
+    ],
+    engineVersion: CONFIG.version
+  };
+}
+
+// Validate HTTPS sources against an explicit allowlist.
+function validateSource(sourceUrl, allowedDomains = []) {
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== "https:") {
+      return { valid: false, reason: "ต้องใช้ HTTPS" };
+    }
+
+    const domain = url.hostname.toLowerCase();
+    const allowed = Array.isArray(allowedDomains) && allowedDomains.some(item => {
+      const host = String(item).toLowerCase().replace(/^\.+|\.+$/g, "");
+      return host && (domain === host || domain.endsWith("." + host));
+    });
+
+    return {
+      valid: allowed,
+      domain,
+      reason: allowed ? "แหล่งข้อมูลได้รับอนุญาต" : "ไม่อยู่ในรายการที่อนุญาต"
+    };
+  } catch {
+    return { valid: false, reason: "URL ไม่ถูกต้อง" };
+  }
+}
+
+// Create knowledge in pending state; this function never auto-approves it.
+function createKnowledgeRecord({
+  title,
+  content,
+  source,
+  category = "general"
+} = {}) {
+  const text = cleanText(content);
+  if (!text) return { success: false, error: "เนื้อหาว่างเปล่า" };
+  if (String(content).length > CONFIG.maxTextLength) {
+    return { success: false, error: "เนื้อหายาวเกินกำหนด" };
+  }
+
+  return {
+    success: true,
+    record: {
+      id: createId(),
+      title: cleanText(title || "Untitled", 200),
+      content: text,
+      source: cleanText(source || "unknown", 500),
+      category: cleanText(category || "general", 100),
+      createdAt: new Date().toISOString(),
+      status: "pending_review",
+      version: CONFIG.version
+    }
+  };
+}
+
+// Score evidence quality. A high score only makes a record eligible for review.
+function evaluateKnowledge({
+  relevance = 0,
+  reliability = 0,
+  completeness = 0
+} = {}) {
+  const values = [relevance, reliability, completeness];
+  if (values.some(v => !Number.isFinite(v) || v < 0 || v > 1)) {
+    return { success: false, error: "คะแนนต้องอยู่ระหว่าง 0 ถึง 1" };
+  }
+
+  const score = relevance * 0.4 + reliability * 0.4 + completeness * 0.2;
+  return {
+    success: true,
+    score: Number(score.toFixed(2)),
+    recommendedStatus: score >= CONFIG.minConfidence
+      ? "eligible_for_review"
+      : "needs_improvement",
+    requiresHumanApproval: true
+  };
+}
+
+// Validate and normalize feedback before it is stored by the API.
+function recordFeedback({
+  question,
+  answer,
+  rating,
+  comment = ""
+} = {}) {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return { success: false, error: "คะแนนต้องอยู่ระหว่าง 1 ถึง 5" };
+  }
+
+  return {
+    success: true,
+    feedback: {
+      id: createId(),
+      question: cleanText(question, 2000),
+      answer: cleanText(answer, 5000),
+      rating,
+      comment: cleanText(comment, 1000),
+      createdAt: new Date().toISOString(),
+      status: "recorded"
+    }
+  };
+}
+
+// Summarize feedback and recommend human-reviewed improvements.
+function suggestImprovement(evaluations = []) {
+  if (!Array.isArray(evaluations) || evaluations.length === 0) {
+    return {
+      success: true,
+      sampleSize: 0,
+      suggestions: ["รวบรวมผลการประเมินก่อนเริ่มปรับปรุง"],
+      requiresHumanApproval: true
+    };
+  }
+
+  const valid = evaluations
+    .map(item => Number(item?.rating))
+    .filter(rating => Number.isInteger(rating) && rating >= 1 && rating <= 5);
+
+  if (!valid.length) {
+    return { success: false, error: "ไม่พบคะแนนที่ถูกต้อง" };
+  }
+
+  const average = valid.reduce((sum, rating) => sum + rating, 0) / valid.length;
+  const suggestions = [];
+
+  if (average < 3) {
+    suggestions.push("ตรวจสอบความถูกต้องของคำตอบ", "ปรับปรุงแหล่งข้อมูลความรู้");
+  } else if (average < 4) {
+    suggestions.push("เพิ่มความครบถ้วนของข้อมูล", "ทดสอบคำถามเพิ่มเติม");
+  } else {
+    suggestions.push("รักษาคุณภาพคำตอบและติดตามผลต่อเนื่อง");
+  }
+
+  return {
+    success: true,
+    sampleSize: valid.length,
+    averageRating: Number(average.toFixed(2)),
+    suggestions,
+    requiresHumanApproval: true
+  };
+}
+
+const learningEngineVersion = CONFIG.version;
+
+
+/*
+ * Universe AI Skill Engine 1.0.0
+ * Portable, allowlisted Agent Skills registry.
+ *
+ * Skills provide task instructions and workflows; they do not execute code,
+ * modify model weights, or bypass human approval. Third-party skill scripts
+ * are never evaluated by this module.
+ */
+
+const SKILLS = Object.freeze([
+  {
+    id: "thai-english",
+    name: "Thai and English communication",
+    description: "Respond clearly in Thai or English, preserve user intent, and explain technical steps simply.",
+    triggers: ["ภาษาไทย", "thai", "english", "แปล", "translate", "อธิบาย", "explain"],
+    instruction: "ตอบด้วยภาษาที่ผู้ใช้ใช้เป็นหลัก รักษาความหมายเดิม ใช้ภาษาง่ายและแบ่งขั้นตอนเมื่อเป็นงานเทคนิค หากไม่แน่ใจให้ถามเฉพาะประเด็นสำคัญ"
+  },
+  {
+    id: "research-and-sources",
+    name: "Research and source evaluation",
+    description: "Research questions, compare sources, distinguish evidence from assumptions, and cite reliable sources.",
+    triggers: ["ค้นคว้า", "research", "แหล่งข้อมูล", "source", "อ้างอิง", "latest", "ล่าสุด", "เปรียบเทียบ"],
+    instruction: "แยกข้อเท็จจริง ความเห็น และข้อสันนิษฐาน ตรวจวันที่และความน่าเชื่อถือของแหล่งข้อมูล ใช้แหล่งปฐมภูมิเมื่อเป็นไปได้ และระบุสิ่งที่ยังยืนยันไม่ได้"
+  },
+  {
+    id: "knowledge-curation",
+    name: "Knowledge curation and RAG",
+    description: "Prepare useful knowledge records, retrieve relevant context, and require review before approval.",
+    triggers: ["ฐานความรู้", "knowledge", "memory", "ความจำ", "บันทึกความรู้", "rag", "เรียนรู้"],
+    instruction: "ใช้เฉพาะความรู้ที่เกี่ยวข้องกับคำถาม แสดงที่มาของข้อมูลเมื่อมี ห้ามสร้างหลักฐานหรือแหล่งอ้างอิงเท็จ ข้อมูลใหม่ต้องอยู่สถานะ pending_review จนกว่าผู้ดูแลอนุมัติ"
+  },
+  {
+    id: "feedback-analysis",
+    name: "Feedback analysis and quality improvement",
+    description: "Summarize answer ratings, identify recurring failure patterns, and propose testable improvements.",
+    triggers: ["feedback", "คะแนน", "ความคิดเห็น", "ปรับปรุง", "คุณภาพคำตอบ", "คำตอบผิด"],
+    instruction: "วิเคราะห์คะแนนเป็นสัญญาณคุณภาพ ไม่ถือว่าคะแนนต่ำระบุสาเหตุได้เอง จัดกลุ่มตัวอย่าง ตรวจคำถามและคำตอบที่เกี่ยวข้อง เสนอการทดสอบและให้มนุษย์อนุมัติการเปลี่ยนแปลง"
+  },
+  {
+    id: "software-engineering",
+    name: "Software engineering and secure changes",
+    description: "Plan small verifiable code changes, preserve secrets, validate inputs, and add tests.",
+    triggers: ["โค้ด", "code", "program", "debug", "บั๊ก", "api", "cloudflare", "github", "deploy"],
+    instruction: "ตรวจโครงสร้างและข้อจำกัดก่อนแก้ไข ทำการเปลี่ยนแปลงขนาดเล็กที่ตรวจสอบได้ อย่าเปิดเผย secrets ตรวจ input และ error paths เพิ่มการทดสอบ และอย่าอ้างว่า deploy แล้วหากยังไม่ได้ยืนยัน"
+  }
+]);
+
+const normalize = value => String(value ?? "")
+  .toLowerCase()
+  .normalize("NFKC")
+  .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+  .replace(/\s+/g, " ")
+  .trim();
+
+function listSkills() {
+  return SKILLS.map(({ id, name, description }) => ({ id, name, description }));
+}
+
+function selectSkills(task, limit = 3) {
+  const query = normalize(task);
+  if (!query) return [];
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 3, 5));
+
+  return SKILLS.map(skill => {
+    const score = skill.triggers.reduce((total, trigger) => {
+      const term = normalize(trigger);
+      return total + (term && query.includes(term) ? 1 : 0);
+    }, 0);
+    return { skill, score };
+  })
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
+    .slice(0, safeLimit)
+    .map(({ skill }) => ({
+      id: skill.id,
+      name: skill.name,
+      description: skill.description,
+      instruction: skill.instruction
+    }));
+}
+
+function buildSkillContext(task, limit = 3) {
+  const selected = selectSkills(task, limit);
+  return {
+    version: "1.0.0",
+    selected: selected.map(({ id, name, description }) => ({ id, name, description })),
+    instructions: selected.map(skill => skill.instruction),
+    requiresHumanApproval: true,
+    executableCodeLoaded: false
+  };
+}
+
+const skillEngineVersion = "1.0.0";
+
+
+/*
+ * Universe AI Cognitive Core 1.0.0
+ * Orchestrates the model, memory, skills, planning and review.
+ * This is a control layer around an LLM, not a conscious mind.
+ */
+const VERSION = "1.0.0";
+const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
+
+function classifyTask(message) {
+  const q = clean(message).toLowerCase();
+  if (!q) return "general";
+  if (/(โค้ด|code|debug|api|cloudflare|github|deploy|โปรแกรม)/i.test(q)) return "engineering";
+  if (/(ค้นหา|ค้นคว้า|ล่าสุด|ข่าว|อ้างอิง|research|source)/i.test(q)) return "research";
+  if (/(จำ|ความจำ|ฐานความรู้|knowledge|memory|เรียนรู้)/i.test(q)) return "knowledge";
+  if (/(วางแผน|แผนงาน|ขั้นตอน|plan|roadmap)/i.test(q)) return "planning";
+  if (/(วิเคราะห์|เปรียบเทียบ|ประเมิน|analy[sz]e|compare)/i.test(q)) return "analysis";
+  return "general";
+}
+
+function prepareCognition({ message, memories = [], history = [], skillLimit = 3 } = {}) {
+  const task = clean(message, 12000);
+  if (!task) return { success: false, error: "กรุณาป้อนข้อความ" };
+  const analysis = analyzeQuery(task);
+  const skills = buildSkillContext(task, skillLimit);
+  const safeMemories = Array.isArray(memories)
+    ? memories.slice(0, 8).map(item => ({
+        title: clean(item?.title, 160),
+        content: clean(item?.content, 1200),
+        source: clean(item?.source, 200)
+      })).filter(item => item.title || item.content)
+    : [];
+  const safeHistory = Array.isArray(history)
+    ? history.slice(-8).map(item => ({
+        role: item?.role === "assistant" ? "assistant" : "user",
+        content: clean(item?.content ?? item?.message, 2000)
+      })).filter(item => item.content)
+    : [];
+  const plan = [
+    "ทำความเข้าใจเป้าหมายและข้อจำกัดของผู้ใช้",
+    "เลือกทักษะและความทรงจำที่เกี่ยวข้อง",
+    "วิเคราะห์ข้อมูลและแยกข้อเท็จจริงจากข้อสันนิษฐาน",
+    "สร้างคำตอบหรือแผนปฏิบัติที่ตรวจสอบได้",
+    "ตรวจความถูกต้อง ความปลอดภัย และความครบถ้วนก่อนตอบ"
+  ];
+  return {
+    success: true, coreVersion: VERSION, taskType: classifyTask(task),
+    task: analysis, plan, skillContext: skills, memories: safeMemories, history: safeHistory,
+    policy: {
+      doNotInventSources: true, doNotExposeSecrets: true,
+      externalActionsRequireAuthorization: true, knowledgeRequiresReview: true,
+      modelWeightsAreNotModified: true
+    }
+  };
+}
+
+function reviewResponse({ answer, message } = {}) {
+  const response = clean(answer, 12000);
+  const question = clean(message, 12000);
+  if (!response) return { success: false, error: "ไม่มีคำตอบให้ตรวจสอบ" };
+  const checks = {
+    hasAnswer: response.length > 0,
+    addressesQuestion: Boolean(question) && response.length > 20,
+    uncertaintyDisclosed: /(ไม่แน่ใจ|ยังยืนยันไม่ได้|อาจ|ข้อจำกัด|cannot verify|uncertain)/i.test(response),
+    sourceClaimsNeedCitation: /(จากการวิจัย|งานวิจัยระบุ|according to|แหล่งข่าว|รายงานว่า)/i.test(response),
+    reviewNeeded: true
+  };
+  const warnings = [];
+  if (!checks.addressesQuestion) warnings.push("ตรวจว่าคำตอบตอบตรงคำถามหรือไม่");
+  if (checks.sourceClaimsNeedCitation) warnings.push("ตรวจแหล่งอ้างอิงของข้อกล่าวอ้าง");
+  if (response.length < 40) warnings.push("คำตอบอาจสั้นเกินไป");
+  return { success: true, checks, warnings, verdict: "needs_external_or_human_validation" };
+}
+
+function createReflection({ message, answer, rating, correction = "" } = {}) {
+  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5))
+    return { success: false, error: "คะแนนต้องอยู่ระหว่าง 1 ถึง 5" };
+  const question = clean(message, 2000);
+  const response = clean(answer, 5000);
+  if (!question || !response) return { success: false, error: "ต้องมีทั้งคำถามและคำตอบ" };
+  return {
+    success: true,
+    event: {
+      type: "interaction_reflection", taskType: classifyTask(question),
+      question, answer: response, rating: rating ?? null,
+      correction: clean(correction, 2000), status: "pending_review",
+      createdAt: new Date().toISOString(), coreVersion: VERSION
+    },
+    requiresHumanApproval: true
+  };
+}
+const cognitiveCoreVersion = VERSION;
+
+
+const MODEL = "gemini-3.5-flash-lite";
+const VERSION = "3.1.0";
+const HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400",
+  "Content-Type": "application/json; charset=utf-8"
+};
+
+function json(data, status = 200, requestId = crypto.randomUUID()) {
+  return new Response(JSON.stringify({ requestId, ...data }), {
+    status,
+    headers: HEADERS
+  });
+}
+function text(value, max = 12000) {
+  return String(value ?? "").trim().slice(0, max);
+}
+function safeError(error) {
+  return error instanceof Error ? error.message.slice(0, 500) : "Unknown error";
+}
+
+async function retrieveKnowledge(db, message) {
+  const analysis = analyzeQuery(message);
+  if (!analysis.success) return [];
+  const terms = analysis.searchTerms.slice(0, 12);
+  if (!terms.length) return [];
+  const where = terms.map(() => "(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')").join(" OR ");
+  const params = [];
+  for (const term of terms) {
+    const escaped = term.replace(/[\\%_]/g, "\\$&");
+    params.push("%" + escaped + "%", "%" + escaped + "%");
+  }
+  const result = await db.prepare(
+    "SELECT id,title,content,source,category,confidence FROM knowledge " +
+    "WHERE status='approved' AND (" + where + ") " +
+    "ORDER BY confidence DESC LIMIT 8"
+  ).bind(...params).all();
+  return result.results || [];
+}
+
+async function handleChat(request, env, requestId) {
+  if (!env.GEMINI_API_KEY) return json({ success:false, error:"CONFIG_MISSING", message:"GEMINI_API_KEY is not configured" }, 500, requestId);
+  let body;
+  try { body = await request.json(); }
+  catch { return json({ success:false, error:"INVALID_JSON", message:"Request body must be valid JSON" }, 400, requestId); }
+
+  const message = text(body.message);
+  if (!message) return json({ success:false, error:"EMPTY_MESSAGE", message:"Message is required" }, 400, requestId);
+  if (message.length > 12000) return json({ success:false, error:"MESSAGE_TOO_LONG", message:"Message exceeds 12000 characters" }, 413, requestId);
+
+  const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+  let memories = [];
+  if (env.DB) {
+    try { memories = await retrieveKnowledge(env.DB, message); }
+    catch (error) { console.error("knowledge_retrieval_failed", requestId, safeError(error)); }
+  }
+
+  const cognition = prepareCognition({ message, memories, history });
+  if (!cognition.success) return json({ success:false, error:"COGNITION_INPUT_INVALID", message:cognition.error }, 400, requestId);
+
+  const skillInstructions = cognition.skillContext.instructions.join("\n");
+  const memoryBlock = memories.length
+    ? "\n\nความรู้จากฐานข้อมูลที่ผ่านการอนุมัติ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
+      memories.map(k => "หัวข้อ: " + text(k.title,200) + "\nเนื้อหา: " + text(k.content,1500) + "\nที่มา: " + text(k.source,200)).join("\n\n")
+    : "\n\nไม่พบความรู้ที่ตรงในฐานข้อมูลถาวร ห้ามอ้างว่าค้นพบข้อมูลจากฐานความรู้";
+
+  const contents = [];
+  for (const item of cognition.history) {
+    const role = item.role === "assistant" ? "model" : "user";
+    if (contents.length && contents[contents.length - 1].role === role) {
+      contents[contents.length - 1].parts[0].text += "\n" + item.content;
+    } else {
+      contents.push({ role, parts: [{ text: item.content }] });
+    }
+  }
+  // Gemini conversation history must begin with a user turn.
+  while (contents.length && contents[0].role !== "user") contents.shift();
+  while (contents.length && contents[contents.length - 1].role === "model") contents.pop();
+
+  const prompt = [
+    "คำถามปัจจุบันของผู้ใช้:\n" + message,
+    memoryBlock,
+    "\nประเภทงาน: " + cognition.taskType,
+    "\nแผนตรวจสอบ: " + cognition.plan.join(" → "),
+    skillInstructions ? "\nแนวทางทักษะที่เกี่ยวข้อง:\n" + skillInstructions : "",
+    "\nข้อกำหนด: แนะนำตัวว่า Universe AI ไม่ใช่ Google AI; ห้ามอ้างความสามารถหรือฐานข้อมูลที่ไม่มีจริง; ระบุข้อจำกัดเมื่อไม่แน่ใจ; ตอบภาษาที่ผู้ใช้ใช้; แยกข้อเท็จจริงกับข้อสันนิษฐาน; ไม่เปิดเผย secrets."
+  ].join("\n");
+
+  contents.push({ role:"user", parts:[{ text:prompt }] });
+  let upstream;
+  try {
+    upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent", {
+      method:"POST",
+      headers:{ "Content-Type":"application/json", "x-goog-api-key":env.GEMINI_API_KEY },
+      body:JSON.stringify({
+        systemInstruction:{ parts:[{ text:"คุณคือ Universe AI ผู้ช่วย AI อิสระที่ใช้โมเดล Gemini เป็นเครื่องมือภาษา ไม่ใช่ผลิตภัณฑ์ของ Google โดยตรง ตอบอย่างสุภาพ รอบคอบ และซื่อสัตย์ต่อข้อจำกัด" }] },
+        contents,
+        generationConfig:{ temperature:0.5, maxOutputTokens:2048 }
+      }),
+      signal: AbortSignal.timeout(25000)
+    });
+  } catch (error) {
+    console.error("gemini_fetch_failed", requestId, safeError(error));
+    return json({ success:false, error:"UPSTREAM_UNREACHABLE", message:"เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่", detail:safeError(error) }, 502, requestId);
+  }
+
+  let data;
+  try { data = await upstream.json(); }
+  catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
+
+  if (!upstream.ok) {
+    const providerMessage = text(data?.error?.message || "Gemini request failed", 500);
+    console.error("gemini_api_error", requestId, upstream.status, providerMessage);
+    return json({
+      success:false, error:"GEMINI_API_ERROR", message:providerMessage,
+      upstreamStatus:upstream.status
+    }, 502, requestId);
+  }
+
+  const answer = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+  if (!answer) {
+    const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "EMPTY_RESPONSE";
+    return json({ success:false, error:"EMPTY_MODEL_RESPONSE", message:"โมเดลไม่ส่งข้อความคำตอบ", reason }, 502, requestId);
+  }
+  const review = reviewResponse({ answer, message });
+  return json({
+    success:true, answer, reply:answer, response:answer,
+    model:MODEL, version:VERSION, knowledgeUsed:memories.length,
+    taskType:cognition.taskType, skillsUsed:cognition.skillContext.selected.map(s => s.id),
+    review
+  }, 200, requestId);
+}
+
+async function handleLearn(request, env, requestId) {
+  if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE",message:"D1 binding DB is missing" },500,requestId);
+  let body;
+  try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const title = text(body.title,200);
+  const content = text(body.content);
+  if (!title || !content) return json({success:false,error:"TITLE_AND_CONTENT_REQUIRED"},400,requestId);
+  if (content.length > 12000) return json({success:false,error:"CONTENT_TOO_LONG"},413,requestId);
+  const id = crypto.randomUUID();
+  try {
+    await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
+      .bind(id,title,content,text(body.source || "user-submission",200),text(body.category || "general",100),0.5,"pending_review").run();
+    return json({success:true,id,status:"pending_review",message:"ส่งความรู้เข้าคิวรอตรวจสอบแล้ว"},200,requestId);
+  } catch(error) {
+    console.error("knowledge_insert_failed",requestId,safeError(error));
+    return json({success:false,error:"DATABASE_WRITE_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
+async function handleKnowledge(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  const url = new URL(request.url);
+  const q = text(url.searchParams.get("q"),500);
+  try {
+    if (q) {
+      const results = await retrieveKnowledge(env.DB,q);
+      return json({success:true,count:results.length,results},200,requestId);
+    }
+    const result = await env.DB.prepare("SELECT id,title,content,source,category,confidence,status,created_at FROM knowledge ORDER BY created_at DESC LIMIT 50").all();
+    return json({success:true,count:result.results?.length || 0,results:result.results || []},200,requestId);
+  } catch(error) {
+    console.error("knowledge_read_failed",requestId,safeError(error));
+    return json({success:false,error:"DATABASE_READ_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
+async function handleFeedback(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  let body;
+  try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsed = recordFeedback({
+    question:text(body.question,2000), answer:text(body.answer,5000),
+    rating:Number(body.rating), comment:text(body.comment,1000)
+  });
+  if (!parsed.success) return json({success:false,error:"INVALID_FEEDBACK",message:parsed.error},400,requestId);
+  const f = parsed.feedback;
+  try {
+    await env.DB.prepare("INSERT INTO feedback (id,question,answer,rating,comment) VALUES (?,?,?,?,?)")
+      .bind(f.id,f.question,f.answer,f.rating,f.comment).run();
+    return json({success:true,message:"บันทึกความคิดเห็นแล้ว"},200,requestId);
+  } catch(error) {
+    console.error("feedback_insert_failed",requestId,safeError(error));
+    return json({success:false,error:"FEEDBACK_WRITE_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
+async function health(env, requestId) {
+  let database = "not_configured";
+  if (env.DB) {
+    try { await env.DB.prepare("SELECT 1").first(); database = "connected"; }
+    catch(error) { database = "error"; console.error("health_db_failed",requestId,safeError(error)); }
+  }
+  return json({
+    success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
+    features:["Gemini Chat","Cognitive Core","Skill Selection","D1 Knowledge Retrieval","Human-reviewed Learning","Feedback Storage","Structured Diagnostics"]
+  },200,requestId);
+}
+
+export default {
+  async fetch(request, env) {
+    const requestId = crypto.randomUUID();
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null,{status:204,headers:HEADERS});
+    try {
+      if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
+      if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
+      if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
+      if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
+      if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
+      return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
+    } catch(error) {
+      console.error("worker_unhandled_error",requestId,safeError(error));
+      return json({success:false,error:"INTERNAL_ERROR",message:"เกิดข้อผิดพลาดภายในระบบ",detail:safeError(error)},500,requestId);
+    }
+  }
+};
