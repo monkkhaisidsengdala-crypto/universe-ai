@@ -33,3 +33,51 @@ export async function fetchGitHubReadSnapshot(commitSha, { fetchImpl = fetch, to
     return {success:false,error:"GITHUB_API_REQUEST_FAILED"};
   }
 }
+
+
+export const GITHUB_COMPARE_MAX_FILES = 100;
+export async function compareGitHubCommits(baseSha, headSha, { fetchImpl = fetch, token = "" } = {}) {
+  const base = String(baseSha ?? "").trim().toLowerCase();
+  const head = String(headSha ?? "").trim().toLowerCase();
+  if (!SHA_PATTERN.test(base) || !SHA_PATTERN.test(head)) {
+    return { success:false, error:"INVALID_COMMIT_SHA" };
+  }
+  if (base === head) return { success:true, repository:GITHUB_READ_REPOSITORY, comparison:{
+    baseSha:base, headSha:head, status:"identical", aheadBy:0, behindBy:0, totalCommits:0, changedFiles:[], totalChangedFiles:0, filesTruncated:false
+  }, readOnly:true, mutationsPerformed:false };
+  const headers = {
+    Accept:"application/vnd.github+json",
+    "X-GitHub-Api-Version":"2022-11-28",
+    "User-Agent":"Universe-AI-Read-Adapter"
+  };
+  if (token) headers.Authorization = "Bearer " + token;
+  const url = "https://api.github.com/repos/" + GITHUB_READ_REPOSITORY + "/compare/" + base + "..." + head;
+  try {
+    const response = await fetchImpl(url,{headers,signal:AbortSignal.timeout(8000)});
+    if (!response.ok) return {success:false,error:response.status===404?"GITHUB_RESOURCE_NOT_FOUND":response.status===403||response.status===429?"GITHUB_RATE_LIMIT_OR_ACCESS":"GITHUB_API_REJECTED",status:response.status};
+    const payload = await response.json();
+    if (String(payload.base_commit?.sha || "").toLowerCase() !== base ||
+        String(payload.merge_base_commit?.sha || "").toLowerCase() !== base ||
+        String(payload.commits?.at(-1)?.sha || "").toLowerCase() !== head) {
+      return {success:false,error:"COMMIT_SHA_MISMATCH"};
+    }
+    const rawFiles = Array.isArray(payload.files) ? payload.files : [];
+    const changedFiles = rawFiles.slice(0,GITHUB_COMPARE_MAX_FILES).map(file=>({
+      filename:String(file.filename || "").slice(0,500),
+      status:String(file.status || "unknown").slice(0,30),
+      additions:Number.isSafeInteger(file.additions)?file.additions:0,
+      deletions:Number.isSafeInteger(file.deletions)?file.deletions:0,
+      changes:Number.isSafeInteger(file.changes)?file.changes:0,
+      patchAvailable:typeof file.patch==="string"
+    }));
+    return {success:true,version:GITHUB_READ_ADAPTER_VERSION,repository:GITHUB_READ_REPOSITORY,
+      comparison:{baseSha:base,headSha:head,status:String(payload.status || "unknown").slice(0,30),
+        aheadBy:Number.isSafeInteger(payload.ahead_by)?payload.ahead_by:0,
+        behindBy:Number.isSafeInteger(payload.behind_by)?payload.behind_by:0,
+        totalCommits:Number.isSafeInteger(payload.total_commits)?payload.total_commits:0,
+        totalChangedFiles:rawFiles.length,changedFiles,filesTruncated:rawFiles.length>changedFiles.length},
+      readOnly:true,mutationsPerformed:false};
+  } catch {
+    return {success:false,error:"GITHUB_API_REQUEST_FAILED"};
+  }
+}

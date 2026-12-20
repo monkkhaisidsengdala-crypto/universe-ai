@@ -1305,3 +1305,48 @@ test("reasoning endpoint attaches a bounded tool plan without executing tools",a
  assert.equal(body.executionEnabled,false);
  assert.equal(body.requiresModelCall,false);
 });
+
+
+test("GitHub compare adapter validates exact SHAs and bounds changed-file metadata", async () => {
+  const { compareGitHubCommits } = await import("../github-read-adapter.js");
+  const base="a".repeat(40), head="b".repeat(40);
+  const invalid=await compareGitHubCommits("bad",head,{fetchImpl:async()=>{throw new Error("must not fetch");}});
+  assert.equal(invalid.error,"INVALID_COMMIT_SHA");
+  let requested="";
+  const result=await compareGitHubCommits(base,head,{fetchImpl:async(url)=>{
+    requested=String(url);
+    return new Response(JSON.stringify({
+      status:"ahead",ahead_by:2,behind_by:0,total_commits:2,
+      base_commit:{sha:base},merge_base_commit:{sha:base},commits:[{sha:head}],
+      files:Array.from({length:105},(_,i)=>({filename:"src/file-"+i+".js",status:"modified",additions:2,deletions:1,changes:3,patch:"@@ diff"}))
+    }),{status:200});
+  }});
+  assert.equal(result.success,true);
+  assert.ok(requested.includes("/compare/"+base+"..."+head));
+  assert.equal(result.comparison.totalChangedFiles,105);
+  assert.equal(result.comparison.changedFiles.length,100);
+  assert.equal(result.comparison.filesTruncated,true);
+  assert.equal(result.comparison.changedFiles[0].patchAvailable,true);
+  assert.equal(result.mutationsPerformed,false);
+});
+
+test("GitHub compare API rejects invalid SHAs and reports read-only comparison", async () => {
+  const invalid=await worker.fetch(new Request("https://example.test/api/github/compare?base=bad&head=bad"),{});
+  assert.equal(invalid.status,400);
+  assert.equal((await invalid.json()).error,"INVALID_COMMIT_SHA");
+  const base="a".repeat(40),head="b".repeat(40);
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({
+    status:"ahead",ahead_by:1,behind_by:0,total_commits:1,
+    base_commit:{sha:base},merge_base_commit:{sha:base},commits:[{sha:head}],
+    files:[{filename:"worker.js",status:"modified",additions:4,deletions:1,changes:5}]
+  }),{status:200});
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/github/compare?base="+base+"&head="+head),{});
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.comparison.changedFiles[0].filename,"worker.js");
+    assert.equal(body.readOnly,true);
+    assert.equal(body.mutationsPerformed,false);
+  } finally { globalThis.fetch=originalFetch; }
+});

@@ -1,6 +1,6 @@
 import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "./task-progress-core.js";
 import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestrator.js";
-import { fetchGitHubReadSnapshot } from "./github-read-adapter.js";
+import { fetchGitHubReadSnapshot, compareGitHubCommits } from "./github-read-adapter.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -2227,6 +2227,13 @@ export default {
       if (url.pathname === "/api/github/commit" && request.method === "GET") {
         const sha = url.searchParams.get("sha") || "";
         const result = await fetchGitHubReadSnapshot(sha,{token:env.GITHUB_TOKEN || ""});
+        const status = result.success ? 200 : result.error === "INVALID_COMMIT_SHA" ? 400 : result.status === 404 ? 404 : result.status === 403 || result.status === 429 ? 503 : 502;
+        return json(result,status,requestId);
+      }
+      if (url.pathname === "/api/github/compare" && request.method === "GET") {
+        const base = url.searchParams.get("base") || "";
+        const head = url.searchParams.get("head") || "";
+        const result = await compareGitHubCommits(base,head,{token:env.GITHUB_TOKEN || ""});
         const status = result.success ? 200 : result.error === "INVALID_COMMIT_SHA" ? 400 : result.status === 404 ? 404 : result.status === 403 || result.status === 429 ? 503 : 502;
         return json(result,status,requestId);
       }

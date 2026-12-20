@@ -204,3 +204,11 @@ Gemini upstream failures return stable public error codes and generic user-facin
 - The adapter uses a fixed repository allowlist, HTTPS GitHub API endpoints, an eight-second timeout, and rejects malformed or mismatched SHAs.
 - The adapter is read-only: it cannot create branches, write files, merge pull requests, access secrets, or deploy.
 - An optional `GITHUB_TOKEN` may be configured server-side for rate limits; never send tokens from clients.
+
+
+## GitHub commit comparison (read-only)
+
+- `GET /api/github/compare?base=<40-character-sha>&head=<40-character-sha>` compares two exact commits in the fixed repository.
+- Returns ahead/behind/commit counts and changed-file metadata (at most 100 file entries); patch text is never returned by this endpoint.
+- Both commit identities are checked against the comparison response. Requests have an eight-second timeout and optional server-side `GITHUB_TOKEN`.
+- Identical SHAs return an empty comparison without a GitHub request. The adapter cannot write files, create branches, merge, access secrets, or deploy.
