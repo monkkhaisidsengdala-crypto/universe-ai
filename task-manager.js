@@ -1,4 +1,4 @@
-import { transitionProgressTask } from './task-progress-core.js';
+import { transitionProgressTask, rollbackProgressTask } from './task-progress-core.js';
 import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
 import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BYTES } from './task-backup-core.js';
 import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-history-core.js';
@@ -135,6 +135,27 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
         save();
         render();
       });
+      const rollback = document.createElement('button');
+      rollback.type = 'button';
+      rollback.className = 'btn';
+      rollback.textContent = 'ย้อนสถานะ';
+      rollback.disabled = !Array.isArray(task.history) || !task.history.length;
+      rollback.setAttribute('aria-label', 'ย้อนสถานะงาน: ' + task.title);
+      rollback.addEventListener('click', () => {
+        if (!window.confirm('ย้อนสถานะล่าสุดของงานนี้หรือไม่?')) return;
+        const reason = window.prompt('ระบุเหตุผลการย้อนสถานะ') || '';
+        const result = rollbackProgressTask(tasks, task.id, { confirm: true, reason });
+        if (!result.valid) {
+          status.textContent = result.reason;
+          status.className = 'status wait';
+          return;
+        }
+        tasks = result.tasks;
+        save();
+        render();
+        status.textContent = 'ย้อนสถานะกลับเป็น: ' + labels[result.restoredStatus];
+        status.className = 'status ok';
+      });
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'btn task-manager-remove';
@@ -146,7 +167,7 @@ import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-his
         save();
         render(); renderArchive();
       });
-      actions.append(select, remove);
+      actions.append(select, rollback, remove);
       row.append(content, actions);
       list.append(row);
     });

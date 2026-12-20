@@ -67,3 +67,35 @@ export function summarizeProgress(tasks = []) {
   const total = safe.length, done = count("done");
   return { total, done, todo: count("todo"), inProgress: count("in_progress"), blocked: count("blocked"), progressPercent: total ? Math.round(done / total * 100) : 0, readyToClose: safe.filter(task => task.status !== "done" && task.dependsOn.every(id => safe.find(item => item.id === id)?.status === "done")).map(task => task.id) };
 }
+
+/**
+ * Reverts only the most recent recorded status transition.
+ * A human must explicitly confirm and provide a reason; completed dependents block rollback.
+ */
+export function rollbackProgressTask(tasks, taskId, { confirm = false, reason = "", at = new Date().toISOString() } = {}) {
+  if (!Array.isArray(tasks) || tasks.length > MAX_PROGRESS_TASKS) return { valid:false, reason:"รายการงานไม่ถูกต้อง" };
+  const index = tasks.findIndex(task => task.id === taskId);
+  if (index < 0) return { valid:false, reason:"ไม่พบงานที่ระบุ" };
+  if (confirm !== true) return { valid:false, reason:"ต้องยืนยันการย้อนสถานะก่อน" };
+  const note = clean(reason, 300);
+  if (note.length < 4) return { valid:false, reason:"ต้องระบุเหตุผลการย้อนสถานะอย่างน้อย 4 ตัวอักษร" };
+  const current = tasks[index];
+  const history = Array.isArray(current.history) ? current.history : [];
+  const last = history[history.length - 1];
+  if (!last || last.to !== current.status || !STATUSES.has(last.from)) return { valid:false, reason:"ไม่พบประวัติสถานะล่าสุดที่ย้อนกลับได้" };
+  const completedDependents = tasks.filter(task => task.status === "done" && Array.isArray(task.dependsOn) && task.dependsOn.includes(taskId));
+  if (completedDependents.length) return { valid:false, reason:"ย้อนสถานะไม่ได้: มีงานที่พึ่งพางานนี้และเสร็จแล้ว" };
+  const previousBlock = last.from === "blocked"
+    ? [...history].reverse().find(event => event.to === "blocked")?.reason || "ย้อนกลับสู่สถานะติดขัด"
+    : null;
+  const timestamp = clean(at, 40);
+  const updated = tasks.map(task => ({...task}));
+  const changed = {...current, status:last.from, updatedAt:timestamp, blocker:last.from === "blocked" ? previousBlock : null};
+  if (current.status === "done") {
+    const evidence = Array.isArray(current.evidence) ? current.evidence : [];
+    changed.evidence = evidence.filter(item => item.recordedAt !== last.at || item.summary !== last.evidence);
+  }
+  changed.history = [...history, {from:current.status,to:last.from,at:timestamp,evidence:"",reason:"rollback: "+note}].slice(-MAX_PROGRESS_EVENTS);
+  updated[index] = changed;
+  return {valid:true,tasks:updated,restoredStatus:last.from};
+}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createProgressTasks, transitionProgressTask, summarizeProgress } from "../task-progress-core.js";
+import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "../task-progress-core.js";
 
 test("creates bounded tasks and validates dependency references",()=>{
  const result=createProgressTasks([{id:"a",title:"Design"},{id:"b",title:"Implement",dependsOn:["a"]}]);
@@ -33,4 +33,33 @@ test("tracks evidence and progress events without mutating input",()=>{
  assert.equal(changed.tasks[0].evidence.length,1);
  assert.equal(changed.tasks[0].history.length,1);
  assert.equal(changed.tasks[0].history[0].to,"done");
+});
+
+test("rolls back only the latest transition with explicit human confirmation and reason",()=>{
+ let tasks=createProgressTasks([{id:"a",title:"Task"}]).tasks;
+ tasks=transitionProgressTask(tasks,"a","in_progress").tasks;
+ const denied=rollbackProgressTask(tasks,"a",{confirm:false,reason:"Review"});
+ assert.equal(denied.valid,false);
+ const missingReason=rollbackProgressTask(tasks,"a",{confirm:true,reason:"no"});
+ assert.equal(missingReason.valid,false);
+ const rolled=rollbackProgressTask(tasks,"a",{confirm:true,reason:"Wrong assignment",at:"2026-12-20T00:00:00Z"});
+ assert.equal(rolled.valid,true);
+ assert.equal(rolled.restoredStatus,"todo");
+ assert.equal(rolled.tasks[0].status,"todo");
+ assert.equal(rolled.tasks[0].history.at(-1).reason,"rollback: Wrong assignment");
+});
+test("does not roll back a dependency while a completed dependent exists",()=>{
+ let tasks=createProgressTasks([{id:"a",title:"Base"},{id:"b",title:"Dependent",dependsOn:["a"]}]).tasks;
+ tasks=transitionProgressTask(tasks,"a","done",{evidence:"Base verified"}).tasks;
+ tasks=transitionProgressTask(tasks,"b","done",{evidence:"Dependent verified"}).tasks;
+ const result=rollbackProgressTask(tasks,"a",{confirm:true,reason:"Need to reopen"});
+ assert.equal(result.valid,false);
+});
+test("rolling back completion removes only the evidence tied to that transition",()=>{
+ let tasks=createProgressTasks([{id:"a",title:"Task"}]).tasks;
+ tasks=transitionProgressTask(tasks,"a","done",{evidence:"CI verified",at:"2026-12-20T00:00:00Z"}).tasks;
+ const result=rollbackProgressTask(tasks,"a",{confirm:true,reason:"CI evidence invalid",at:"2026-12-20T01:00:00Z"});
+ assert.equal(result.valid,true);
+ assert.equal(result.tasks[0].status,"todo");
+ assert.equal(result.tasks[0].evidence.length,0);
 });
