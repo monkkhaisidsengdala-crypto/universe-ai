@@ -18,7 +18,7 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
       if (sql === "SELECT 1 AS ok") return { first: async () => ({ ok: 1 }) };
       if (sql.includes("sqlite_master")) {
         const rows = [];
-        for (const table of Object.keys(columns)) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table});
+        for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table});
         for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name});
         for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name});
         return { all: async () => ({ results: rows }) };
@@ -27,6 +27,9 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
         const table = sql.match(/"([^"]+)"/)?.[1];
         const values = (columns[table] || []).filter(name => !missing.includes("column:" + table + ":" + name));
         return { all: async () => ({ results: values.map(name => ({name})) }) };
+      }
+      if (sql.includes("FROM d1_migrations")) {
+        return { all: async () => ({ results: ["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql"].filter(name => !missing.includes("migration:" + name)).map(name => ({name})) }) };
       }
       if (sql.includes("approval_audit_chain_head")) {
         return { first: async () => missing.includes("chain:head") ? null : ({id:"global",sequence,head_hash:headHash}) };
@@ -71,6 +74,12 @@ test("readiness rejects missing chain tables, indexes and malformed genesis", as
   const badHead = await checkApprovalAuditChainReadiness(makeDb({sequence:2,headHash:"a".repeat(64)}));
   assert.equal(badHead.ready, false);
   assert.ok(badHead.checks.some(check => check.name === "chain_genesis" && !check.passed));
+});
+
+test("readiness fails closed when migration provenance is missing", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({missing:["migration:0008_patch_bound_approvals.sql"]}));
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "migration_provenance" && !check.passed));
 });
 
 test("readiness fails closed when D1 is unreachable", async () => {
