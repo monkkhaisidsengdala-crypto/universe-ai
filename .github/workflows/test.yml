@@ -33,3 +33,8 @@ jobs:
         run: npm run quality
       - name: Run automated regression tests
         run: npm test
+      - name: Resolve dependency tree without lifecycle scripts and audit advisories
+        if: matrix.node-version == 22
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --package-lock-only --audit-level=high
