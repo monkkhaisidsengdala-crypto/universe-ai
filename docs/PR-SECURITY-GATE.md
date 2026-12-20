@@ -54,3 +54,7 @@ The selected-test list remains a static-import heuristic and may miss runtime-lo
 ## Test failure intelligence
 
 The PR evidence report now includes a bounded triage summary derived from the actual selected-test and full-suite execution statuses, changed paths, and statically impacted dependents. It identifies likely review areas (such as security, API, data, AI, UI, or delivery) and suggests focused follow-up checks. This is correlation-based triage, not root-cause analysis: it does not claim which individual assertion failed unless the test runner output is separately inspected, and it does not auto-edit code. Reports remain GitHub Actions artifacts with finite retention; no permanent cross-run failure database or automatic baseline retrieval is configured.
+
+## Cross-run test history
+
+For pull requests, the Node.js 22 job looks for the most recent successful prior run associated with the same pull request, then downloads its non-expired security evidence artifact when available. The current report compares impact, static findings, test execution status, failure areas, and failed stages against that explicit prior report. The artifact is retained for 30 days; if no eligible artifact is available (including the first run), the comparison is omitted. This is bounded artifact-based history, not a permanent database, and GitHub API permissions/rate limits or artifact expiry can prevent retrieval. The comparison detects changed categories and stages, not repeated assertion-level root causes.
