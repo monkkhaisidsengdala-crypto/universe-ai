@@ -72,5 +72,11 @@ import { validateUnifiedPatch } from "./developer-patch-core.js";
     }
     lines.push("", "หมายเหตุ: ผลนี้เป็นการคัดกรองเบื้องต้น ไม่แทนการ review โดยผู้พัฒนา, dependency audit, tests หรือ CI");
     output.textContent = lines.join("\n");
+    window.dispatchEvent(new CustomEvent("universe:code-reviewed", {
+      detail: {
+        success: result.validInput === true && result.verdict !== "block",
+        summary: "Static Code Review " + result.verdict + " · high " + result.counts.high + ", medium " + result.counts.medium + ", low " + result.counts.low
+      }
+    }));
   });
 })();
