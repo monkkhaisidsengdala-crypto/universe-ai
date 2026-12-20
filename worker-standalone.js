@@ -710,7 +710,7 @@ async function handleFeedbackCorrection(request, env, requestId) {
   if (correctedAnswer.length < 10) return json({success:false,error:"CORRECTION_TOO_SHORT"},400,requestId);
   const id = crypto.randomUUID();
   const title = "Feedback correction: " + question.slice(0,150);
-  const content = "คำถาม: " + question + "\\nคำตอบที่แก้ไข: " + correctedAnswer;
+  const content = "คำถาม: " + question + "\nคำตอบที่แก้ไข: " + correctedAnswer;
   try {
     await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
       .bind(id,title,content,"feedback-correction","feedback-correction",0.5,"pending_review").run();
