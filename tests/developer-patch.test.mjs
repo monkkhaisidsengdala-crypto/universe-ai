@@ -36,3 +36,25 @@ test("warns on high-impact config and migration files without auto-approving the
   assert.equal(result.valid, true);
   assert.equal(result.warnings.length, 1);
 });
+
+test("rejects hunk headers whose declared line counts do not match the body", () => {
+  const mismatch = validPatch.replace("@@ -1,1 +1,1 @@", "@@ -1,2 +1,1 @@");
+  const result = validateUnifiedPatch(mismatch);
+  assert.equal(result.valid, false);
+  assert.match(result.errors.join(" "), /จำนวนบรรทัดใน hunk ไม่ตรง/);
+});
+test("accepts context lines and multiple hunks with correct counts", () => {
+  const patch = `diff --git a/src/example.js b/src/example.js
+index 1111111..2222222 100644
+--- a/src/example.js
++++ b/src/example.js
+@@ -1,2 +1,2 @@
+ const first = 1;
+-const second = 2;
++const second = 3;
+@@ -5 +5 @@
+-return false;
++return true;
+`;
+  assert.equal(validateUnifiedPatch(patch).valid, true);
+});
