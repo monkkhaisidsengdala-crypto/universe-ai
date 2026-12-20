@@ -118,3 +118,9 @@ The 4.4.0 workflow is plan-only. External actions require explicit authorization
 - Removed a duplicated Context Intelligence instruction from the Gemini prompt to reduce repeated prompt tokens.
 - This is a structural optimization; actual latency and token savings must be measured in production before claiming a numeric improvement.
 - The implementation follows Cloudflare Workers guidance: use service bindings, avoid request-scoped global state, bound work, and move non-critical work off the response path only when safe.
+
+## Adaptive Generation Budget (4.7.0)
+
+- Gemini output-token budget is selected by task type and complexity: 1,024 for standard general/knowledge tasks, 1,536 for standard engineering/research/planning/analysis tasks, and 2,048 for deep tasks.
+- The selected budget is returned as response metadata for observability.
+- This bounds unnecessary generation on simpler tasks while preserving a larger budget for complex work. Actual cost and latency effects should be measured from production usage.
