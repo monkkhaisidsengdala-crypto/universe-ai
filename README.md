@@ -124,3 +124,7 @@ The 4.4.0 workflow is plan-only. External actions require explicit authorization
 - Gemini output-token budget is selected by task type and complexity: 1,024 for standard general/knowledge tasks, 1,536 for standard engineering/research/planning/analysis tasks, and 2,048 for deep tasks.
 - The selected budget is returned as response metadata for observability.
 - This bounds unnecessary generation on simpler tasks while preserving a larger budget for complex work. Actual cost and latency effects should be measured from production usage.
+
+## Request Performance Metrics (4.8.0)
+
+Successful chat responses include server-side phase timings in milliseconds: database work, cognition and prompt preparation, Gemini request, response evaluation, and total request time. Metrics contain durations only and do not include message content, memory text, or secrets. Use production observations before claiming latency improvements.
