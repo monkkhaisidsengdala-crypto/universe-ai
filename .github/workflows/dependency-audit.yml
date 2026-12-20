@@ -26,7 +26,7 @@ jobs:
   audit:
     name: npm dependency audit
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,7 +34,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Resolve dependencies
+      - name: Resolve dependencies without lifecycle scripts
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Audit dependency tree
-        run: npm audit --audit-level=high
+      - name: Audit resolved dependency tree against npm advisories
+        run: npm audit --package-lock-only --audit-level=high
+      - name: Preserve audited temporary lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-lockfile
+          path: package-lock.json
+          if-no-files-found: ignore
+          retention-days: 7
