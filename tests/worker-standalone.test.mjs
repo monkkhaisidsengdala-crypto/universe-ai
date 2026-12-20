@@ -1474,6 +1474,27 @@ test("approval gateway rejects a branch whose live GitHub head differs from the 
 });
 
  
+
+test("approval review rejects a code patch when its GitHub base has changed", async () => {
+  let batchCalls=0;
+  const db={
+    prepare(sql){return {bind(){return {first:async()=>({scope:"github.repository.write",base_commit_sha:"b".repeat(40),target_branch:"agent/reviewed-change"})};}};},
+    async batch(){batchCalls++;return [{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({name:"agent/reviewed-change",commit:{sha:"c".repeat(40)}}),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/approvals/review",{
+      method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+      body:JSON.stringify({operation:"review",id:"approval-stale",decision:"approve",reviewReason:"Reviewed patch and evidence"})
+    }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+    const body=await response.json();
+    assert.equal(response.status,409);
+    assert.equal(body.error,"GITHUB_BRANCH_BASE_MISMATCH");
+    assert.equal(batchCalls,0);
+  } finally { globalThis.fetch=originalFetch; }
+});
+
 test("approval review is single-use and replay cannot execute an action", async () => {
   let batchCalls=0;
   const batches=[];
