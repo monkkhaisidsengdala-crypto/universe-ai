@@ -2,7 +2,7 @@ import { buildDeveloperPrompt, validateDeveloperFilePath } from "./developer-age
 
 (() => {
   'use strict';
-  const API = 'https://universe-ai-api.monkkhaisidsengdala.workers.dev';
+  const API = 'https://universe-ai-api.monkkhaisidengdala.workers.dev';
   const goal = document.getElementById('developerAgentGoal');
   const analyze = document.getElementById('developerAgentAnalyze');
   const plan = document.getElementById('developerAgentPlan');
