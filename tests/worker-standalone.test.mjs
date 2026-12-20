@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "3.8.0");
+  assert.equal(body.version, "3.9.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -61,7 +61,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "3.8.0");
+    assert.equal(body.version, "3.9.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
@@ -76,15 +76,18 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
   let sql = "";
   let geminiPayload = null;
   const db = { prepare(query) {
-    sql = query;
-    return { bind(profileId) {
-      assert.equal(profileId, "123e4567-e89b-42d3-a456-426614174000");
-      return { all: async () => ({results:[
-        {id:"unrelated",content:"ชอบดื่มกาแฟในตอนเช้า",created_at:"2026-12-20T10:00:00Z"},
-        {id:"universe-old",content:"กำลังพัฒนา Universe AI ด้วย Cloudflare และฐานข้อมูล D1",created_at:"2026-12-19T10:00:00Z"},
-        {id:"universe-new",content:"Universe AI มีระบบความจำและ Gemini",created_at:"2026-12-20T09:00:00Z"}
-      ]}) };
-    } };
+    if (/FROM user_memories/i.test(query)) {
+      sql = query;
+      return { bind(profileId) {
+        assert.equal(profileId, "123e4567-e89b-42d3-a456-426614174000");
+        return { all: async () => ({results:[
+          {id:"unrelated",content:"ชอบดื่มกาแฟในตอนเช้า",created_at:"2026-12-20T10:00:00Z"},
+          {id:"universe-old",content:"กำลังพัฒนา Universe AI ด้วย Cloudflare และฐานข้อมูล D1",created_at:"2026-12-19T10:00:00Z"},
+          {id:"universe-new",content:"Universe AI มีระบบความจำและ Gemini",created_at:"2026-12-20T09:00:00Z"}
+        ]}) };
+      } };
+    }
+    return { bind() { return { all: async () => ({results:[]}) }; } };
   } };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, options) => {
@@ -169,7 +172,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"3.8.0");
+  assert.equal(body.version,"3.9.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -208,7 +211,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"3.8.0");
+  assert.equal(body.version,"3.9.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -237,7 +240,7 @@ test("adaptive strategy selects a task-aware mode and reports no model training"
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"3.8.0");
+  assert.equal(body.version,"3.9.0");
   assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
   assert.equal(body.adaptiveStrategy.modelTraining,false);
   assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
