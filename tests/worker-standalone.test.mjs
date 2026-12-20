@@ -1528,3 +1528,24 @@ test("approval review is single-use and replay cannot execute an action", async 
   assert.match(batches[0][0].sql,/status='pending' AND expires_at>\?/);
   assert.match(batches[0][1].sql,/INSERT INTO approval_audit_log/);
 });
+
+
+test("approval gateway rejects unsafe patch paths before approval metadata is accepted", async () => {
+  const {validateApprovalRequest}=await import("../approval-gateway-core.js");
+  const base={
+    scope:"github.repository.write",
+    resource:"monkkhaisidsengdala-crypto/universe-ai",
+    reason:"Apply only the exact reviewed patch",
+    patchSha256:"a".repeat(64),
+    baseCommitSha:"b".repeat(40),
+    branch:"agent/reviewed-change"
+  };
+  for (const path of ["../secret.js","src/../secret.js","src//file.js","src/./file.js","src\\\\secret.js","src/fi\\u0000le.js"]) {
+    const result=validateApprovalRequest({...base,files:[path]});
+    assert.equal(result.success,false,path);
+    assert.equal(result.error,"INVALID_PATCH_FILES",path);
+  }
+  const valid=validateApprovalRequest({...base,files:["src/safe.js"]});
+  assert.equal(valid.success,true);
+  assert.deepEqual(valid.request.files,["src/safe.js"]);
+});
