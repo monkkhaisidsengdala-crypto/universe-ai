@@ -16,7 +16,7 @@
    }
    const {runPatchEngineeringPipeline,formatPatchEngineeringPipeline}=await import("./patch-engineering-core.js");
    const report=runPatchEngineeringPipeline(input.value,sources);
-   output.textContent=formatPatchEngineeringPipeline(report);
+   output.textContent=formatPatchEngineeringPipeline(report)+"\n\n"+(report.sandboxSummary||"Sandbox unavailable");
    status.textContent=report.valid?"วิเคราะห์แล้ว · "+report.validation.fileCount+" files · "+report.regression.selectedTests.length+" tests selected":"หยุด · Patch ไม่ผ่าน validation";
   }catch(e){output.textContent="Pipeline error: "+(e.message||e);status.textContent="เกิดข้อผิดพลาด";}
   finally{button.disabled=false;}
