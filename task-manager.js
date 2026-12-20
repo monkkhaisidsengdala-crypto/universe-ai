@@ -1,0 +1,147 @@
+(() => {
+  'use strict';
+  const KEY = 'universe-ai-command-tasks-v1';
+  const list = document.getElementById('taskManagerList');
+  const form = document.getElementById('taskManagerForm');
+  const input = document.getElementById('taskManagerInput');
+  const status = document.getElementById('taskManagerStatus');
+  const filter = document.getElementById('taskManagerFilter');
+  const summary = document.getElementById('taskManagerSummary');
+  const createFromPlan = document.getElementById('taskManagerCreatePlan');
+  if (!list || !form || !input || !status || !filter || !summary || !createFromPlan) return;
+
+  const allowed = new Set(['todo', 'in_progress', 'done']);
+  const labels = { todo: 'รอทำ', in_progress: 'กำลังทำ', done: 'เสร็จแล้ว' };
+  let tasks = load();
+  let latestPlan = null;
+
+  function load() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string' && allowed.has(item.status)).slice(0, 200);
+    } catch { return []; }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(tasks.slice(0, 200)));
+      status.textContent = 'บันทึกในเบราว์เซอร์นี้แล้ว';
+      status.className = 'status ok';
+    } catch {
+      status.textContent = 'บันทึกไม่ได้: พื้นที่จัดเก็บอาจเต็มหรือถูกปิด';
+      status.className = 'status bad';
+    }
+  }
+
+  function add(title, source = 'manual') {
+    const clean = String(title || '').trim().slice(0, 500);
+    if (!clean || tasks.length >= 200) return false;
+    tasks.unshift({ id: crypto.randomUUID(), title: clean, status: 'todo', source, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    return true;
+  }
+
+  function render() {
+    const done = tasks.filter(task => task.status === 'done').length;
+    const active = tasks.filter(task => task.status === 'in_progress').length;
+    summary.textContent = tasks.length + ' งาน · เสร็จ ' + done + ' · กำลังทำ ' + active + ' · รอทำ ' + (tasks.length - done - active);
+    list.replaceChildren();
+    const visible = tasks.filter(task => filter.value === 'all' || task.status === filter.value);
+    if (!visible.length) {
+      const empty = document.createElement('p');
+      empty.className = 'muted small';
+      empty.textContent = tasks.length ? 'ไม่มีงานในตัวกรองนี้' : 'ยังไม่มีงาน เพิ่มงานด้วยตนเองหรือสร้างจากแผน AI';
+      list.append(empty);
+      return;
+    }
+    visible.forEach(task => {
+      const row = document.createElement('article');
+      row.className = 'task-manager-item';
+      const content = document.createElement('div');
+      content.className = 'task-manager-content';
+      const title = document.createElement('strong');
+      title.textContent = task.title;
+      const meta = document.createElement('div');
+      meta.className = 'small muted';
+      meta.textContent = (task.source === 'ai-plan' ? 'จากแผน AI' : 'เพิ่มเอง') + ' · ' + new Date(task.createdAt).toLocaleString();
+      content.append(title, meta);
+      const actions = document.createElement('div');
+      actions.className = 'task-manager-controls';
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', 'สถานะงาน: ' + task.title);
+      Object.entries(labels).forEach(([value, label]) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        option.selected = task.status === value;
+        select.append(option);
+      });
+      select.addEventListener('change', () => {
+        task.status = select.value;
+        task.updatedAt = new Date().toISOString();
+        save();
+        render();
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn task-manager-remove';
+      remove.textContent = 'ลบ';
+      remove.setAttribute('aria-label', 'ลบงาน: ' + task.title);
+      remove.addEventListener('click', () => {
+        tasks = tasks.filter(item => item.id !== task.id);
+        save();
+        render();
+      });
+      actions.append(select, remove);
+      row.append(content, actions);
+      list.append(row);
+    });
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!add(input.value)) {
+      status.textContent = tasks.length >= 200 ? 'ถึงขีดจำกัด 200 งานแล้ว' : 'กรุณาใส่ชื่องาน';
+      status.className = 'status bad';
+      return;
+    }
+    input.value = '';
+    save();
+    render();
+  });
+
+  filter.addEventListener('change', render);
+  window.addEventListener('universe:plan-ready', event => {
+    const detail = event.detail || {};
+    if (!Array.isArray(detail.steps) || !detail.steps.length) return;
+    latestPlan = { message: String(detail.message || ''), steps: detail.steps.map(step => String(step).trim()).filter(Boolean) };
+    createFromPlan.disabled = false;
+    createFromPlan.textContent = 'เพิ่ม ' + latestPlan.steps.length + ' งานจากแผน AI';
+    status.textContent = 'ได้รับแผนใหม่แล้ว · ตรวจรายการก่อนเพิ่มงาน';
+    status.className = 'status wait';
+  });
+
+  createFromPlan.addEventListener('click', () => {
+    if (!latestPlan) return;
+    const before = tasks.length;
+    latestPlan.steps.forEach(step => add(step, 'ai-plan'));
+    const added = tasks.length - before;
+    latestPlan = null;
+    createFromPlan.disabled = true;
+    createFromPlan.textContent = 'เพิ่มงานจากแผน AI';
+    save();
+    status.textContent = 'เพิ่มงานจากแผนแล้ว ' + added + ' รายการ';
+    render();
+  });
+
+  document.getElementById('taskManagerClearDone')?.addEventListener('click', () => {
+    const before = tasks.length;
+    tasks = tasks.filter(task => task.status !== 'done');
+    save();
+    status.textContent = 'ล้างงานที่เสร็จแล้ว ' + (before - tasks.length) + ' รายการ';
+    render();
+  });
+
+  render();
+  status.textContent = 'โหลดรายการงานแล้ว · จัดเก็บเฉพาะเบราว์เซอร์นี้';
+})();
