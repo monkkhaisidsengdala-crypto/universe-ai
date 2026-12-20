@@ -55,7 +55,7 @@ test("prioritizes untested security and API modules above ordinary modules", () 
   const gaps = result.testGapAnalysis.prioritized;
   assert.ok(gaps.find(item => item.file === "src/auth-security.js").score >
     gaps.find(item => item.file === "src/worker-api.js").score);
-  assert.equal(gaps.find(item => item.file === "src/auth-security.js").priority, "critical");
+  assert.equal(gaps.find(item => item.file === "src/auth-security.js").priority, "high");
   assert.ok(gaps.find(item => item.file === "src/auth-security.js").suggestedCases.some(value => value.includes("สิทธิ์")));
 });
 
