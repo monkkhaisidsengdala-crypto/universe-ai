@@ -49,3 +49,8 @@ For pull requests, the review runner derives a bounded list of affected test fil
 The runner uses fixed commands only; it does not execute commands supplied by a contributor or a generated AI patch. A selected-test or full-suite failure blocks the PR review job. If no affected tests are identified, the selected stage is marked not-applicable while the full suite still runs. The workflow already runs quality checks and the full suite before the PR review step, so this additional full-suite run is deliberate evidence captured in the review artifact.
 
 The selected-test list remains a static-import heuristic and may miss runtime-loaded or indirect coverage. Test execution results prove only that the recorded commands completed in that CI environment; they are not a guarantee of correctness or security.
+
+
+## Test failure intelligence
+
+The PR evidence report now includes a bounded triage summary derived from the actual selected-test and full-suite execution statuses, changed paths, and statically impacted dependents. It identifies likely review areas (such as security, API, data, AI, UI, or delivery) and suggests focused follow-up checks. This is correlation-based triage, not root-cause analysis: it does not claim which individual assertion failed unless the test runner output is separately inspected, and it does not auto-edit code. Reports remain GitHub Actions artifacts with finite retention; no permanent cross-run failure database or automatic baseline retrieval is configured.
