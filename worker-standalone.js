@@ -380,6 +380,30 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
   };
 }
 
+function buildAdaptiveStrategy({ taskType = "general", complexity = "standard", knowledgeCount = 0, personalMemoryCount = 0, historyCount = 0 } = {}) {
+  const mode = complexity === "deep" ? "deep_analysis"
+    : taskType === "research" ? "evidence_first"
+    : taskType === "engineering" ? "test_driven"
+    : taskType === "knowledge" ? "knowledge_grounded"
+    : taskType === "planning" ? "stepwise_planning"
+    : "balanced_response";
+  const safeguards = [];
+  if (!knowledgeCount) safeguards.push("อย่าอ้างว่าพบความรู้จากฐานข้อมูล");
+  if (!personalMemoryCount) safeguards.push("อย่าแต่งความทรงจำส่วนตัวของผู้ใช้");
+  if (taskType === "research") safeguards.push("แยกข้อเท็จจริงและข้อสันนิษฐาน พร้อมตรวจแหล่งข้อมูล");
+  if (taskType === "engineering") safeguards.push("กำหนดวิธีทดสอบและอย่าอ้างว่า Deploy โดยไม่มีหลักฐาน");
+  return {
+    mode,
+    contextSignals: { knowledgeCount, personalMemoryCount, historyCount, complexity, taskType },
+    nextSteps: complexity === "deep"
+      ? ["แบ่งโจทย์เป็นส่วนย่อย", "ตรวจหลักฐานและข้อจำกัด", "สังเคราะห์คำตอบ", "ตรวจคุณภาพก่อนส่ง"]
+      : ["เข้าใจเจตนา", "ใช้บริบทที่เกี่ยวข้อง", "ตรวจความสมเหตุสมผล", "ตอบตรงคำถาม"],
+    safeguards,
+    adaptationSource: "current_request_context",
+    modelTraining: false
+  };
+}
+
 function reviewResponse({ answer, message } = {}) {
   const response = clean(answer, 12000);
   const question = clean(message, 12000);
@@ -430,7 +454,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.7.0";
+const VERSION = "3.8.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -549,6 +573,7 @@ async function handleCorePlan(request, env, requestId) {
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
   const cognition = prepareCognition({message,history});
   if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
+  const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:knowledgeContext.length,historyCount:cognition.history.length});
 
   let knowledgeContext = [];
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
@@ -576,6 +601,7 @@ async function handleCorePlan(request, env, requestId) {
     language:cognition.task.language,
     searchTerms:cognition.task.searchTerms,
     reasoningPlan:cognition.plan,
+    adaptiveStrategy,
     skillsUsed:cognition.skillContext.selected.map(skill=>skill.id),
     qualityChecklist:cognition.qualityChecklist,
     historyMessagesUsed:cognition.history.length,
@@ -631,6 +657,7 @@ async function handleChat(request, env, requestId) {
   const cognition = prepareCognition({ message, memories, history });
   if (!cognition.success) return json({ success:false, error:"COGNITION_INPUT_INVALID", message:cognition.error }, 400, requestId);
 
+  const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:memories.length,personalMemoryCount:personalMemories.length,historyCount:cognition.history.length});
   const skillInstructions = cognition.skillContext.instructions.join("\n");
   const personalMemoryBlock = personalMemories.length
     ? "\n\nความทรงจำระยะยาวที่ผู้ใช้บันทึกไว้โดยสมัครใจ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
@@ -660,6 +687,8 @@ async function handleChat(request, env, requestId) {
     personalMemoryBlock,
     "\nประเภทงาน: " + cognition.taskType + " | ระดับการวิเคราะห์: " + cognition.complexity,
     "\nแผนดำเนินงาน: " + cognition.plan.join(" → "),
+    "\nกลยุทธ์ปรับตามบริบท: " + adaptiveStrategy.mode + " | ขั้นตอน: " + adaptiveStrategy.nextSteps.join(" → "),
+    "\nมาตรการป้องกัน: " + adaptiveStrategy.safeguards.join(" | "),
     "\nรายการตรวจคุณภาพ: " + cognition.qualityChecklist.join(" | "),
     skillInstructions ? "\nแนวทางทักษะที่เกี่ยวข้อง:\n" + skillInstructions : "",
     "\nข้อกำหนด: แนะนำตัวว่า Universe AI ไม่ใช่ Google AI; ห้ามอ้างความสามารถหรือฐานข้อมูลที่ไม่มีจริง; ระบุข้อจำกัดเมื่อไม่แน่ใจ; ตอบภาษาที่ผู้ใช้ใช้; แยกข้อเท็จจริงกับข้อสันนิษฐาน; ไม่เปิดเผย secrets.",
@@ -709,7 +738,7 @@ async function handleChat(request, env, requestId) {
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
-    reasoningPlan:cognition.plan, skillsUsed:cognition.skillContext.selected.map(s => s.id),
+    reasoningPlan:cognition.plan, adaptiveStrategy, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     review
   }, 200, requestId);
 }
@@ -869,7 +898,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Structured Diagnostics"]
   },200,requestId);
 }
 
