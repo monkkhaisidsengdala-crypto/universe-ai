@@ -1057,3 +1057,47 @@ test("knowledge version rollback restricts both restore and snapshot to already 
   assert.match(statements[0].sql,/WHERE id=\? AND status='approved' AND EXISTS/);
   assert.match(statements[1].sql,/FROM knowledge WHERE id=\? AND status='approved' AND EXISTS/);
 });
+
+test("chat attaches live exact-commit CI evidence only when the message asks about CI",async()=>{
+  const originalFetch=globalThis.fetch;
+  const sha="e".repeat(40);
+  const urls=[];
+  globalThis.fetch=async(url)=>{
+    urls.push(String(url));
+    if(String(url).includes("/actions/runs?")) return new Response(JSON.stringify({workflow_runs:[{
+      id:1234,run_number:1,path:".github/workflows/test.yml",event:"push",head_sha:sha,
+      status:"completed",conclusion:"success",html_url:"https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions/runs/1234"
+    }]}),{status:200});
+    if(String(url).includes("/actions/runs/1234/jobs")) return new Response(JSON.stringify({jobs:[22,24].map(v=>({
+      name:"Node.js "+v+" quality and regression",status:"completed",conclusion:"success"
+    }))}),{status:200});
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ตรวจผลแล้ว"}]}}]}),{status:200});
+  };
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"ตรวจสอบ CI ของ commit "+sha})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.commitCiEvidence.assessment.status,"passed");
+    assert.match(body.commitCiEvidenceSummary,/ผ่าน/);
+    assert.equal(urls.filter(u=>u.includes("api.github.com")).length,2);
+  } finally { globalThis.fetch=originalFetch; }
+});
+test("chat does not call GitHub for messages without explicit commit SHA",async()=>{
+  const originalFetch=globalThis.fetch;
+  let githubCalls=0;
+  globalThis.fetch=async(url)=>{
+    if(String(url).includes("api.github.com")) githubCalls++;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ตอบแล้ว"}]}}]}),{status:200});
+  };
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"ช่วยอธิบาย CI ของโครงการ"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    assert.equal(response.status,200);
+    assert.equal(githubCalls,0);
+  } finally { globalThis.fetch=originalFetch; }
+});
