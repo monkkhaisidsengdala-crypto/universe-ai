@@ -92,3 +92,92 @@ export function applyAutomatedWorkflowEvidence(workflow, { type, success, summar
   const proof = url ? detail + " · " + url : detail;
   return completeDevelopmentStage(workflow, stageId, proof, completedAt);
 }
+
+
+const TASK_PRIORITY_RULES = Object.freeze([
+  { pattern: /security|secure|ความปลอดภัย|ช่องโหว่|secret|credential/i, score: 100, reason: "ความปลอดภัย" },
+  { pattern: /auth|permission|authorization|สิทธิ์|ยืนยันตัวตน/i, score: 90, reason: "การควบคุมสิทธิ์" },
+  { pattern: /migration|database|\bd1\b|schema|ฐานข้อมูล/i, score: 80, reason: "ความเสี่ยงข้อมูลและ Schema" },
+  { pattern: /api|worker|endpoint|backend/i, score: 70, reason: "โครงสร้าง API/Backend" },
+  { pattern: /test|regression|ci|ทดสอบ/i, score: 60, reason: "ความน่าเชื่อถือและการทดสอบ" },
+  { pattern: /performance|latency|speed|ประสิทธิภาพ|ความเร็ว/i, score: 50, reason: "ประสิทธิภาพ" },
+  { pattern: /ui|ux|mobile|interface|หน้าจอ/i, score: 40, reason: "ประสบการณ์ใช้งาน" }
+]);
+
+export function prioritizeDevelopmentTasks(items = []) {
+  if (!Array.isArray(items)) return [];
+  return items.map((value, index) => {
+    const title = clean(value, 500);
+    const rule = TASK_PRIORITY_RULES.find(item => item.pattern.test(title));
+    return {
+      title,
+      originalIndex: index,
+      priorityScore: rule?.score ?? 30,
+      priority: (rule?.score ?? 30) >= 90 ? "high" : (rule?.score ?? 30) >= 60 ? "medium" : "normal",
+      reason: rule?.reason ?? "งานทั่วไป"
+    };
+  }).filter(item => item.title).sort((a, b) => b.priorityScore - a.priorityScore || a.originalIndex - b.originalIndex)
+    .map(({ originalIndex, ...item }) => item);
+}
+
+export function analyzeWorkflowBlockers(workflow) {
+  const summary = summarizeDevelopmentWorkflow(workflow);
+  const failed = workflow?.lastGateFailure;
+  const blockers = [];
+  if (failed && typeof failed === "object") {
+    blockers.push({
+      type: failed.type || "unknown",
+      stage: failed.stage || summary.nextStage,
+      summary: clean(failed.summary, 300),
+      reference: clean(failed.reference, 300),
+      recommendation: "แก้สาเหตุและรันการตรวจเดิมอีกครั้ง ก่อนเลื่อนขั้นตอน"
+    });
+  }
+  if (summary.nextStage === "human-approval") {
+    blockers.push({
+      type: "human-approval",
+      stage: "human-approval",
+      summary: "รอการอนุมัติจากมนุษย์",
+      reference: "",
+      recommendation: "ตรวจหลักฐานทุกขั้นและให้ผู้มีอำนาจอนุมัติก่อน Release"
+    });
+  }
+  if (summary.nextStage === "release") {
+    blockers.push({
+      type: "release",
+      stage: "release",
+      summary: "ยังไม่บันทึกผลเผยแพร่และตรวจสอบหลังเผยแพร่",
+      reference: "",
+      recommendation: "ดำเนินการ Release ผ่านช่องทางที่ได้รับอนุญาต แล้วบันทึก URL/ผลตรวจจริง"
+    });
+  }
+  return {
+    status: blockers.length ? "blocked" : summary.status,
+    blockers,
+    nextStage: summary.nextStage,
+    nextTitle: summary.nextTitle
+  };
+}
+
+export function recordWorkflowGateFailure(workflow, { type, summary, reference = "", recordedAt = new Date().toISOString() } = {}) {
+  const stageId = AUTOMATED_STAGE_TYPES[String(type || "")];
+  if (!stageId || !Array.isArray(workflow?.stages)) return { valid: false, reason: "หลักฐานความล้มเหลวไม่รองรับ" };
+  const current = workflow.stages.find(stage => stage.status === "ready");
+  if (!current || current.id !== stageId) return { valid: false, reason: "ผลตรวจไม่ตรงกับขั้นตอนปัจจุบัน" };
+  const detail = clean(summary, 300);
+  if (detail.length < 4) return { valid: false, reason: "รายละเอียดความล้มเหลวสั้นเกินไป" };
+  return {
+    valid: true,
+    workflow: {
+      ...workflow,
+      lastGateFailure: {
+        type: String(type),
+        stage: stageId,
+        summary: detail,
+        reference: clean(reference, 300),
+        recordedAt: clean(recordedAt, 40)
+      },
+      updatedAt: clean(recordedAt, 40)
+    }
+  };
+}
