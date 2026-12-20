@@ -898,7 +898,20 @@ test("knowledge version history returns bounded ordered snapshots", async () => 
 test("knowledge approval remains available when version migration is not applied", async () => {
   let approved=false;
   const db={
-    prepare(sql){return{bind(...values){return{run:async()=>{assert.match(sql,/UPDATE knowledge SET status/);assert.deepEqual(values,["approved","legacy-item","pending_review"]);approved=true;return{meta:{changes:1}};}}};}},
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => {
+              assert.match(sql,/UPDATE knowledge SET status/);
+              assert.deepEqual(values,["approved","legacy-item","pending_review"]);
+              approved=true;
+              return {meta:{changes:1}};
+            }
+          };
+        }
+      };
+    },
     batch:async()=>{throw new Error("D1_ERROR: no such table: knowledge_versions");}
   };
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
