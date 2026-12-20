@@ -45,7 +45,37 @@ export function validateUnifiedPatch(input) {
         errors.push("ขาด ---/+++ file headers หรือพาธไม่ตรงกัน: " + oldPath.path);
         continue;
       }
-      if (!/^@@ /m.test(body)) errors.push("ไม่พบ hunk header สำหรับ " + oldPath.path);
+      const hunkLines = body.split("\n");
+      let hunkCount = 0;
+      for (let index = 0; index < hunkLines.length; index++) {
+        const line = hunkLines[index];
+        if (!line.startsWith("@@ ")) continue;
+        const header = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+        if (!header) {
+          errors.push("รูปแบบ hunk header ไม่ถูกต้อง: " + oldPath.path);
+          continue;
+        }
+        hunkCount++;
+        const expectedOld = header[2] === undefined ? 1 : Number(header[2]);
+        const expectedNew = header[4] === undefined ? 1 : Number(header[4]);
+        let actualOld = 0, actualNew = 0;
+        for (let cursor = index + 1; cursor < hunkLines.length; cursor++) {
+          const hunkLine = hunkLines[cursor];
+          if (hunkLine.startsWith("@@ ") || hunkLine.startsWith("diff --git ")) break;
+          if (hunkLine.startsWith("\\ No newline at end of file")) continue;
+          if (hunkLine.startsWith(" ")) { actualOld++; actualNew++; continue; }
+          if (hunkLine.startsWith("-")) { actualOld++; continue; }
+          if (hunkLine.startsWith("+")) { actualNew++; continue; }
+          if (hunkLine === "") continue;
+          errors.push("พบแถวใน hunk ที่ไม่มี prefix ถูกต้อง: " + oldPath.path);
+        }
+        if (actualOld !== expectedOld || actualNew !== expectedNew) {
+          errors.push("จำนวนบรรทัดใน hunk ไม่ตรงกับ header สำหรับ " + oldPath.path +
+            " (คาดว่า -" + expectedOld + "/+" + expectedNew +
+            " แต่พบ -" + actualOld + "/+" + actualNew + ")");
+        }
+      }
+      if (!hunkCount) errors.push("ไม่พบ hunk header สำหรับ " + oldPath.path);
       if (/^\+\+\+ \/dev\/null$/m.test(body)) errors.push("ไม่อนุญาตให้เพิ่มไฟล์ใหม่โดยไม่มีต้นฉบับในรุ่นนี้");
       files.push(oldPath.path);
       if (oldPath.path.startsWith(".github/workflows/") || oldPath.path.startsWith("migrations/") ||
