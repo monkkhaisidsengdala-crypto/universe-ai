@@ -94,7 +94,9 @@ test("approval audit read verifies the complete chain when activation is enabled
   });
   const entry=prepared.entry;
   const row={sequence:entry.sequence,audit_id:entry.id,previous_hash:entry.previousHash,
-    entry_hash:entry.entryHash,canonical_json:entry.canonicalJson,created_at:entry.createdAt};
+    entry_hash:entry.entryHash,canonical_json:entry.canonicalJson,created_at:entry.createdAt,
+    linked_audit_id:entry.id,linked_request_id:entry.requestId,linked_event:entry.event,
+    linked_actor:entry.actor,linked_details_json:entry.detailsJson,linked_created_at:entry.createdAt};
   const db={
     prepare(sql){
       if(sql.includes("FROM approval_audit_log"))return {all:async()=>({results:[{
@@ -102,7 +104,7 @@ test("approval audit read verifies the complete chain when activation is enabled
         details_json:entry.detailsJson,created_at:entry.createdAt
       }]})};
       if(sql.includes("FROM approval_audit_chain_head"))return {first:async()=>({sequence:1,head_hash:entry.entryHash})};
-      if(sql.includes("FROM approval_audit_chain_entries"))return {all:async()=>({results:[row]})};
+      if(sql.includes("FROM approval_audit_chain_entries")){assert.match(sql,/LEFT JOIN approval_audit_log/);return {all:async()=>({results:[row]})};}
       throw new Error("unexpected_query");
     }
   };
