@@ -77,7 +77,7 @@ export function summarizeDevelopmentWorkflow(workflow) {
 const AUTOMATED_STAGE_TYPES = Object.freeze({
   "patch-validation": "patch-validation",
   "code-review": "code-review",
-  "regression-tests": "ci"
+  "regression-tests": "regression-tests"
 });
 
 export function applyAutomatedWorkflowEvidence(workflow, { type, success, summary, reference = "", completedAt = new Date().toISOString() } = {}) {
