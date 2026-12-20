@@ -59,10 +59,31 @@ export function validateProposal(input) {
       errors.push("payload_not_serializable");
     }
     if (serialized.length > MAX_PAYLOAD_BYTES) errors.push("payload_too_large");
-    // Executable content and caller-controlled trust/status fields are never accepted.
-    for (const forbidden of ["code", "script", "executable", "trusted", "status", "permissions", "capabilities"]) {
-      if (Object.hasOwn(input.payload, forbidden)) errors.push("forbidden_payload_field:" + forbidden);
-    }
+    // Inspect nested JSON structures too; untrusted proposals must not smuggle
+    // executable content or caller-controlled trust fields inside nested objects.
+    const forbiddenFields = new Set([
+      "code", "script", "executable", "trusted", "status", "permissions", "capabilities"
+    ]);
+    const inspect = (value, depth = 0, seen = new WeakSet()) => {
+      if (depth > 12) {
+        errors.push("payload_too_deep");
+        return;
+      }
+      if (!value || typeof value !== "object") return;
+      if (seen.has(value)) {
+        errors.push("payload_circular_reference");
+        return;
+      }
+      seen.add(value);
+      for (const [key, child] of Object.entries(value)) {
+        if (forbiddenFields.has(key.toLowerCase())) {
+          errors.push("forbidden_payload_field:" + key.toLowerCase());
+        }
+        inspect(child, depth + 1, seen);
+      }
+      seen.delete(value);
+    };
+    inspect(input.payload);
   }
 
   return {
