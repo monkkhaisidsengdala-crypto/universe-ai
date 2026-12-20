@@ -54,3 +54,16 @@ test("includes module dependency impact in report and markdown", () => {
   assert.match(markdown, /Module dependency impact/);
   assert.match(markdown, /src\/a\.js/);
 });
+
+test("includes regression test selection and coverage gaps in report", () => {
+  const report = buildSecurityReport({
+    impact: { score: 0, level: "low", files: [] },
+    review: { validInput: true, verdict: "review", counts: { high: 0, medium: 0, low: 0 } },
+    regression: { discoveredTestFiles: 3, selectedTests: ["tests/a.test.js"], uncoveredChangedFiles: ["src/orphan.js"], coverage: 50, confidence: "static-import-heuristic" }
+  });
+  assert.equal(report.regression.coverage, 50);
+  assert.deepEqual(report.regression.uncoveredChangedFiles, ["src/orphan.js"]);
+  const markdown = renderSecurityReportMarkdown(report);
+  assert.match(markdown, /Regression test selection/);
+  assert.match(markdown, /src\/orphan\.js/);
+});
