@@ -1625,8 +1625,8 @@ function summarizeCommitCiEvidence(result, language = "th") {
     : result.retryable ? (language === "th" ? " · สามารถลองใหม่ภายหลัง" : " · Retry later") : "";
   if (errorHint) {
     return (language === "th"
-      ? "ตรวจสอบหลักฐาน CI ของ Commit " + sha.slice(0,12) + " ไม่สำเร็จ: " + errorHint
-      : "Could not retrieve CI evidence for commit " + sha.slice(0,12) + ": " + errorHint) + retry;
+      ? "ตรวจสอบหลักฐาน CI ของ Commit " + sha.slice(0,12) + " ไม่สำเร็จ: " + errorHint + " · สถานะ: " + status
+      : "Could not retrieve CI evidence for commit " + sha.slice(0,12) + ": " + errorHint + " · Status: " + status) + retry;
   }
   return language === "th"
     ? "หลักฐาน CI ของ Commit " + sha.slice(0,12) + ": " + status +
