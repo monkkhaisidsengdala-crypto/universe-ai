@@ -3,7 +3,7 @@ const MAX_STEPS = 20;
 const MAX_LABEL = 160;
 
 function label(value) {
-  return String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, MAX_LABEL) || "ไม่ระบุ";
+  return String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL) || "ไม่ระบุ";
 }
 
 function classifyStep(name) {

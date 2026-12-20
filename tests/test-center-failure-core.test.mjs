@@ -42,6 +42,17 @@ test("bounds and sanitizes untrusted step names", () => {
   assert.equal(result.failedJobs[0].failedSteps[0].name.length, 160);
 });
 
+
+test("removes real control characters and normalizes whitespace", () => {
+  const result = analyzeFailedWorkflowJobs([{
+    name: "bad\njob\tname",
+    conclusion: "failure",
+    steps: [{ name: "step\r\nwith\tcontrols", conclusion: "failure" }]
+  }]);
+  assert.equal(result.failedJobs[0].name, "bad job name");
+  assert.equal(result.failedJobs[0].failedSteps[0].name, "step with controls");
+});
+
 test("handles unavailable job data", () => {
   assert.equal(analyzeFailedWorkflowJobs(null).status, "unavailable");
 });
