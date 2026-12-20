@@ -369,21 +369,21 @@ document.getElementById('draftDiff')?.addEventListener('click',()=>{try{showDraf
 document.getElementById('draftReset')?.addEventListener('click',()=>{if(draftOriginal===null){draftDiffOutput.textContent='ยังไม่มีไฟล์ต้นฉบับ';return;}draftEditor.value=draftOriginal;draftDiffOutput.textContent='คืนค่า '+draftPath+' เป็นฉบับต้นฉบับแล้ว'});
 const scanDraftSecurity=()=>{
  if(draftOriginal===null)throw new Error('กรุณาโหลดไฟล์ต้นฉบับก่อน');
- const source=draftEditor.value,lines=source.split('\\n'),findings=[];
+ const source=draftEditor.value,lines=source.split('\n'),findings=[];
  const rules=[
-  {id:'secret-assignment',level:'high',label:'อาจมีการกำหนดค่า Secret/API key ในโค้ด',re:/\\b(?:api[_-]?key|secret|access[_-]?token|password)\\s*[:=]\\s*['"][^'"]{8,}['"]/i},
-  {id:'dynamic-code',level:'critical',label:'พบ eval() หรือ new Function() ซึ่งรันโค้ดแบบไดนามิก',re:/\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(/i},
-  {id:'process-exec',level:'critical',label:'พบการเรียกใช้ process execution เช่น child_process/exec',re:/\\b(?:child_process|execSync|spawnSync|execFileSync)\\b/},
-  {id:'unsafe-html',level:'high',label:'พบการกำหนด innerHTML ซึ่งอาจเปิดช่อง XSS',re:/\\.innerHTML\\s*=/},
+  {id:'secret-assignment',level:'high',label:'อาจมีการกำหนดค่า Secret/API key ในโค้ด',re:/\b(?:api[_-]?key|secret|access[_-]?token|password)\s*[:=]\s*['"][^'"]{8,}['"]/i},
+  {id:'dynamic-code',level:'critical',label:'พบ eval() หรือ new Function() ซึ่งรันโค้ดแบบไดนามิก',re:/\beval\s*\(|\bnew\s+Function\s*\(/i},
+  {id:'process-exec',level:'critical',label:'พบการเรียกใช้ process execution เช่น child_process/exec',re:/\b(?:child_process|execSync|spawnSync|execFileSync)\b/},
+  {id:'unsafe-html',level:'high',label:'พบการกำหนด innerHTML ซึ่งอาจเปิดช่อง XSS',re:/\.innerHTML\s*=/},
   {id:'unsafe-render',level:'high',label:'พบ dangerouslySetInnerHTML',re:/dangerouslySetInnerHTML/},
-  {id:'wildcard-origin',level:'medium',label:'พบ wildcard CORS origin ควรตรวจสอบขอบเขตการเข้าถึง',re:/Access-Control-Allow-Origin['"]?\\s*[,=:]\\s*['"]\\*['"]/i}
+  {id:'wildcard-origin',level:'medium',label:'พบ wildcard CORS origin ควรตรวจสอบขอบเขตการเข้าถึง',re:/Access-Control-Allow-Origin['"]?\s*[,=:]\s*['"]\*['"]/i}
  ];
  lines.forEach((line,index)=>rules.forEach(rule=>{if(rule.re.test(line))findings.push({line:index+1,...rule})}));
  const rank={critical:0,high:1,medium:2};
  findings.sort((a,b)=>rank[a.level]-rank[b.level]||a.line-b.line);
  const counts=findings.reduce((a,x)=>(a[x.level]=(a[x.level]||0)+1,a),{});
- const heading='PATCH SECURITY REVIEW · '+draftPath+'\\nตรวจภายในเบราว์เซอร์เท่านั้น · ไม่มีการส่งเนื้อหาไฟล์ออกไป\\nผลเป็น heuristic review ไม่ใช่การรับรองความปลอดภัย\\n';
- draftDiffOutput.textContent=heading+(findings.length?'พบ '+findings.length+' จุด · Critical '+(counts.critical||0)+' · High '+(counts.high||0)+' · Medium '+(counts.medium||0)+'\\n\\n'+findings.map(x=>'['+x.level.toUpperCase()+'] บรรทัด '+x.line+' · '+x.label+'\\n  '+lines[x.line-1].trim().slice(0,220)).join('\\n\\n'):'ไม่พบรูปแบบเสี่ยงตามกฎที่กำหนด · ควรตรวจทานด้วยตนเองและรัน tests ก่อนใช้งาน')+'\\n\\nข้อจำกัด: อาจมี false positives/false negatives และไม่แทนที่การตรวจ dependency, static analysis หรือ code review';
+ const heading='PATCH SECURITY REVIEW · '+draftPath+'\nตรวจภายในเบราว์เซอร์เท่านั้น · ไม่มีการส่งเนื้อหาไฟล์ออกไป\nผลเป็น heuristic review ไม่ใช่การรับรองความปลอดภัย\n';
+ draftDiffOutput.textContent=heading+(findings.length?'พบ '+findings.length+' จุด · Critical '+(counts.critical||0)+' · High '+(counts.high||0)+' · Medium '+(counts.medium||0)+'\n\n'+findings.map(x=>'['+x.level.toUpperCase()+'] บรรทัด '+x.line+' · '+x.label+'\n  '+lines[x.line-1].trim().slice(0,220)).join('\n\n'):'ไม่พบรูปแบบเสี่ยงตามกฎที่กำหนด · ควรตรวจทานด้วยตนเองและรัน tests ก่อนใช้งาน')+'\n\nข้อจำกัด: อาจมี false positives/false negatives และไม่แทนที่การตรวจ dependency, static analysis หรือ code review';
 };
 document.getElementById('draftSecurityScan')?.addEventListener('click',()=>{try{scanDraftSecurity()}catch(error){draftDiffOutput.textContent='ERROR: '+error.message}});
 
