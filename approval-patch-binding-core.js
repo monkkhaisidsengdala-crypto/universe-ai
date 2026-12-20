@@ -8,6 +8,7 @@ function safePatchPath(path) {
 function validateUnifiedDiff(patch) {
   const lines=patch.split("\n");
   const files=[];
+  const seenPaths=new Set();
   let current=null;
   let inHunk=false;
   let oldRemaining=0,newRemaining=0;
@@ -26,6 +27,8 @@ function validateUnifiedDiff(patch) {
       const match=line.match(/^diff --git a\/(.+) b\/(.+)$/);
       if(!match||match[1]!==match[2]||!safePatchPath(match[1]))
         return {success:false,error:"APPROVAL_PATCH_PATH_INVALID"};
+      if(seenPaths.has(match[1]))return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      seenPaths.add(match[1]);
       current={path:match[1],oldHeader:false,newHeader:false,hasHunk:false};
       files.push(current);
       continue;
@@ -70,15 +73,15 @@ function validateUnifiedDiff(patch) {
       if(oldRemaining<0||newRemaining<0)return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
       continue;
     }
-    // Permit standard Git metadata between the file header and first hunk.
-    if(/^(?:index [a-f0-9]+\.\.[a-f0-9]+(?: \d+)?|old mode \d+|new mode \d+|new file mode \d+|deleted file mode \d+|similarity index \d+%|dissimilarity index \d+%|rename from .+|rename to .+)$/.test(line))
+    // Reject file-mode, rename, and index metadata: this parser does not model those semantics.
+    if(/^(?:index |old mode |new mode |new file mode |deleted file mode |similarity index |dissimilarity index |rename from |rename to )/.test(line))
       return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
     if(line.trim())return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
   }
   if(!finishHunk()||!current||!current.hasHunk||!hunkCount||
      files.some(file=>!file.oldHeader||!file.newHeader||!file.hasHunk))
     return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
-  return {success:true,files:[...new Set(files.map(file=>file.path))].sort()};
+  return {success:true,files:files.map(file=>file.path).sort()};
 }
 
 export async function verifyApprovalPatchBinding({patch,patchSha256,files}={}) {
