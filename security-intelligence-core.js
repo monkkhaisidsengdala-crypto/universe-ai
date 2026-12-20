@@ -1,6 +1,6 @@
 const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 
-export function buildSecurityReport({ impact, review, metadata = {} } = {}) {
+export function buildSecurityReport({ impact, review, moduleImpact = null, metadata = {} } = {}) {
   if (!impact || !review) throw new TypeError("impact and review results are required");
   const timestamp = metadata.timestamp || new Date().toISOString();
   const report = {
@@ -29,7 +29,17 @@ export function buildSecurityReport({ impact, review, metadata = {} } = {}) {
         low: Number(review.counts?.low) || 0
       },
       findings: Array.isArray(review.findings) ? review.findings.slice(0, 100) : []
-    }
+    },
+    moduleImpact: moduleImpact ? {
+      schemaVersion: 1,
+      changedFiles: Array.isArray(moduleImpact.changedFiles) ? moduleImpact.changedFiles.slice(0, 50) : [],
+      impactedDependents: Array.isArray(moduleImpact.impactedDependents) ? moduleImpact.impactedDependents.slice(0, 100) : [],
+      impactedCount: Number(moduleImpact.impactedCount) || 0,
+      risk: String(moduleImpact.risk || "unknown"),
+      unresolvedImports: Array.isArray(moduleImpact.unresolvedImports) ? moduleImpact.unresolvedImports.slice(0, 50) : [],
+      graphSummary: moduleImpact.graphSummary || null,
+      recommendations: Array.isArray(moduleImpact.recommendations) ? moduleImpact.recommendations.slice(0, 30) : []
+    } : null
   };
   return report;
 }
@@ -89,6 +99,13 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
     "## Recommended checks",
     ...(report.impact.recommendations.length ? report.impact.recommendations.map(item => `- ${item}`) : ["- No additional heuristic recommendations."]),
     "",
+    ...(report.moduleImpact ? [
+      "",
+      "## Module dependency impact",
+      `- Impacted dependents: ${report.moduleImpact.impactedCount} (${report.moduleImpact.risk})`,
+      ...(report.moduleImpact.impactedDependents.length ? report.moduleImpact.impactedDependents.map(file => `- Dependent: ${file}`) : ["- No local dependents identified."]),
+      `- Graph inventory: ${report.moduleImpact.graphSummary?.files ?? "n/a"} files, ${report.moduleImpact.graphSummary?.edges ?? "n/a"} edges`
+    ] : []),
     "## Limitations",
     "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
   ];
