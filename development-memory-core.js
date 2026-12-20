@@ -26,3 +26,32 @@ export function searchApprovedDevelopmentLessons(memory,query,limit=8) {
  return createDevelopmentMemory(memory).lessons.filter(x=>x.status==="approved").map(x=>{const hay=norm([x.title,x.lesson,x.stage,...x.tags].join(" ")),matched=terms.filter(t=>hay.includes(t));return {...x,relevance:matched.length/terms.length,matchedTerms:matched};}).filter(x=>x.matchedTerms.length).sort((a,b)=>b.relevance-a.relevance||b.createdAt.localeCompare(a.createdAt)).slice(0,Math.max(1,Math.min(20,Number(limit)||8)));
 }
 export function summarizeDevelopmentMemory(memory) {const a=createDevelopmentMemory(memory).lessons;return {total:a.length,pending:a.filter(x=>x.status==="pending").length,approved:a.filter(x=>x.status==="approved").length,rejected:a.filter(x=>x.status==="rejected").length};}
+
+export function createDevelopmentLessonFromRecovery(memory, failureEntry, {
+  id, createdAt = new Date().toISOString()
+} = {}) {
+  const assessment = failureEntry?.recoveryAssessment;
+  if (!failureEntry || failureEntry.reviewStatus !== "approved"
+    || !assessment || assessment.reviewStatus !== "approved") {
+    return { valid: false, reason: "ต้องอนุมัติทั้งประวัติความล้มเหลวและผลประเมินหลังแก้ไขก่อน" };
+  }
+  if (!["recovered", "persistent", "uncertain"].includes(assessment.outcome)) {
+    return { valid: false, reason: "ผลประเมินหลังแก้ไขไม่ถูกต้อง" };
+  }
+  const evidence = clean(assessment.evidence, 500);
+  if (evidence.length < 8) return { valid: false, reason: "หลักฐานผลประเมินไม่เพียงพอ" };
+  const outcomeLabel = assessment.outcome === "recovered" ? "แก้ไขแล้วตามการประเมิน" :
+    assessment.outcome === "persistent" ? "ปัญหายังคงอยู่ตามการประเมิน" : "ผลการแก้ไขยังไม่แน่ชัด";
+  const title = "ผลทบทวน: " + clean(failureEntry.failedTaskTitle || failureEntry.failureCategory || "งานพัฒนา", 80);
+  const lesson = [
+    "ผลประเมินโดยมนุษย์: " + outcomeLabel,
+    "หมวดปัญหา: " + clean(failureEntry.failureCategory, 40),
+    "หลักฐานที่ผู้ประเมินบันทึก: " + evidence,
+    assessment.commitSha ? "Commit ที่อ้างอิง: " + clean(assessment.commitSha, 40) : ""
+  ].filter(Boolean).join(" | ");
+  return proposeDevelopmentLesson(memory, {
+    id, title, lesson, stage: "adaptive-recovery",
+    tags: ["adaptive-recovery", assessment.outcome, clean(failureEntry.failureCategory, 30)],
+    createdAt
+  });
+}
