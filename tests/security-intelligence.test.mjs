@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildSecurityReport, compareSecurityReports, renderSecurityReportMarkdown } from "../security-intelligence-core.js";
+
+const makeReport = (score, level, files = ["src/a.js"], counts = { high: 0, medium: 1, low: 0 }) =>
+  buildSecurityReport({
+    impact: { score, level, files, addedLines: 4, deletedLines: 2, categories: [], signals: [], recommendations: ["เพิ่ม regression tests"] },
+    review: { validInput: true, verdict: "review", counts, findings: [] },
+    metadata: { commit: "abc123", pullRequest: "12", baseRef: "main", headRef: "feature/test", timestamp: "2026-12-20T00:00:00.000Z" }
+  });
+
+test("builds a bounded versioned report with commit metadata", () => {
+  const report = makeReport(20, "medium");
+  assert.equal(report.schemaVersion, 1);
+  assert.equal(report.commit, "abc123");
+  assert.equal(report.impact.score, 20);
+  assert.equal(report.review.counts.medium, 1);
+});
+
+test("compares risk score, level, findings and changed files", () => {
+  const previous = makeReport(10, "low", ["src/a.js"]);
+  const current = makeReport(45, "high", ["src/a.js", "migrations/0006.sql"], { high: 1, medium: 2, low: 0 });
+  const result = compareSecurityReports(previous, current);
+  assert.equal(result.comparable, true);
+  assert.equal(result.scoreDelta, 35);
+  assert.equal(result.direction, "increased");
+  assert.deepEqual(result.addedFiles, ["migrations/0006.sql"]);
+  assert.equal(result.findingDelta.high, 1);
+});
+
+test("rejects incompatible report schemas and invalid scores", () => {
+  assert.equal(compareSecurityReports({ schemaVersion: 2 }, makeReport(10, "low")).comparable, false);
+  const invalid = makeReport(10, "low");
+  invalid.impact.score = "invalid";
+  assert.equal(compareSecurityReports(makeReport(5, "low"), invalid).comparable, false);
+});
+
+test("renders a human-readable markdown review artifact", () => {
+  const report = makeReport(30, "medium");
+  const markdown = renderSecurityReportMarkdown(report, compareSecurityReports(makeReport(10, "low"), report));
+  assert.match(markdown, /Universe AI Security Review/);
+  assert.match(markdown, /Score change: \+20/);
+  assert.match(markdown, /not a security certification/);
+});
