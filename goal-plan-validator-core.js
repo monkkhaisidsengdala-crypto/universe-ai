@@ -25,7 +25,7 @@ export function validateGoalPlan(plan, { existingTaskCount = 0, maxTasks = 200 }
     const object = typeof item === "string" ? { title: item } : item && typeof item === "object" && !Array.isArray(item) ? item : {};
     const id = typeof object.id === "string" && object.id.trim() ? object.id.trim() : "step-" + (index + 1);
     const title = cleanTitle(object.title ?? object.text ?? (typeof item === "string" ? item : ""));
-    const dependsOn = Array.isArray(object.dependsOn) ? object.dependsOn : [];
+    const dependsOn = Array.isArray(object.dependsOn) ? object.dependsOn : typeof item === "string" && index > 0 ? ["step-" + index] : [];
     return { id, title, dependsOn: dependsOn.filter(value => typeof value === "string").map(value => value.trim()) };
   });
 

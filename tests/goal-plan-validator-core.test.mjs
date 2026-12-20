@@ -17,7 +17,7 @@ test("accepts a valid dependency graph with parallel branches", () => {
 test("keeps legacy string plans as a sequential dependency chain", () => {
   const result = validateGoalPlan({ steps: ["One", "Two", "Three"] });
   assert.equal(result.valid, true);
-  assert.deepEqual(result.steps.map(step => step.dependsOn), [[], [], []]);
+  assert.deepEqual(result.steps.map(step => step.dependsOn), [[], ["step-1"], ["step-2"]]);
 });
 
 test("rejects empty titles, duplicate IDs and duplicate titles", () => {
