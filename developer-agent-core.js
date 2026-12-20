@@ -14,7 +14,7 @@ export function validateDeveloperFilePath(value) {
 export function redactSensitiveSource(source) {
   return String(source ?? "")
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]")
-    .replace(/(\b(?:api[_-]?key|secret|password|passwd|token|access[_-]?key)\b\s*[:=]\s*)(?:"[^"\n]{12,}"|'[^'\n]{12,}'|[A-Za-z0-9_.\/+=-]{12,})/gi, "$1[REDACTED]");
+    .replace(/(\b(?:api[_-]?key|secret|password|passwd|token|access[_-]?(?:key|token))\b\s*[:=]\s*)(?:"[^"\n]{12,}"|'[^'\n]{12,}'|[A-Za-z0-9_.\/+=-]{12,})/gi, "$1[REDACTED]");
 }
 
 export function buildDeveloperPrompt({ goal, filePath, source }) {
