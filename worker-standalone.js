@@ -1025,7 +1025,10 @@ export async function fetchCommitCiEvidence(commitSha, { fetchImpl = fetch } = {
   };
   const base = "https://api.github.com/repos/" + CI_REPOSITORY;
   try {
-    const runsResponse = await fetchImpl(base + "/actions/runs?head_sha=" + sha + "&per_page=20", { headers });
+    // Bound both sequential GitHub requests with one deadline so optional CI
+    // enrichment cannot hold a chat response indefinitely.
+    const signal = AbortSignal.timeout(8000);
+    const runsResponse = await fetchImpl(base + "/actions/runs?head_sha=" + sha + "&per_page=20", { headers, signal });
     if (!runsResponse.ok) return { success:false, error:"GITHUB_RUNS_UNAVAILABLE", upstreamStatus:runsResponse.status };
     const runsPayload = await runsResponse.json();
     const candidates = (Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [])
@@ -1039,7 +1042,7 @@ export async function fetchCommitCiEvidence(commitSha, { fetchImpl = fetch } = {
         assessment:assessCommitCiEvidence(null,{repository:CI_REPOSITORY,commitSha:sha})
       };
     }
-    const jobsResponse = await fetchImpl(base + "/actions/runs/" + run.id + "/jobs?per_page=100", { headers });
+    const jobsResponse = await fetchImpl(base + "/actions/runs/" + run.id + "/jobs?per_page=100", { headers, signal });
     if (!jobsResponse.ok) return { success:false, error:"GITHUB_JOBS_UNAVAILABLE", upstreamStatus:jobsResponse.status };
     const jobsPayload = await jobsResponse.json();
     const jobs = Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];

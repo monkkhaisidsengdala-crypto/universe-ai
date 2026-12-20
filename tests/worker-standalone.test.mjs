@@ -1061,9 +1061,10 @@ test("knowledge version rollback restricts both restore and snapshot to already 
 test("chat attaches live exact-commit CI evidence only when the message asks about CI",async()=>{
   const originalFetch=globalThis.fetch;
   const sha="e".repeat(40);
-  const urls=[];
-  globalThis.fetch=async(url)=>{
+  const urls=[], signals=[];
+  globalThis.fetch=async(url,options={})=>{
     urls.push(String(url));
+    signals.push(options.signal);
     if(String(url).includes("/actions/runs?")) return new Response(JSON.stringify({workflow_runs:[{
       id:1234,run_number:1,path:".github/workflows/test.yml",event:"push",head_sha:sha,
       status:"completed",conclusion:"success",html_url:"https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions/runs/1234"
@@ -1083,6 +1084,8 @@ test("chat attaches live exact-commit CI evidence only when the message asks abo
     assert.equal(body.commitCiEvidence.assessment.status,"passed");
     assert.match(body.commitCiEvidenceSummary,/ผ่าน/);
     assert.equal(urls.filter(u=>u.includes("api.github.com")).length,2);
+    assert.equal(signals.length,2);
+    assert.ok(signals.every(signal=>signal instanceof AbortSignal));
   } finally { globalThis.fetch=originalFetch; }
 });
 test("chat does not call GitHub for messages without explicit commit SHA",async()=>{
