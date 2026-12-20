@@ -50,3 +50,24 @@ test("non-patch approval scopes allow absent patch metadata",()=>{
   assert.equal(result.success,true);
   assert.deepEqual(result.files,[]);
 });
+
+test("stored patch metadata rejects Git-invalid branch ref forms",()=>{
+  for(const target_branch of [
+    "-main","main/","main//release","main.","main.lock",".hidden/main",
+    "main@{1}","main?draft","main name","main\\\u0000"
+  ]) {
+    const result=validateStoredApprovalMetadata({...validPatchMetadata,target_branch});
+    assert.equal(result.success,false,JSON.stringify(target_branch));
+  }
+});
+
+test("stored patch metadata rejects Git administrative paths",()=>{
+  for(const files of [
+    [".git/config"],
+    ["src/.git/hooks/pre-commit"],
+    ["src/file.js\\u007f"]
+  ]) {
+    const result=validateStoredApprovalMetadata({...validPatchMetadata,files_json:JSON.stringify(files)});
+    assert.equal(result.success,false,JSON.stringify(files));
+  }
+});
