@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "4.2.0");
+  assert.equal(body.version, "4.3.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -71,7 +71,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "4.2.0");
+    assert.equal(body.version, "4.3.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
@@ -182,7 +182,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.2.0");
+  assert.equal(body.version,"4.3.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -221,7 +221,7 @@ test("core planning enriches plans with approved D1 knowledge", async () => {
   }), {DB:db});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.2.0");
+  assert.equal(body.version,"4.3.0");
   assert.equal(body.knowledgeStatus,"ok");
   assert.equal(body.knowledgeUsed,1);
   assert.equal(body.knowledgeContext[0].id,"approved-1");
@@ -250,7 +250,7 @@ test("adaptive strategy selects a task-aware mode and reports no model training"
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.2.0");
+  assert.equal(body.version,"4.3.0");
   assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
   assert.equal(body.adaptiveStrategy.modelTraining,false);
   assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
@@ -279,7 +279,7 @@ test("context intelligence scores relevant context and reports its limitations",
   }}});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"4.2.0");
+  assert.equal(body.version,"4.3.0");
   assert.equal(body.contextIntelligence.version,"1.0.0");
   assert.equal(body.contextIntelligence.sources.approvedKnowledge,true);
   assert.equal(body.contextIntelligence.counts.approvedKnowledge,1);
@@ -306,7 +306,7 @@ test("context ranking excludes unrelated personal memories", async () => {
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
-    assert.equal(body.version,"4.2.0");
+    assert.equal(body.version,"4.3.0");
     assert.equal(body.personalMemoryUsed,1);
     assert.equal(body.contextIntelligence.counts.personalMemory,1);
   } finally { globalThis.fetch = originalFetch; }
@@ -470,3 +470,51 @@ test("learning proposal rejects short proposal without database write", async ()
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"PROPOSAL_REQUIRED");
 });
+
+test("evidence metadata reports source, confidence band, and stale knowledge", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentPrompt = "";
+  globalThis.fetch = async (_url, options) => {
+    sentPrompt = JSON.parse(options.body).contents.at(-1).parts[0].text;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Universe AI uses Cloudflare D1 knowledge database."}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  const oldDate = "2024-01-01T00:00:00.000Z";
+  const db = {prepare(sql) {
+    if (/FROM knowledge/.test(sql)) return {bind() { return {all:async()=>({results:[{
+      id:"evidence-1",title:"Universe AI database",content:"Universe AI uses Cloudflare D1 knowledge database.",source:"official-docs",confidence:0.9,created_at:oldDate
+    }]})}; }};
+    return {first:async()=>({})};
+  }};
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"Universe AI Cloudflare D1 knowledge database"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.version,"4.3.0");
+    assert.equal(body.evidenceSources[0].source,"official-docs");
+    assert.equal(body.evidenceSources[0].confidenceBand,"high_metadata_score");
+    assert.equal(body.evidenceSources[0].freshness,"stale");
+    assert.equal(body.evidenceFreshness.staleCount,1);
+    assert.equal(body.evidenceAssessment.verified,false);
+    assert.match(sentPrompt,/ห้ามแต่งที่มา/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("evidence assessment reports no support when no approved knowledge was retrieved", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"A completely unrelated answer about astronomy and galaxies."}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"Universe AI API"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceSources.length,0);
+    assert.equal(body.evidenceAssessment.signal,"no_lexical_support");
+    assert.equal(body.evidenceAssessment.verified,false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
