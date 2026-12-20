@@ -3,6 +3,7 @@ import { summarizeTaskProgress, auditTaskDependencies } from './task-orchestrato
 import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BYTES } from './task-backup-core.js';
 import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-history-core.js';
 import { planNextTasks } from './task-priority-planner-core.js';
+import { validateGoalPlan } from './goal-plan-validator-core.js';
 
 (() => {
   'use strict';
@@ -273,32 +274,45 @@ import { planNextTasks } from './task-priority-planner-core.js';
   filter.addEventListener('change', render);
   window.addEventListener('universe:plan-ready', event => {
     const detail = event.detail || {};
-    if (!Array.isArray(detail.steps) || !detail.steps.length) return;
-    latestPlan = { message: String(detail.message || ''), steps: detail.steps.map(step => String(step).trim()).filter(Boolean).slice(0, 200) };
+    const checked = validateGoalPlan({ steps: detail.steps }, { existingTaskCount: tasks.length });
+    if (!checked.valid) {
+      latestPlan = null;
+      createFromPlan.disabled = true;
+      status.textContent = 'แผนไม่ผ่านการตรวจ: ' + checked.errors.slice(0, 3).join(' · ');
+      status.className = 'status bad';
+      return;
+    }
+    latestPlan = { message: String(detail.message || ''), steps: checked.steps };
     createFromPlan.disabled = false;
-    createFromPlan.textContent = 'เพิ่ม ' + latestPlan.steps.length + ' งานจากแผน AI';
-    status.textContent = 'ได้รับแผนใหม่แล้ว · ตรวจรายการก่อนเพิ่มงาน';
+    createFromPlan.textContent = 'ตรวจแล้ว · เพิ่ม ' + latestPlan.steps.length + ' งาน';
+    status.textContent = 'แผนผ่านการตรวจโครงสร้าง · ตรวจรายการและยืนยันก่อนเพิ่มงาน';
     status.className = 'status wait';
   });
 
   createFromPlan.addEventListener('click', () => {
     if (!latestPlan) return;
+    const checked = validateGoalPlan({ steps: latestPlan.steps }, { existingTaskCount: tasks.length });
+    if (!checked.valid) {
+      status.textContent = 'เพิ่มงานไม่ได้: ' + checked.errors.slice(0, 3).join(' · ');
+      status.className = 'status bad';
+      latestPlan = null;
+      createFromPlan.disabled = true;
+      return;
+    }
+    const preview = checked.steps.map((step, index) => (index + 1) + '. ' + step.title + (step.dependsOn.length ? ' (รอ ' + step.dependsOn.join(', ') + ')' : '')).join('\n');
+    if (!window.confirm('ยืนยันเพิ่มงานจากแผนที่ผ่านการตรวจ ' + checked.steps.length + ' งาน?\n\n' + preview.slice(0, 1800))) return;
     const before = tasks.length;
-    let previousId = null;
-    latestPlan.steps.forEach(step => {
-      if (tasks.length >= 200) return;
-      const id = crypto.randomUUID();
-      const title = String(step || '').trim().slice(0, 500);
-      if (!title) return;
-      tasks.unshift({ id, title, status: 'todo', source: 'ai-plan', priority: 'medium', dependsOn: previousId ? [previousId] : [], evidence: [], history: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-      previousId = id;
+    const idMap = new Map(checked.steps.map(step => [step.id, crypto.randomUUID()]));
+    const createdAt = new Date().toISOString();
+    checked.steps.forEach(step => {
+      tasks.unshift({ id: idMap.get(step.id), title: step.title, status: 'todo', source: 'ai-plan', priority: 'medium', dependsOn: step.dependsOn.map(id => idMap.get(id)), evidence: [], history: [], createdAt, updatedAt: createdAt });
     });
     const added = tasks.length - before;
     latestPlan = null;
     createFromPlan.disabled = true;
     createFromPlan.textContent = 'เพิ่มงานจากแผน AI';
     save();
-    status.textContent = 'เพิ่มงานจากแผนแล้ว ' + added + ' รายการ · เรียง dependency ตามลำดับแผน';
+    status.textContent = 'เพิ่มงานจากแผนแล้ว ' + added + ' รายการ · เก็บ dependency ตามโครงสร้างแผน';
     render();
   });
 
