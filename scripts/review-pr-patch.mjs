@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { reviewUnifiedPatch } from "../code-review-core.js";
+import { analyzePatchImpact } from "../patch-impact-core.js";
 
 const patchPath = process.argv[2];
 if (!patchPath) {
@@ -14,6 +15,21 @@ try {
   process.exit(2);
 }
 const result = reviewUnifiedPatch(patch);
+const impact = analyzePatchImpact(patch);
+console.log(`Impact estimate: ${impact.level.toUpperCase()} (${impact.score}/100) · files=${impact.files.length} · +${impact.addedLines}/-${impact.deletedLines}`);
+for (const category of impact.categories) {
+  console.log(`[IMPACT] ${category.label}: ${category.files.join(", ")}`);
+}
+for (const signal of impact.signals) {
+  console.log(`[SIGNAL] ${signal.detail}`);
+}
+for (const recommendation of impact.recommendations) {
+  console.log(`[CHECK] ${recommendation}`);
+}
+if (!impact.validInput) {
+  console.error(impact.errors.join("\\n"));
+  process.exit(1);
+}
 console.log("Static PR patch review (heuristic, read-only)");
 console.log(`Files: ${result.files.length}; added lines: ${result.addedLines}`);
 console.log(`Findings: high=${result.counts.high}, medium=${result.counts.medium}, low=${result.counts.low}`);
