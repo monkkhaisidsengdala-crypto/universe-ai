@@ -78,3 +78,38 @@ test("readiness fails closed when D1 is unreachable", async () => {
   assert.equal(result.ready, false);
   assert.ok(result.checks.some(check => check.name === "database_connectivity" && !check.passed));
 });
+
+
+test("readiness is strictly read-only and issues only SELECT or PRAGMA statements", async () => {
+  const statements = [];
+  const db = makeDb();
+  const observedDb = {
+    prepare(sql) {
+      statements.push(sql);
+      return db.prepare(sql);
+    }
+  };
+  const result = await checkApprovalAuditChainReadiness(observedDb);
+  assert.equal(result.ready, true);
+  assert.ok(statements.length > 0);
+  assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\\b/i.test(sql.trim())), statements.join("\\n"));
+});
+
+test("readiness fails closed when the global genesis head is absent", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({missing:["chain:head"]}));
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "chain_genesis" && !check.passed));
+});
+
+test("readiness fails closed when schema catalog result is malformed", async () => {
+  const db = {
+    prepare(sql) {
+      if (sql === "SELECT 1 AS ok") return {first:async()=>({ok:1})};
+      if (sql.includes("sqlite_master")) return {all:async()=>({results:null})};
+      throw new Error("unexpected query: " + sql);
+    }
+  };
+  const result = await checkApprovalAuditChainReadiness(db);
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "schema_catalog" && !check.passed));
+});
