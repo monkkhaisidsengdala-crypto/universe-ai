@@ -95,6 +95,7 @@
     meta.textContent = 'ประเภทงาน: ' + (data.taskType || 'ไม่ระบุ') + ' · ความซับซ้อน: ' + (data.complexity || 'ไม่ระบุ') + ' · แผนนี้เป็นข้อเสนอ ยังไม่ได้ลงมือแก้ระบบ';
     planPanel.append(meta);
     planPanel.hidden = false;
+    window.dispatchEvent(new CustomEvent('universe:plan-ready', { detail: { message, steps: items.slice(0, 10).map(step => typeof step === 'string' ? step : (step.title || step.description || JSON.stringify(step))) } }));
     setStatus('วิเคราะห์และสร้างแผนแล้ว', 'success');
   }
 
