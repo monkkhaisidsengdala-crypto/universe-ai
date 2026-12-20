@@ -63,6 +63,14 @@ import { validateUnifiedPatch } from "./developer-patch-core.js";
     output.textContent = lines.join("\n");
     status.textContent = result.valid ? "ผ่านโครงสร้างเบื้องต้น" : "พบข้อผิดพลาด";
     status.className = "status " + (result.valid ? "ok" : "bad");
+    window.dispatchEvent(new CustomEvent("universe:patch-validated", {
+      detail: {
+        success: result.valid === true,
+        summary: result.valid
+          ? "Patch Validator ผ่านโครงสร้าง · " + result.fileCount + " ไฟล์"
+          : "Patch Validator ไม่ผ่าน · " + result.errors.slice(0, 3).join("; ")
+      }
+    }));
   });
   clear.addEventListener("click", () => {
     input.value = "";
