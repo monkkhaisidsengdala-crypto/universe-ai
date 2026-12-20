@@ -1192,3 +1192,21 @@ test("chat explains GitHub rate limits in Thai and English summaries", async () 
     assert.match(body.commitCiEvidenceSummary,/45 วินาที/);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+
+test("internal brain inherits the active engineering goal for a continuation", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/chat",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      mode:"internal",
+      message:"ต่อ",
+      history:[{role:"user",content:"ช่วยแก้ไข API ของ Universe AI"}]
+    })
+  }),{DB:mockDb()});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.taskType,"engineering");
+  assert.equal(body.autonomousDecision.semanticUnderstanding.context.goalInherited,true);
+  assert.equal(body.autonomousDecision.semanticUnderstanding.context.activeGoal,"ช่วยแก้ไข API ของ Universe AI");
+});

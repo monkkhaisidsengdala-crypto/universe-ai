@@ -1667,7 +1667,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   const cognition = prepareCognition({ message, memories, history });
   if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
   const decision = buildAutonomousDecision({ message, knowledgeCount:memories.length,
-    historyCount:cognition.history.length, externalModelAvailable:Boolean(env.GEMINI_API_KEY) });
+    historyCount:cognition.history.length, history:cognition.history, externalModelAvailable:Boolean(env.GEMINI_API_KEY) });
   const composed = buildInternalBrainReply({message,decision,memories});
   if (!composed.success) return json({success:false,error:"INTERNAL_REASONING_FAILED"},500,requestId);
   const totalMs = Math.round((performance.now() - requestStartedAt) * 100) / 100;
