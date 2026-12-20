@@ -1427,3 +1427,24 @@ test("safe code review endpoint rejects oversized source inventory", async () =>
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"INVALID_SOURCE_INVENTORY");
 });
+
+
+test("approval gateway rejects a patch whose bytes do not match the reviewed digest", async () => {
+  let batches=0;
+  const db={prepare(){return {bind(){return {};}}},async batch(){batches++;return [];}};
+  const patch=`diff --git a/src/a.js b/src/a.js
+--- a/src/a.js
++++ b/src/a.js
+@@ -1,1 +1,1 @@
+-const value = 1;
++const value = 2;
+`;
+  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply a reviewed and tested patch",expiresInHours:4,patch,patchSha256:"a".repeat(64),baseCommitSha:"b".repeat(40),branch:"agent/reviewed-change",files:["src/a.js"]})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,409);
+  assert.equal(body.error,"APPROVAL_PATCH_DIGEST_MISMATCH");
+  assert.equal(batches,0);
+});
