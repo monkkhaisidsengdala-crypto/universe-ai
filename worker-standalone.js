@@ -720,7 +720,8 @@ export default {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
-      if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);\n      if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
+      if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
+      if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
