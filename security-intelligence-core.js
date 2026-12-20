@@ -1,6 +1,6 @@
 const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 
-export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, testFailure = null, testRootCause = null, metadata = {} } = {}) {
+export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, testFailure = null, testRootCause = null, fixProposal = null, metadata = {} } = {}) {
   if (!impact || !review) throw new TypeError("impact and review results are required");
   const timestamp = metadata.timestamp || new Date().toISOString();
   const report = {
@@ -54,6 +54,7 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, regre
     } : null,
     testFailure: testFailure ? { schemaVersion: 1, status: String(testFailure.status || "unknown"), failedStages: Array.isArray(testFailure.failedStages) ? testFailure.failedStages.slice(0, 5) : [], selectedTests: Array.isArray(testFailure.selectedTests) ? testFailure.selectedTests.slice(0, 30) : [], affectedFiles: Array.isArray(testFailure.affectedFiles) ? testFailure.affectedFiles.slice(0, 50) : [], likelyAreas: Array.isArray(testFailure.likelyAreas) ? testFailure.likelyAreas.slice(0, 10) : [], recommendations: Array.isArray(testFailure.recommendations) ? testFailure.recommendations.slice(0, 12) : [] } : null,
     testRootCause: testRootCause ? { schemaVersion: 1, status: String(testRootCause.status || "unknown"), likelyClasses: Array.isArray(testRootCause.likelyClasses) ? testRootCause.likelyClasses.slice(0, 10) : [], relatedFiles: Array.isArray(testRootCause.relatedFiles) ? testRootCause.relatedFiles.slice(0, 50) : [], failures: Array.isArray(testRootCause.failures) ? testRootCause.failures.slice(0, 5).map(item => ({ stage: String(item.stage || ""), classification: String(item.classification || "unknown"), exitCode: Number.isInteger(item.exitCode) ? item.exitCode : null, signal: item.signal || null, outputAvailable: Boolean(item.outputAvailable), timedOut: Boolean(item.timedOut), excerpts: Array.isArray(item.excerpts) ? item.excerpts.slice(0, 5).map(value => String(value).slice(0, 1200)) : [] })) : [], recommendations: Array.isArray(testRootCause.recommendations) ? testRootCause.recommendations.slice(0, 10) : [], confidence: String(testRootCause.confidence || "unknown"), limitations: Array.isArray(testRootCause.limitations) ? testRootCause.limitations.slice(0, 5) : [] } : null,
+    fixProposal: fixProposal ? { schemaVersion: 1, status: String(fixProposal.status || "unknown"), proposals: Array.isArray(fixProposal.proposals) ? fixProposal.proposals.slice(0, 10).map(item => ({ id: String(item.id || ""), category: String(item.category || ""), title: String(item.title || ""), evidence: Array.isArray(item.evidence) ? item.evidence.slice(0, 3).map(entry => ({ stage: String(entry.stage || ""), classification: String(entry.classification || ""), excerpts: Array.isArray(entry.excerpts) ? entry.excerpts.slice(0, 3).map(value => String(value).slice(0, 500)) : [] })) : [], candidateFiles: Array.isArray(item.candidateFiles) ? item.candidateFiles.slice(0, 20) : [], actions: Array.isArray(item.actions) ? item.actions.slice(0, 5) : [], regressionCases: Array.isArray(item.regressionCases) ? item.regressionCases.slice(0, 10) : [], acceptanceCriteria: Array.isArray(item.acceptanceCriteria) ? item.acceptanceCriteria.slice(0, 5) : [] })) : [], candidateFiles: Array.isArray(fixProposal.candidateFiles) ? fixProposal.candidateFiles.slice(0, 30) : [], existingRegressionTests: Array.isArray(fixProposal.existingRegressionTests) ? fixProposal.existingRegressionTests.slice(0, 30) : [], suggestedTestCases: Array.isArray(fixProposal.suggestedTestCases) ? fixProposal.suggestedTestCases.slice(0, 20) : [], limitations: Array.isArray(fixProposal.limitations) ? fixProposal.limitations.slice(0, 5) : [] } : null,
     regression: regression ? {
       changedFiles: Array.isArray(regression.changedFiles) ? regression.changedFiles.slice(0, 50) : [],
       discoveredTestFiles: Number(regression.discoveredTestFiles) || 0,
@@ -171,6 +172,14 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       `- Full suite: ${report.testExecution.fullSuiteStatus}`,
       `- Duration: ${report.testExecution.durationMs} ms`,
       ...(report.testExecution.selectedTests.length ? report.testExecution.selectedTests.map(file => `- Executed: ${file}`) : [])
+    ] : []),
+    ...(report.fixProposal ? [
+      "",
+      "## Fix proposal and regression plan",
+      `- Status: ${report.fixProposal.status}`,
+      `- Proposal count: ${report.fixProposal.proposals.length}`,
+      ...report.fixProposal.proposals.flatMap(item => [`### ${item.title} (${item.category})`, `- Candidate files: ${item.candidateFiles.join(", ") || "not identified"}`, ...item.actions.map(value => `- Suggested action: ${value}`), ...item.regressionCases.map(value => `- Regression case: ${value}`), ...item.acceptanceCriteria.map(value => `- Acceptance: ${value}`)]),
+      ...report.fixProposal.limitations.map(value => `- Limitation: ${value}`)
     ] : []),
     ...(report.testRootCause ? [
       "",
