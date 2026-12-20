@@ -1,6 +1,6 @@
 export const MAX_DEVELOPMENT_LESSONS = 50;
-const clean = (v,n) => String(v ?? "").replace(/[\\u0000-\\u001f\\u007f]/g," ").trim().slice(0,n);
-const norm = v => clean(v,1200).toLowerCase().replace(/\\s+/g," ");
+const clean = (v,n) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g," ").trim().slice(0,n);
+const norm = v => clean(v,1200).toLowerCase().replace(/\s+/g," ");
 export function createDevelopmentMemory(input={}) {
  const value = input && typeof input === "object" ? input : {};
  const source=Array.isArray(value.lessons)?value.lessons.slice(-MAX_DEVELOPMENT_LESSONS):[];
