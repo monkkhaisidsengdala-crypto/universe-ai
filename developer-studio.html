@@ -192,7 +192,8 @@ const help=()=>[
 'repo.tree                    แสดงไฟล์ใน GitHub repository',
 'repo.find [คำค้น]            ค้นหาชื่อไฟล์/พาธ',
 'repo.read [path]             อ่านไฟล์จาก main branch',
-'github.prs                   ดู Pull Requests ล่าสุด',\n'github.ci                    ตรวจ GitHub Actions และ Cloudflare builds ล่าสุด',
+'github.prs                   ดู Pull Requests ล่าสุด',
+'github.ci                    ตรวจ GitHub Actions และ Cloudflare builds ล่าสุด',
 'repo.open                    เปิด GitHub repository',
 'site.open                    เปิดเว็บไซต์ Universe AI','',
 'คำสั่งอ่านข้อมูลจริงจาก GitHub/Worker; ไม่มี shell/eval/secret access หรือ deploy command'
@@ -281,7 +282,8 @@ async function run(raw){
     const content=await response.text();result('FILE: '+arg+' · '+content.length+' chars\n'+content.slice(0,14000)+(content.length>14000?'\n… ตัดการแสดงผลที่ 14,000 ตัวอักษร':''));
     break;
    }
-   case 'github.ci':{const g=await githubOps();result('Main: '+g.sha.slice(0,7)+'\\n'+g.checks.map(item=>item.name+': '+(item.status==='completed'?item.conclusion:'in progress')).join('\\n'));break;}\n   case 'github.prs':{
+   case 'github.ci':{const g=await githubOps();result('Main: '+g.sha.slice(0,7)+'\\n'+g.checks.map(item=>item.name+': '+(item.status==='completed'?item.conclusion:'in progress')).join('\\n'));break;}
+   case 'github.prs':{
     const prs=await getJson(REPO_API+'/pulls?state=all&per_page=20');
     result('Recent Pull Requests:\n'+prs.map(pr=>'#'+pr.number+' ['+pr.state+(pr.merged_at?' · merged':'')+'] '+pr.title+' · '+pr.head.ref).join('\n'));break;
    }
@@ -303,7 +305,30 @@ document.getElementById('clearCommandOutput')?.addEventListener('click',()=>{out
 let draftOriginal=null,draftPath='';
 const draftEditor=document.getElementById('draftEditor'),draftDiffOutput=document.getElementById('draftDiffOutput');
 const loadDraft=async()=>{const path=document.getElementById('workspacePath')?.value.trim();if(!path)throw new Error('กรุณาระบุพาธไฟล์ก่อน');if(path.startsWith('/')||path.includes('..')||path.includes('://'))throw new Error('Invalid repository path');const paths=await tree();if(!paths.includes(path))throw new Error('ไม่พบไฟล์ใน main branch: '+path);const response=await fetch('https://raw.githubusercontent.com/monkkhaisidsengdala-crypto/universe-ai/main/'+path,{cache:'no-store'});if(!response.ok)throw new Error('อ่านไฟล์ไม่สำเร็จ HTTP '+response.status);draftOriginal=await response.text();draftPath=path;draftEditor.value=draftOriginal;draftDiffOutput.textContent='โหลด '+path+' สำเร็จ · '+draftOriginal.length+' ตัวอักษร · ฉบับร่างยังอยู่ในหน้านี้เท่านั้น';};
-const showDraftDiff=()=>{if(draftOriginal===null)throw new Error('กรุณาโหลดไฟล์ต้นฉบับก่อน');const before=draftOriginal.split('\n'),after=draftEditor.value.split('\n');if(before.length>400||after.length>400){draftDiffOutput.textContent='ไฟล์มีมากกว่า 400 บรรทัด จึงแสดงเฉพาะสรุปเพื่อป้องกันหน้าเว็บค้าง\\nไฟล์: '+draftPath+'\\nบรรทัดเดิม: '+before.length+' · ฉบับร่าง: '+after.length+'\\nจำนวนบรรทัดที่ต่างกันโดยประมาณ: '+Math.abs(before.length-after.length+before.filter((line,i)=>after[i]!==line).length);return;}let i=0,j=0,changes=0;const out=['--- a/'+draftPath,'+++ b/'+draftPath];while(i<before.length||j<after.length){if(before[i]===after[j]){out.push(' '+(before[i]??''));i++;j++;continue;}if(i<before.length){out.push('-'+before[i]);i++;changes++;}if(j<after.length){out.push('+'+after[j]);j++;changes++;}}draftDiffOutput.textContent=changes?out.join('\n'):'ไม่มีการเปลี่ยนแปลง';};
+const showDraftDiff=()=>{
+ if(draftOriginal===null)throw new Error('กรุณาโหลดไฟล์ต้นฉบับก่อน');
+ const before=draftOriginal.split('\n'),after=draftEditor.value.split('\n');
+ const cells=(before.length+1)*(after.length+1);
+ if(before.length>400||after.length>400||cells>90000){
+  draftDiffOutput.textContent='ไฟล์มีขนาดเกินขอบเขตการสร้าง diff แบบละเอียด จึงแสดงเฉพาะสรุปเพื่อป้องกันหน้าเว็บค้าง\nไฟล์: '+draftPath+'\nบรรทัดเดิม: '+before.length+' · ฉบับร่าง: '+after.length+'\nจำนวนบรรทัดที่เพิ่ม/ลบโดยประมาณ: '+Math.abs(after.length-before.length);
+  return;
+ }
+ const rows=before.length+1,cols=after.length+1;
+ const dp=Array.from({length:rows},()=>new Uint16Array(cols));
+ for(let i=before.length-1;i>=0;i--){
+  for(let j=after.length-1;j>=0;j--){
+   dp[i][j]=before[i]===after[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  }
+ }
+ let i=0,j=0,added=0,removed=0;
+ const out=['--- a/'+draftPath,'+++ b/'+draftPath];
+ while(i<before.length||j<after.length){
+  if(i<before.length&&j<after.length&&before[i]===after[j]){out.push(' '+before[i]);i++;j++;continue;}
+  if(j<after.length&&(i===before.length||dp[i][j+1]>=dp[i+1][j])){out.push('+'+after[j]);j++;added++;continue;}
+  if(i<before.length){out.push('-'+before[i]);i++;removed++;}
+ }
+ draftDiffOutput.textContent=(added||removed)?'เพิ่ม '+added+' บรรทัด · ลบ '+removed+' บรรทัด\n\n'+out.join('\n'):'ไม่มีการเปลี่ยนแปลง';
+};
 document.getElementById('draftLoad')?.addEventListener('click',()=>loadDraft().catch(error=>{draftDiffOutput.textContent='ERROR: '+error.message}));
 document.getElementById('draftDiff')?.addEventListener('click',()=>{try{showDraftDiff()}catch(error){draftDiffOutput.textContent='ERROR: '+error.message}});
 document.getElementById('draftReset')?.addEventListener('click',()=>{if(draftOriginal===null){draftDiffOutput.textContent='ยังไม่มีไฟล์ต้นฉบับ';return;}draftEditor.value=draftOriginal;draftDiffOutput.textContent='คืนค่า '+draftPath+' เป็นฉบับต้นฉบับแล้ว'});
@@ -313,4 +338,5 @@ document.getElementById('workspaceLoadTree')?.addEventListener('click',()=>works
 document.getElementById('workspaceFind')?.addEventListener('click',()=>workspaceRun('repo.find '+document.getElementById('workspaceSearch').value));
 document.getElementById('workspaceRead')?.addEventListener('click',()=>workspaceRun('repo.read '+document.getElementById('workspacePath').value));
 })();
-</script>\n</body></html>
+</script>
+</body></html>
