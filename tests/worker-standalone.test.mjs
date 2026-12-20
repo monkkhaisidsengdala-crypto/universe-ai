@@ -74,6 +74,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
 
 test("personal memory retrieval ranks relevant memories and excludes unrelated records", async () => {
   let sql = "";
+  let geminiPayload = null;
   const db = { prepare(query) {
     sql = query;
     return { bind(profileId) {
@@ -85,13 +86,29 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
       ]}) };
     } };
   } };
-  const response = await worker.fetch(new Request("https://example.test/api/chat", {
-    method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({message:"Universe AI",profileId:"123e4567-e89b-42d3-a456-426614174000"})
-  }), {DB:db,GEMINI_API_KEY:"test-key"});
-  // Retrieval is tested through the chat's prompt context; stub Gemini to capture it.
-  assert.match(sql,/ORDER BY created_at DESC LIMIT 50/);
-  assert.equal(response.status,502);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"พบข้อมูลที่เกี่ยวข้องกับ Universe AI"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Universe AI",profileId:"123e4567-e89b-42d3-a456-426614174000"})
+    }), {DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    const prompt = geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.personalMemoryUsed,2);
+    assert.match(sql,/ORDER BY created_at DESC LIMIT 50/);
+    assert.match(prompt,/กำลังพัฒนา Universe AI ด้วย Cloudflare/);
+    assert.match(prompt,/Universe AI มีระบบความจำและ Gemini/);
+    assert.doesNotMatch(prompt,/ชอบดื่มกาแฟในตอนเช้า/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("feedback correction enters pending human review without model training", async () => {
