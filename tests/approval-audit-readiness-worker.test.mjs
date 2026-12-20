@@ -8,7 +8,7 @@ const columns = {
   approval_audit_chain_head: ["id","sequence","head_hash"],
   approval_audit_chain_entries: ["sequence","audit_id","previous_hash","entry_hash","canonical_json","created_at"]
 };
-const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete"];
+const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete","approval_audit_chain_head_validate_advance","approval_audit_chain_head_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
 
 function database({ headCount = 1, entryCount = 0 } = {}) {
@@ -26,7 +26,7 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
         return { all: async () => ({ results: (columns[table] || []).map(name => ({ name })) }) };
       }
       if (sql.includes("FROM d1_migrations")) return { all: async () => ({ results:
-        ["0007_approval_gateway.sql", "0008_patch_bound_approvals.sql", "0009_approval_audit_hash_chain.sql"].map(name => ({ name }))
+        ["0007_approval_gateway.sql", "0008_patch_bound_approvals.sql", "0009_approval_audit_hash_chain.sql", "0010_protect_approval_audit_chain_head.sql"].map(name => ({ name }))
       }) };
       if (sql.includes("COUNT(*) AS count FROM approval_audit_chain_head")) {
         return { first: async () => ({ count: headCount }) };
