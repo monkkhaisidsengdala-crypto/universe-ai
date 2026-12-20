@@ -5,6 +5,7 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
   const state = document.getElementById("testCenterState");
   const summary = document.getElementById("testCenterSummary");
   const jobs = document.getElementById("testCenterJobs");
+  const history = document.getElementById("testCenterHistory");
   const updated = document.getElementById("testCenterUpdated");
   const overviewState = document.getElementById("overviewCiState");
   const overviewLink = document.getElementById("overviewCiLink");
@@ -40,6 +41,33 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
     try {
       const payload = await request(endpoint);
       const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : [];
+      if (history) {
+        history.replaceChildren();
+        for (const run of runs.slice(0, 10)) {
+          const item = summarizeWorkflowRun(run);
+          const row = document.createElement("div");
+          row.className = "rowline";
+          const detail = document.createElement("div");
+          detail.append(
+            el("b", "", item.name + " · #" + (item.id ?? "—")),
+            el("div", "muted small", (item.branch || "—") + " · " + (item.sha || "—") + " · " + (item.updatedAt ? new Date(item.updatedAt).toLocaleString() : "เวลาไม่ระบุ"))
+          );
+          const label = workflowLabel(item);
+          const stateClass = item.status !== "completed" ? "wait" : item.conclusion === "success" ? "ok" : item.conclusion === "failure" ? "bad" : "todo";
+          const stateNode = el("span", "status " + stateClass, label);
+          if (item.url) {
+            const link = document.createElement("a");
+            link.href = item.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "เปิด";
+            detail.append(link);
+          }
+          row.append(detail, stateNode);
+          history.append(row);
+        }
+        if (!runs.length) history.append(el("p", "muted small", "ยังไม่มีประวัติ Workflow บน main"));
+      }
       const latest = runs[0];
       if (!latest) {
         setState("ไม่พบ Workflow", "todo");
