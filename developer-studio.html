@@ -56,6 +56,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <section id="release" class="panel hidden"><h2 class="section-title">GitHub & Releases</h2>
 <div class="card"><div class="rowline"><b>Repository</b><a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai" target="_blank" rel="noopener">เปิด GitHub ↗</a></div><p class="muted small">monkkhaisidsengdala-crypto/universe-ai · Branch: main</p>
 <div class="rowline"><b>Live CI / Deployment Status</b><span class="status wait" id="githubOpsState">กำลังโหลด…</span></div>
+<button type="button" id="refreshGithubOps" class="secondary" style="margin-top:10px">รีเฟรชสถานะ GitHub / Deploy</button>
 <div class="grid" style="margin-top:12px"><div><div class="muted small">Latest main commit</div><b id="githubMainSha">—</b></div><div><div class="muted small">GitHub Actions</div><b id="githubActionStatus">—</b></div><div><div class="muted small">Cloudflare Pages</div><b id="githubPagesStatus">—</b></div><div><div class="muted small">Worker Build</div><b id="githubWorkerStatus">—</b></div></div>
 <div class="small muted" id="githubOpsUpdated" style="margin-top:8px">รอข้อมูลจาก GitHub API</div>
 <hr style="border:0;border-top:1px solid var(--line);margin:15px 0">
@@ -221,7 +222,9 @@ async function githubOps(){
  const list=document.getElementById('githubPrList');if(list){list.replaceChildren();if(!prs.length){list.textContent='ไม่มี Pull Request ที่เปิดอยู่';}else prs.forEach(pr=>{const row=document.createElement('div');row.className='task';const line=document.createElement('div');line.className='rowline';const link=document.createElement('a');link.href=pr.html_url;link.target='_blank';link.rel='noopener';link.textContent='#'+pr.number+' · '+pr.title;const status=document.createElement('span');status.className='status '+(pr.draft?'wait':'todo');status.textContent=pr.draft?'Draft':'Open';line.append(link,status);row.append(line);const meta=document.createElement('p');meta.className='muted small';meta.textContent='อัปเดต '+new Date(pr.updated_at).toLocaleString()+' · '+pr.head.ref;row.append(meta);list.append(row);});}
  return {sha,checks:runs,prs};
 }
-githubOps().catch(error=>{const state=document.getElementById('githubOpsState');if(state){state.textContent='โหลด GitHub ไม่สำเร็จ';state.className='status bad'}const updated=document.getElementById('githubOpsUpdated');if(updated)updated.textContent=error.message});
+async function refreshGithubOps(){const button=document.getElementById('refreshGithubOps');if(button){button.disabled=true;button.textContent='กำลังรีเฟรช…'}try{await githubOps()}catch(error){const state=document.getElementById('githubOpsState');if(state){state.textContent='โหลด GitHub ไม่สำเร็จ';state.className='status bad'}const updated=document.getElementById('githubOpsUpdated');if(updated)updated.textContent=error.message}finally{if(button){button.disabled=false;button.textContent='รีเฟรชสถานะ GitHub / Deploy'}}}
+document.getElementById('refreshGithubOps')?.addEventListener('click',refreshGithubOps);
+refreshGithubOps();
 async function metrics(){
  const data=await getJson(API+'/api/performance/metrics?limit=100');
  if(!data.success)throw new Error(data.error||'Metrics API unavailable');
@@ -282,7 +285,7 @@ async function run(raw){
     const content=await response.text();result('FILE: '+arg+' · '+content.length+' chars\n'+content.slice(0,14000)+(content.length>14000?'\n… ตัดการแสดงผลที่ 14,000 ตัวอักษร':''));
     break;
    }
-   case 'github.ci':{const g=await githubOps();result('Main: '+g.sha.slice(0,7)+'\\n'+g.checks.map(item=>item.name+': '+(item.status==='completed'?item.conclusion:'in progress')).join('\\n'));break;}
+   case 'github.ci':{const g=await githubOps();result('Main: '+g.sha.slice(0,7)+'\n'+g.checks.map(item=>item.name+': '+(item.status==='completed'?item.conclusion:'in progress')).join('\n'));break;}
    case 'github.prs':{
     const prs=await getJson(REPO_API+'/pulls?state=all&per_page=20');
     result('Recent Pull Requests:\n'+prs.map(pr=>'#'+pr.number+' ['+pr.state+(pr.merged_at?' · merged':'')+'] '+pr.title+' · '+pr.head.ref).join('\n'));break;
