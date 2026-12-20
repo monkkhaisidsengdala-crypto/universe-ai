@@ -11,7 +11,7 @@ const columns = {
 const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
 
-function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 } } = {}) {
+function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 }, headCount = 1, entryCount = 0 } = {}) {
   return {
     prepare(sql) {
       if (offline) throw new Error("offline");
@@ -31,6 +31,12 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
       if (sql.includes("FROM d1_migrations")) {
         if (missing.includes("table:d1_migrations")) throw new Error("migration ledger missing");
         return { all: async () => ({ results: ["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql"].filter(name => !missing.includes("migration:" + name)).map(name => ({name})) }) };
+      }
+      if (sql.includes("COUNT(*) AS count FROM approval_audit_chain_head")) {
+        return { first: async () => ({count:headCount}) };
+      }
+      if (sql.includes("COUNT(*) AS count FROM approval_audit_chain_entries")) {
+        return { first: async () => ({count:entryCount}) };
       }
       if (sql.includes("approval_audit_chain_head")) {
         return { first: async () => missing.includes("chain:head") ? null : ({id:"global",sequence,head_hash:headHash}) };
@@ -141,5 +147,15 @@ test("readiness fails closed when D1 connectivity query returns no row or an une
     assert.equal(result.ready, false);
     assert.equal(result.activationAllowed, false);
     assert.ok(result.checks.some(check => check.name === "database_connectivity" && !check.passed));
+  }
+});
+
+
+test("readiness rejects duplicate chain heads and non-empty entries at genesis", async () => {
+  for (const options of [{headCount:2},{entryCount:1}]) {
+    const result = await checkApprovalAuditChainReadiness(makeDb(options));
+    assert.equal(result.ready, false);
+    assert.equal(result.activationAllowed, false);
+    assert.ok(result.checks.some(check => check.name === "chain_genesis" && !check.passed));
   }
 });
