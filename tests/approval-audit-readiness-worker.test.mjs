@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../worker-standalone.js";
+
+const columns = {
+  approval_requests: ["id","scope","resource","reason","status","created_at","expires_at","reviewed_at","review_nonce","patch_sha256","base_commit_sha","target_branch","files_json"],
+  approval_audit_log: ["id","request_id","event","actor","details_json","created_at"],
+  approval_audit_chain_head: ["id","sequence","head_hash"],
+  approval_audit_chain_entries: ["sequence","audit_id","previous_hash","entry_hash","canonical_json","created_at"]
+};
+const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete"];
+const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
+
+function database() {
+  return {
+    prepare(sql) {
+      if(sql==="SELECT 1 AS ok") return {first:async()=>({ok:1})};
+      if(sql.includes("sqlite_master")) return {all:async()=>({results:[
+        ...Object.keys(columns).map(name=>({type:"table",name})),
+        ...triggers.map(name=>({type:"trigger",name})),
+        ...indexes.map(name=>({type:"index",name}))
+      ]})};
+      if(sql.startsWith("PRAGMA table_info")) {
+        const table=sql.match(/"([^"]+)"/)?.[1];
+        return {all:async()=>({results:(columns[table]||[]).map(name=>({name}))})};
+      }
+      if(sql.includes("approval_audit_chain_head")) return {first:async()=>({id:"global",sequence:0,head_hash:"0".repeat(64)})};
+      throw new Error("unexpected query "+sql);
+    }
+  };
+}
+
+test("GET readiness endpoint returns ready without enabling the chain",async()=>{
+  const response=await worker.fetch(new Request("https://unit.test/api/approvals/readiness"),{DB:database()});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.ready,true);
+  assert.equal(body.activationAllowed,true);
+  assert.ok(body.checks.every(check=>check.passed));
+});
+
+test("GET readiness endpoint returns 503 when the activation flag is enabled",async()=>{
+  const response=await worker.fetch(new Request("https://unit.test/api/approvals/readiness"),{
+    DB:database(),APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.ready,false);
+  assert.ok(body.checks.some(check=>check.name==="audit_chain_disabled"&&!check.passed));
+});
