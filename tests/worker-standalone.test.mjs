@@ -1034,3 +1034,23 @@ test("knowledge version rollback rejects invalid target versions", async () => {
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:0,confirm:"ROLLBACK"})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   assert.equal(response.status,400);
 });
+
+test("knowledge version rollback restricts both restore and snapshot to already approved records", async () => {
+  let statements=[];
+  const db={
+    prepare(sql){return{sql,bind(...values){return{sql,values};}};},
+    async batch(items){
+      statements=items;
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{
+    method:"POST",
+    headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},
+    body:JSON.stringify({knowledgeId:"approved-item",version:2,confirm:"ROLLBACK"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,200);
+  assert.equal(statements.length,2);
+  assert.match(statements[0].sql,/WHERE id=\? AND status='approved' AND EXISTS/);
+  assert.match(statements[1].sql,/FROM knowledge WHERE id=\? AND status='approved' AND EXISTS/);
+});
