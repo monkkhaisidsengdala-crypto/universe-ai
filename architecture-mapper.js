@@ -1,4 +1,5 @@
 import { buildArchitectureMap, formatArchitectureMap } from "./architecture-map-core.js";
+import { traceArchitectureFlows, formatArchitectureFlows } from "./architecture-flow-core.js";
 (() => {
   const button=document.getElementById("architectureMapRun"),output=document.getElementById("architectureMapOutput"),status=document.getElementById("architectureMapStatus");
   if(!button||!output||!status)return;
@@ -9,7 +10,7 @@ import { buildArchitectureMap, formatArchitectureMap } from "./architecture-map-
       const response=await fetch("https://api.github.com/repos/"+repo+"/git/trees/main?recursive=1",{cache:"no-store"});
       if(!response.ok)throw new Error("GitHub API HTTP "+response.status);
       const data=await response.json(),paths=(data.tree||[]).filter(x=>x.type==="blob").map(x=>x.path).slice(0,2000);
-      const candidates=paths.filter(p=>/\.(?:js|mjs|cjs)$/.test(p)).filter(p=>/(worker|core|agent|memory|learning|orchestrator|plugin|skill|api|security|dependency|review|command-center|task-manager)/i.test(p)).slice(0,65);
+      const candidates=paths.filter(p=>/\.(?:html|js|mjs|cjs)$/.test(p)).filter(p=>(p==="index.html"||/(worker|core|agent|memory|learning|orchestrator|plugin|skill|api|security|dependency|review|command-center|task-manager)/i.test(p))).slice(0,80);
       const sources=[];
       for(let i=0;i<candidates.length;i+=8){
         const batch=await Promise.all(candidates.slice(i,i+8).map(async path=>{
@@ -18,8 +19,9 @@ import { buildArchitectureMap, formatArchitectureMap } from "./architecture-map-
         sources.push(...batch.filter(Boolean));
       }
       const report=buildArchitectureMap({repositoryPaths:paths,sources});
-      output.textContent=formatArchitectureMap(report);
-      status.textContent="สำเร็จ · "+report.totalFiles+" files · "+report.loadedSourceFiles+" source files · "+report.crossLayerConnections.length+" cross-layer links";
+      const flow=traceArchitectureFlows(sources);
+      output.textContent=formatArchitectureMap(report)+"\n\n"+formatArchitectureFlows(flow);
+      status.textContent="สำเร็จ · "+report.totalFiles+" files · "+report.loadedSourceFiles+" source files · "+report.crossLayerConnections.length+" cross-layer links · "+flow.matchedRoutes+" API routes matched";
     }catch(error){output.textContent="สร้างแผนผังไม่สำเร็จ: "+(error.message||error);status.textContent="เกิดข้อผิดพลาด";}
     finally{button.disabled=false;}
   });
