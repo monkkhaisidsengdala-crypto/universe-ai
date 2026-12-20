@@ -112,3 +112,38 @@ test("approval requests reject Git-invalid refs and administrative paths",()=>{
     assert.equal(result.success,false,file);
   }
 });
+
+
+test("approval requests reject non-string core fields and non-object input",()=>{
+  for(const input of [
+    null,[], "request",
+    {...validRequest,scope:{}},
+    {...validRequest,resource:7},
+    {...validRequest,reason:null}
+  ]) {
+    const result=validateApprovalRequest(input);
+    assert.equal(result.success,false);
+    assert.equal(result.error,"INVALID_APPROVAL_REQUEST");
+  }
+});
+
+test("approval requests require a numeric integer expiry without coercion",()=>{
+  for(const expiresInHours of ["12",12.5,null,{},0,25]) {
+    const result=validateApprovalRequest({...validRequest,expiresInHours});
+    assert.equal(result.success,false,String(expiresInHours));
+  }
+  assert.equal(validateApprovalRequest({...validRequest,expiresInHours:12}).success,true);
+});
+
+test("approval requests reject non-string patch metadata and padded paths",()=>{
+  for(const patch of [
+    {...validRequest,patchSha256:7},
+    {...validRequest,baseCommitSha:{}},
+    {...validRequest,branch:["main"]},
+    {...validRequest,files:[" src/a.js"]},
+    {...validRequest,files:["src/a.js "]}
+  ]) {
+    const result=validateApprovalRequest(patch);
+    assert.equal(result.success,false);
+  }
+});
