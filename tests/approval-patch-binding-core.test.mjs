@@ -55,3 +55,13 @@ test("approval binding accepts multiple well-formed file hunks",async()=>{
  assert.equal(result.success,true);
  assert.deepEqual(result.files,["src/example.js","src/second.js"]);
 });
+
+test("approval binding rejects duplicate file blocks and unsupported Git metadata",async()=>{
+ const duplicate=patch+patch;
+ const metadata=patch.replace("--- a/src/example.js","index 1111111..2222222 100644\n--- a/src/example.js");
+ for(const malformed of [duplicate,metadata]) {
+  const result=await verifyApprovalPatchBinding({patch:malformed,patchSha256:digest(malformed),files:["src/example.js"]});
+  assert.equal(result.success,false,malformed);
+  assert.equal(result.error,"APPROVAL_PATCH_FORMAT_INVALID",malformed);
+ }
+});
