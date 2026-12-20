@@ -989,6 +989,81 @@ function buildSemanticFocusSteps(semanticFrame, previousStepId) {
   }));
 }
 
+export function evaluateReasoningPlan({ semanticContext = null, steps = [], validation = {} } = {}) {
+  const context = semanticContext && typeof semanticContext === "object" ? semanticContext : {};
+  const targets = Array.isArray(context.targets) ? context.targets.slice(0, 8) : [];
+  const outputs = Array.isArray(context.desiredOutputs) ? context.desiredOutputs.slice(0, 5) : [];
+  const unresolvedSlots = Array.isArray(context.unresolvedSlots) ? context.unresolvedSlots.slice(0, 4) : [];
+  const boundedSteps = Array.isArray(steps) ? steps.slice(0, 12) : [];
+  const planText = boundedSteps.map(step => String(step.id || "") + " " + String(step.action || "")).join(" ").toLowerCase();
+  const targetHints = {
+    api: /api|worker_api_contract/,
+    worker: /worker|worker_api_contract/,
+    repository: /repository|commit|ci_evidence/,
+    tests: /test|verify|ci_evidence/,
+    memory: /memory|ความจำ|brain_memory_cycle/,
+    ai_system: /สมองกลาง|ai_system|brain_memory_cycle/,
+    website: /website|เว็บไซต์|web|หน้าเว็บ/,
+    mobile: /mobile|มือถือ|responsive/,
+    database: /database|ฐานข้อมูล|d1/,
+    tests_evidence: /test|verify|ci|evidence|หลักฐาน/
+  };
+  const targetResults = targets.map(target => ({
+    target,
+    covered: Boolean(targetHints[target] && targetHints[target].test(planText))
+  }));
+  const outputHints = {
+    test_evidence: /test|verify|ci|evidence|หลักฐาน/,
+    report: /report|รายงาน|สรุป/,
+    code: /implement|แก้ไข|พัฒนา|code/,
+    plan: /plan|decompose|ขั้นตอน|แผน/
+  };
+  const outputResults = outputs.map(output => ({
+    output,
+    covered: Boolean(outputHints[output] && outputHints[output].test(planText))
+  }));
+  const issues = [];
+  const warnings = [];
+  const recommendations = [];
+  const missingTargets = targetResults.filter(item => !item.covered).map(item => item.target);
+  const missingOutputs = outputResults.filter(item => !item.covered).map(item => item.output);
+  if (!validation.valid) issues.push("workflow_dependencies_invalid");
+  if (missingTargets.length) {
+    issues.push("semantic_targets_not_explicitly_covered");
+    recommendations.push("เพิ่มขั้นตอนที่ระบุเป้าหมายที่ยังขาด: " + missingTargets.join(", "));
+  }
+  if (missingOutputs.length) {
+    issues.push("desired_outputs_not_explicitly_covered");
+    recommendations.push("เพิ่มขั้นตอนที่สร้างผลลัพธ์ที่ร้องขอ: " + missingOutputs.join(", "));
+  }
+  if (unresolvedSlots.length) {
+    warnings.push("request_has_unresolved_slots");
+    recommendations.push("ขอข้อมูลเพิ่มสำหรับช่องที่ยังไม่ชัดเจน: " + unresolvedSlots.join(", "));
+  }
+  if (outputs.includes("test_evidence") && !/test|verify|ci|evidence|หลักฐาน/.test(planText)) {
+    warnings.push("evidence_requested_but_no_verification_step");
+    recommendations.push("เพิ่มการทดสอบและผูกผลกับหลักฐานจริงก่อนรายงานความสำเร็จ");
+  }
+  if (!boundedSteps.length) issues.push("plan_has_no_steps");
+  if (boundedSteps.length > 12) issues.push("plan_exceeds_step_limit");
+  const targetCoverage = targetResults.length
+    ? Number((targetResults.filter(item => item.covered).length / targetResults.length).toFixed(2)) : null;
+  const outputCoverage = outputResults.length
+    ? Number((outputResults.filter(item => item.covered).length / outputResults.length).toFixed(2)) : null;
+  return {
+    version: "1.0.0",
+    status: issues.length || warnings.length ? "needs_attention" : "review_required",
+    coverage: { targetCoverage, outputCoverage, targets: targetResults, desiredOutputs: outputResults },
+    issues: issues.slice(0, 8),
+    warnings: warnings.slice(0, 8),
+    recommendations: recommendations.slice(0, 8),
+    verified: false,
+    humanApprovalRequired: true,
+    automaticActions: 0,
+    note: "การประเมินเป็น heuristic สำหรับตรวจความครอบคลุมของแผน ไม่ใช่หลักฐานว่าดำเนินงานสำเร็จ"
+  };
+}
+
 // 4.4.0: deterministic multi-step reasoning plans with dependency validation.
 function buildReasoningWorkflow(message, options = {}) {
   const allowedTaskTypes = new Set(["engineering","research","knowledge","planning","analysis","general"]);
@@ -1056,7 +1131,8 @@ function buildReasoningWorkflow(message, options = {}) {
     requiresHumanApprovalForExternalActions: true,
     modelWeightsUpdated: false,
     priorities: scorePlanPriorities(steps, taskType),
-    planReview: reviewReasoningPlan({ steps, validation })
+    planReview: reviewReasoningPlan({ steps, validation }),
+    selfEvaluation: evaluateReasoningPlan({ semanticContext, steps, validation })
   };
 }
 

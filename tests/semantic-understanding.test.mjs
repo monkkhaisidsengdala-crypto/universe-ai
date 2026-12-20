@@ -110,3 +110,51 @@ test("adds internal memory-cycle focus without treating heuristic targets as ver
   assert.ok(decision.workflow.semanticContext.relations.some(relation => relation.type === "uses"));
   assert.equal(decision.workflow.planReview.verified, false);
 });
+
+
+import { evaluateReasoningPlan } from "../worker-standalone.js";
+
+test("self-evaluation reports target and output coverage without claiming verification", () => {
+  const decision = buildAutonomousDecision({ message: "เชื่อม Worker กับ API ใน GitHub repository และทดสอบ CI" });
+  const evaluation = decision.workflow.selfEvaluation;
+  assert.equal(evaluation.version, "1.0.0");
+  assert.ok(evaluation.coverage.targetCoverage > 0);
+  assert.equal(evaluation.verified, false);
+  assert.equal(evaluation.humanApprovalRequired, true);
+  assert.equal(evaluation.automaticActions, 0);
+  assert.equal(evaluation.status, "review_required");
+});
+
+test("self-evaluation flags unresolved targets and missing plan coverage", () => {
+  const evaluation = evaluateReasoningPlan({
+    semanticContext: { targets: ["database", "mobile"], desiredOutputs: ["report"], unresolvedSlots: ["target"] },
+    steps: [{ id: "understand", action: "ตีความคำถาม", dependsOn: [] }],
+    validation: { valid: true }
+  });
+  assert.equal(evaluation.status, "needs_attention");
+  assert.ok(evaluation.issues.includes("semantic_targets_not_explicitly_covered"));
+  assert.ok(evaluation.issues.includes("desired_outputs_not_explicitly_covered"));
+  assert.ok(evaluation.warnings.includes("request_has_unresolved_slots"));
+  assert.ok(evaluation.recommendations.length > 0);
+  assert.equal(evaluation.verified, false);
+});
+
+test("self-evaluation flags an evidence request when the plan lacks verification", () => {
+  const evaluation = evaluateReasoningPlan({
+    semanticContext: { targets: [], desiredOutputs: ["test_evidence"], unresolvedSlots: [] },
+    steps: [{ id: "prepare", action: "เตรียมคำตอบ", dependsOn: [] }],
+    validation: { valid: true }
+  });
+  assert.ok(evaluation.warnings.includes("evidence_requested_but_no_verification_step"));
+});
+
+test("self-evaluation flags invalid dependencies and handles empty plans", () => {
+  const evaluation = evaluateReasoningPlan({
+    semanticContext: null,
+    steps: [],
+    validation: { valid: false }
+  });
+  assert.equal(evaluation.status, "needs_attention");
+  assert.ok(evaluation.issues.includes("workflow_dependencies_invalid"));
+  assert.ok(evaluation.issues.includes("plan_has_no_steps"));
+});
