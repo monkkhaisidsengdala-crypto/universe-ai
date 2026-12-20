@@ -39,10 +39,25 @@ jobs:
         if: github.event_name == 'pull_request' && matrix.node-version == 22
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GITHUB_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SECURITY_REPORT_JSON: ${{ runner.temp }}/universe-ai-security-review.json
+          SECURITY_REPORT_MARKDOWN: ${{ runner.temp }}/universe-ai-security-review.md
         run: |
           git fetch origin "$BASE_REF:refs/remotes/origin/$BASE_REF" --depth=1
           git diff --no-ext-diff --unified=3 "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/universe-ai-pr.patch"
           node scripts/review-pr-patch.mjs "$RUNNER_TEMP/universe-ai-pr.patch"
+      - name: Upload security review evidence
+        if: always() && github.event_name == 'pull_request' && matrix.node-version == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: universe-ai-security-review-${{ github.event.pull_request.number }}
+          path: |
+            ${{ runner.temp }}/universe-ai-security-review.json
+            ${{ runner.temp }}/universe-ai-security-review.md
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Resolve dependency tree without lifecycle scripts and audit advisories
         if: matrix.node-version == 22
         run: |
