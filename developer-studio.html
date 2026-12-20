@@ -43,6 +43,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 
 
 #orchestratorGoal,#orchestratorEvidence{width:100%;margin:6px 0 12px;padding:11px;border:1px solid var(--line);border-radius:9px;background:#0b1220;color:var(--text);font:inherit;resize:vertical}
+.orchestrator-priorities{margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .orchestrator-stage{display:grid;gap:4px;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .orchestrator-stage .btn{text-align:left;white-space:normal}
 
@@ -248,6 +249,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 </div>
 <div class="rowline"><b>ความคืบหน้า</b><b id="orchestratorProgress">0%</b></div>
 <div id="orchestratorSummary" class="small muted">ยังไม่มี Workflow</div>
+<div class="orchestrator-priorities"><b class="small">ลำดับงานและจุดติดขัด</b><div id="orchestratorPriorities" aria-live="polite" class="small muted">ยังไม่มีรายการงานให้จัดลำดับ</div></div>
 <div id="orchestratorStages" class="task-manager-list" aria-live="polite"></div>
 <label class="small" for="orchestratorEvidence">หลักฐาน / ผลตรวจของขั้นตอนที่เลือก</label>
 <textarea id="orchestratorEvidence" rows="3" maxlength="500" placeholder="เช่น CI run URL, ผลตรวจ Patch, ผู้อนุมัติ หรือหมายเหตุการทดสอบ"></textarea>
