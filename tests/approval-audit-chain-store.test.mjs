@@ -58,7 +58,9 @@ test("D1 chain row verification checks row bindings and the retained head",async
   const second=await prepareApprovalAuditChainAppend(makeDb(1,first.entry.entryHash),record("audit-2","approved"));
   const rows=[first,second].map(({entry})=>({
     sequence:entry.sequence,audit_id:entry.id,previous_hash:entry.previousHash,
-    entry_hash:entry.entryHash,canonical_json:entry.canonicalJson,created_at:entry.createdAt
+    entry_hash:entry.entryHash,canonical_json:entry.canonicalJson,created_at:entry.createdAt,
+    linked_audit_id:entry.id,linked_request_id:entry.requestId,linked_event:entry.event,
+    linked_actor:entry.actor,linked_details_json:entry.detailsJson,linked_created_at:entry.createdAt
   }));
   const verified=await verifyApprovalAuditChainRows(rows,{sequence:2,head_hash:second.entry.entryHash});
   assert.equal(verified.success,true);
@@ -68,10 +70,23 @@ test("D1 chain row verification checks row bindings and the retained head",async
   assert.equal(tampered.error,"AUDIT_CHAIN_HEAD_MISMATCH");
 });
 
+test("D1 chain row verification detects edits to the legacy audit log",async()=>{
+  const entry=await prepareApprovalAuditChainAppend(makeDb(),record("audit-1"));
+  const row={sequence:1,audit_id:entry.entry.id,previous_hash:entry.entry.previousHash,
+    entry_hash:entry.entry.entryHash,canonical_json:entry.entry.canonicalJson,created_at:entry.entry.createdAt,
+    linked_audit_id:entry.entry.id,linked_request_id:entry.entry.requestId,linked_event:"rejected",
+    linked_actor:entry.entry.actor,linked_details_json:entry.entry.detailsJson,linked_created_at:entry.entry.createdAt};
+  const result=await verifyApprovalAuditChainRows([row],{sequence:1,head_hash:entry.entry.entryHash});
+  assert.equal(result.valid,false);
+  assert.equal(result.error,"AUDIT_CHAIN_LEGACY_LOG_MISMATCH");
+});
+
 test("D1 chain row verification fails closed on mismatched stored columns",async()=>{
   const entry=await prepareApprovalAuditChainAppend(makeDb(),record("audit-1"));
   const row={sequence:1,audit_id:"different-id",previous_hash:entry.entry.previousHash,
-    entry_hash:entry.entry.entryHash,canonical_json:entry.entry.canonicalJson,created_at:entry.entry.createdAt};
+    entry_hash:entry.entry.entryHash,canonical_json:entry.entry.canonicalJson,created_at:entry.entry.createdAt,
+    linked_audit_id:entry.entry.id,linked_request_id:entry.entry.requestId,linked_event:entry.entry.event,
+    linked_actor:entry.entry.actor,linked_details_json:entry.entry.detailsJson,linked_created_at:entry.entry.createdAt};
   const result=await verifyApprovalAuditChainRows([row],{sequence:1,head_hash:entry.entry.entryHash});
   assert.equal(result.valid,false);
   assert.equal(result.error,"AUDIT_CHAIN_ROW_MISMATCH");
