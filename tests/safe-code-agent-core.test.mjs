@@ -43,5 +43,5 @@ test("safe code agent blocks a patch when the supplied source is incomplete or m
  assert.equal(result.valid,false);
  assert.equal(result.stage,"sandbox-validation");
  assert.equal(result.sandbox.valid,false);
- assert.equal(result.executionEnabled,true===false);
+ assert.equal(result.executionEnabled,false);
 });
