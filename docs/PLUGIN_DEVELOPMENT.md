@@ -64,3 +64,8 @@ Only scopes exported by `ALLOWED_PLUGIN_PERMISSIONS` are accepted. Request the m
 5. Compatibility tests, security scanning, and plugin health monitoring.
 
 A catalog entry is not proof of an operational integration. A plugin is only connected after its adapter, authorization, tests, and live health checks all succeed.
+
+
+## Skill package intake
+
+Portable skill instructions can be submitted through `skill-package-engine.js`. The intake validates identifiers, semantic versions, license metadata, instruction size, and optional HTTPS source. Skill instructions are untrusted text, remain pending review, cannot grant tool permissions, and are never executed as scripts. Reviewers must check for prompt injection, unsafe instructions, copied proprietary material, and unsupported claims before adapting a skill into the trusted built-in registry.
