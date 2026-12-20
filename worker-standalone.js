@@ -1519,7 +1519,19 @@ async function handleApprovals(request,env,requestId) {
       const url=new URL(request.url),audit=url.searchParams.get("view")==="audit";
       if(audit) {
         const result=await env.DB.prepare("SELECT id,request_id,event,actor,details_json,created_at FROM approval_audit_log ORDER BY created_at DESC LIMIT 100").all();
-        return json({success:true,count:result.results?.length||0,events:result.results||[],limit:100},200,requestId);
+        const events=(result.results||[]).map(row=>{
+          let details=null,valid=true;
+          try {
+            details=JSON.parse(row.details_json);
+            if(!details||typeof details!=="object"||Array.isArray(details))valid=false;
+          } catch { valid=false; }
+          if(typeof row.id!=="string"||!row.id||typeof row.request_id!=="string"||!row.request_id||
+             !["requested","approved","rejected"].includes(row.event)||
+             typeof row.actor!=="string"||!row.actor||typeof row.created_at!=="string"||!row.created_at)valid=false;
+          return {...row,details_json:details,auditIntegrity:valid?"valid":"invalid"};
+        });
+        const invalidCount=events.filter(event=>event.auditIntegrity==="invalid").length;
+        return json({success:invalidCount===0,count:events.length,events,limit:100,auditIntegrity:invalidCount===0?"valid":"invalid",invalidCount},200,requestId);
       }
       const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
