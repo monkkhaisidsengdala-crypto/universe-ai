@@ -56,6 +56,8 @@ test("constraint assessment API validates required input and returns structured 
   const body = await valid.json();
   assert.equal(valid.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.assessment.length, 2);
-  assert.ok(body.assessment.every(item => typeof item === "object" && item !== null));
+  assert.equal(body.assessment.total, 2);
+  assert.equal(body.assessment.results.length, 2);
+  assert.equal(body.assessment.verified, false);
+  assert.ok(body.assessment.results.every(item => typeof item === "object" && item !== null));
 });
