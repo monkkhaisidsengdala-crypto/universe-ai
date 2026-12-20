@@ -159,3 +159,25 @@ test("readiness rejects duplicate chain heads and non-empty entries at genesis",
     assert.ok(result.checks.some(check => check.name === "chain_genesis" && !check.passed));
   }
 });
+
+test("readiness does not accept a same-named table as a required index", async () => {
+  const db = makeDb();
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (!sql.includes("sqlite_master")) return statement;
+    return {
+      all: async () => {
+        const result = await statement.all();
+        return { results: result.results.map(item =>
+          item.type === "index" && item.name === "idx_approval_patch_digest"
+            ? { type: "table", name: item.name }
+            : item
+        ) };
+      }
+    };
+  };
+  const result = await checkApprovalAuditChainReadiness(db);
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "index:idx_approval_patch_digest" && !check.passed));
+});
