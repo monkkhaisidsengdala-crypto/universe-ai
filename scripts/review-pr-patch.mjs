@@ -38,6 +38,7 @@ const report = buildSecurityReport({
   impact,
   review: result,
   moduleImpact,
+  regression: moduleImpact.regression,
   metadata: {
     commit: process.env.GITHUB_SHA || "local",
     pullRequest: process.env.GITHUB_PR_NUMBER || null,
@@ -63,6 +64,9 @@ console.log(`Security report artifacts written: ${reportJsonPath}, ${reportMarkd
 console.log(`Impact estimate: ${impact.level.toUpperCase()} (${impact.score}/100) · files=${impact.files.length} · +${impact.addedLines}/-${impact.deletedLines}`);
 console.log(`Module impact: ${moduleImpact.risk} · impacted dependents=${moduleImpact.impactedCount} · graph=${moduleImpact.graphSummary.files} files/${moduleImpact.graphSummary.edges} edges`);
 for (const file of moduleImpact.impactedDependents) console.log(`[DEPENDENT] ${file}`);
+console.log(`Regression tests selected: ${moduleImpact.regression?.selectedTests?.length ?? 0}; direct-link coverage: ${moduleImpact.regression?.coverage ?? "n/a"}%`);
+for (const file of moduleImpact.regression?.selectedTests || []) console.log(`[TEST] ${file}`);
+for (const file of moduleImpact.regression?.uncoveredChangedFiles || []) console.log(`[TEST-GAP] ${file}`);
 for (const category of impact.categories) {
   console.log(`[IMPACT] ${category.label}: ${category.files.join(", ")}`);
 }
