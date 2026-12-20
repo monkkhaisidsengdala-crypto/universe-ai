@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827"><title>Universe AI · Developer Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a2c;--panel2:#182338;--line:#28364e;--text:#edf3ff;--muted:#9aabc4;--accent:#61d5b2;--blue:#8bb8ff;--yellow:#f4c76b;--red:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,sans-serif}button,a{font:inherit}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+header{position:sticky;top:0;z-index:5;background:#0b1020ed;backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:13px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-weight:750;font-size:17px}.brand span{color:var(--accent)}.header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wrap{max-width:1180px;margin:auto;padding:20px}.intro{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin:8px 0 20px}.intro h1{font-size:clamp(24px,4vw,34px);margin:0 0 5px}.muted{color:var(--muted)}.small{font-size:12px}.pill{border:1px solid var(--line);border-radius:99px;padding:5px 10px;color:var(--muted);font-size:11px;white-space:nowrap}.notice{border:1px solid #69542d;background:#2b2416;color:#f5dca5;padding:12px 14px;border-radius:12px;margin:14px 0 18px}
+nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav button,.btn{background:var(--panel);border:1px solid var(--line);color:var(--muted);padding:9px 13px;border-radius:10px;white-space:nowrap;cursor:pointer}nav button.active{background:#17352f;border-color:#317a67;color:#c8ffed}.btn.primary{color:#061b16;background:var(--accent);border-color:var(--accent);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px;min-width:0}.card h3{margin:0 0 6px;font-size:14px}.metric{font-size:27px;font-weight:750;letter-spacing:-1px}.metric small{font-size:12px;color:var(--muted);letter-spacing:0}.bar{height:8px;background:#26344a;border-radius:20px;overflow:hidden;margin:10px 0 7px}.bar i{display:block;height:100%;background:var(--accent);border-radius:20px}.section-title{font-size:18px;margin:24px 0 10px}.split{display:grid;grid-template-columns:1.2fr .8fr;gap:12px}.rowline{display:flex;justify-content:space-between;gap:12px;align-items:center}.status{font-size:11px;border-radius:99px;padding:4px 8px;border:1px solid var(--line);white-space:nowrap}.ok{color:#9be8cb;border-color:#28664f}.wait{color:#f6d58e;border-color:#705a2b}.bad{color:#ffaaaa;border-color:#784040}.todo{color:#b6c6df}.road{display:grid;gap:10px}.road-item{display:grid;grid-template-columns:38px 1fr auto;gap:12px;align-items:start;padding:13px;background:var(--panel);border:1px solid var(--line);border-radius:12px}.num{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:var(--panel2);color:var(--accent);font-weight:700}.road-item h3{margin:0 0 3px;font-size:14px}.tasks{display:grid;gap:8px}.task{padding:11px 0;border-bottom:1px solid var(--line)}.task:last-child{border:0}.task p{margin:4px 0 0;color:var(--muted);font-size:12px}.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:3px 7px;border-radius:7px}.hidden{display:none}.table{width:100%;border-collapse:collapse}.table th,.table td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}.table th{color:var(--muted);font-size:11px;font-weight:600}.table td{font-size:12px}.table-wrap{overflow:auto}.footer{padding:25px 4px;color:var(--muted);font-size:11px;text-align:center}
+@media(max-width:820px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:1fr}.wrap{padding:14px}.intro{display:block}.intro .pill{display:inline-block;margin-top:8px}.road-item{grid-template-columns:32px 1fr}.road-item>.status{grid-column:2;justify-self:start}}
+@media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.metric{font-size:23px}.table th,.table td{padding:8px 6px}}
+
+.ai-command-shell{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(260px,.65fr);gap:12px}
+.ai-command-transcript{display:grid;gap:10px;max-height:520px;overflow:auto;padding:12px;background:#0b1220;border:1px solid var(--line);border-radius:12px;min-height:180px}
+.ai-command-message{max-width:94%;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);justify-self:start;min-width:0}
+.ai-command-message.user{justify-self:end;background:#17352f;border-color:#317a67}
+.ai-command-message-head{font-size:11px;font-weight:750;color:var(--accent);margin-bottom:5px}
+.ai-command-message-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.ai-command-message-meta{font-size:11px;color:var(--muted);margin-top:7px}
+.ai-command-input{width:100%;min-height:112px;resize:vertical;padding:13px;border:1px solid var(--line);border-radius:11px;background:#0b1220;color:var(--text);font:inherit}
+.ai-command-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.ai-command-actions button:disabled{opacity:.55;cursor:not-allowed}
+#aiCommandPlan{margin-top:12px;padding:13px;border:1px solid var(--line);border-radius:11px;background:#101a2b}
+#aiCommandPlan ol{padding-left:22px;margin:10px 0}
+#aiCommandPlan li{margin:6px 0}
+#aiCommandPlan p{color:var(--muted);font-size:12px}
+@media(max-width:820px){.ai-command-shell{grid-template-columns:1fr}}
+
+
+.task-manager-box{margin:16px 0;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.task-manager-form{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.task-manager-form input{flex:1;min-width:180px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0b1220;color:var(--text);font:inherit}
+.task-manager-list{display:grid;gap:9px;margin-top:12px}
+.task-manager-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--panel2)}
+.task-manager-content{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.task-manager-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.task-manager-controls select,.task-manager-box select{padding:8px;border:1px solid var(--line);border-radius:8px;background:#0b1220;color:var(--text);max-width:150px}
+.task-manager-remove{padding:7px 10px}
+@media(max-width:620px){.task-manager-item{align-items:flex-start;flex-direction:column}.task-manager-controls{width:100%}}
+
+
+#orchestratorGoal,#orchestratorEvidence{width:100%;margin:6px 0 12px;padding:11px;border:1px solid var(--line);border-radius:9px;background:#0b1220;color:var(--text);font:inherit;resize:vertical}
+.orchestrator-priorities{margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.orchestrator-stage{display:grid;gap:4px;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.orchestrator-stage .btn{text-align:left;white-space:normal}
+
+.developer-agent-box{margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.developer-agent-box textarea{width:100%;min-height:86px;resize:vertical;padding:11px;border:1px solid var(--line);border-radius:9px;background:#0b1220;color:var(--text);font:inherit}
+.developer-agent-actions{display:flex;gap:8px;flex-wrap:wrap;margin:9px 0}
+.developer-agent-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;padding:13px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.6 ui-monospace,monospace;min-height:120px}
+
+</style>
+</head>
+<body>
+<header><div class="brand">✦ Universe <span>AI</span> <span style="color:#9aabc4;font-weight:500">/ Developer Studio</span></div><div class="header-actions"><a class="btn" href="./">← กลับหน้าแชต</a><span class="pill">Roadmap v1 · Snapshot</span></div></header>
+<main class="wrap">
+<div class="intro"><div><h1>ศูนย์ควบคุมการพัฒนา</h1><div class="muted">ติดตามงาน ระบบ AI, เครื่องมือพัฒนา, การทดสอบ และการเผยแพร่ในที่เดียว</div></div><span class="pill">อัปเดตตามหลักฐานใน repository · 20 ธ.ค. 2026</span></div>
+<div class="notice"><b>โหมดข้อมูล:</b> สถานะ Worker และ Performance ดึงจาก API จริงเมื่อเปิดหน้า ส่วน GitHub/แผนงานบางส่วนยังเป็น snapshot</div><div class="card" id="liveStatus" style="margin:12px 0"><div class="rowline"><b>Live System Monitor</b><span id="liveState" class="status wait">กำลังเชื่อมต่อ API…</span></div><div class="grid"><div><div class="muted small">Worker</div><b id="liveWorker">กำลังตรวจสอบ</b></div><div><div class="muted small">Version</div><b id="liveVersion">—</b></div><div><div class="muted small">Database</div><b id="liveDatabase">—</b></div><div><div class="muted small">API latency</div><b id="liveLatency">—</b></div></div><div class="muted small" id="liveUpdated" style="margin-top:8px">ยังไม่มีข้อมูลจาก API</div></div>
+<nav id="tabs"><button class="active" data-tab="overview">ภาพรวม</button><button data-tab="ai-command">AI Command Center</button><button data-tab="roadmap">แผนพัฒนา</button><button data-tab="modules">รายการระบบ</button><button data-tab="core">AI Core</button><button data-tab="workspace">Code Workspace</button><button data-tab="commands">Command Lab</button><button data-tab="sandbox">Sandbox & Tests</button><button data-tab="skills">Skills & Plugins</button><button data-tab="marketplace">Marketplace</button><button data-tab="release">GitHub & Releases</button><button data-tab="monitor">Performance Monitor</button><button data-tab="security">Security & Audit</button><button data-tab="tasks">งานทั้งหมด</button><button data-tab="orchestrator">Development Orchestrator</button></nav>
+<section id="overview" class="panel">
+<div class="grid"><div class="card"><div class="muted small">สถานะ CI ล่าสุดบน main</div><div class="metric" id="overviewCiState">กำลังโหลด</div><div class="small muted">ข้อมูลสดจาก GitHub Actions · ดูรายละเอียดใน Sandbox & Tests</div><a id="overviewCiLink" href="https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions" target="_blank" rel="noopener noreferrer">เปิด GitHub Actions</a></div><div class="card"><div class="muted small">Pull Requests</div><div class="metric">ตรวจสอบผ่าน GitHub</div><div class="small muted">ไม่แสดงตัวเลขหรือสถานะที่ไม่ได้ดึงข้อมูลสด</div><a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai/pulls" target="_blank" rel="noopener noreferrer">ดู Pull Requests</a></div></div>
+<h2 class="section-title">ความคืบหน้าตามระยะ</h2><div class="card"><div class="rowline"><b>ระยะ 1 · Developer Studio & Dashboard</b><span class="status wait">พัฒนาต่อเนื่อง</span></div><div class="muted small">มี Dashboard, Command Center, Developer Agent, Patch Validator, Task Manager และ CI Monitor แล้ว · ยังต้องยืนยันการทำงานผ่าน CI และทดสอบบนเว็บไซต์จริงก่อนประกาศเสร็จ</div></div>
+<div class="split" style="margin-top:12px"><div class="card"><h3>งานที่ต้องทำถัดไป</h3><div class="tasks">
+<div class="task"><div class="rowline"><b>1.1 Automated Test Center</b><span class="status wait">กำลังเชื่อม CI</span></div><p>แสดงสถานะ GitHub Actions ของ main และผลราย Job จากข้อมูลสด พร้อมประวัติการตรวจสอบในขั้นต่อไป</p></div>
+<div class="task"><div class="rowline"><b>1.2 Developer Studio & Command Console</b><span class="status ok">เสร็จใน main</span></div><p>Dashboard, 13 เมนู, Command Lab และคำสั่งแบบ allowlist อยู่บน main แล้ว</p></div>
+<div class="task"><div class="rowline"><b>1.3 Live System & GitHub Monitor</b><span class="status ok">เชื่อมต่อแล้ว</span></div><p>อ่าน Worker health, performance metrics, main commit, CI/Build checks และรายการ PR</p></div>
+<div class="task"><div class="rowline"><b>1.4 Patch Draft & LCS Diff</b><span class="status ok">เสร็จใน main</span></div><p>อ่านไฟล์จาก main, แก้ฉบับร่างในเครื่อง, เปรียบเทียบการเพิ่ม/ลบด้วย LCS แบบจำกัดทรัพยากร · Authenticator พักไว้ก่อน</p></div>
+</div></div><div class="card"><h3>หลักการรายงานสถานะ</h3><div class="tasks"><div class="task"><b>ผ่านการทดสอบ</b><p>มีผล CI หรือ test output ยืนยัน</p></div><div class="task"><b>Merge แล้ว</b><p>โค้ดรวมใน main แต่ยังไม่ถือว่าอยู่ Production</p></div><div class="task"><b>Deploy แล้ว</b><p>ต้องมี deployment record หรือ health response ยืนยัน</p></div><div class="task"><b>เปอร์เซ็นต์</b><p>คำนวณจากงานย่อยที่มีหลักฐาน ไม่ใช่การคาดเดาความสามารถ AI</p></div></div></div></div>
+</section>
+<section id="ai-command" class="panel hidden">
+<h2 class="section-title">AI Command Center · ศูนย์สั่งงาน Universe AI</h2>
+<div class="notice"><b>สั่งงานด้วยภาษาธรรมชาติ:</b> พิมพ์หรือพูดภาษาไทย/ภาษาอื่นได้ ระบบจะส่งข้อความให้ AI วิเคราะห์และตอบกลับ พร้อมสร้างแผนจาก Cognitive Core ได้ คำสั่งในรุ่นนี้ยังไม่แก้โค้ดหรือ deploy อัตโนมัติ</div>
+<div class="ai-command-shell">
+<div class="card">
+<div class="rowline"><b>บทสนทนากับสมองกลาง</b><span class="status todo" id="aiCommandStatus">กำลังเตรียมระบบ</span></div>
+<div id="aiCommandTranscript" class="ai-command-transcript" aria-live="polite" aria-label="ประวัติคำสั่งและคำตอบ">
+<article class="ai-command-message assistant"><div class="ai-command-message-head">Universe AI</div><div class="ai-command-message-body">สวัสดีครับ คุณสามารถสั่งงานด้วยภาษาธรรมชาติ เช่น “วางแผนพัฒนาระบบความจำให้ดีขึ้น” หรือ “ช่วยตรวจสอบปัญหา API แล้วเสนอวิธีแก้”</div></article>
+</div>
+<div id="aiCommandPlan" hidden></div>
+<label for="aiCommandInput" class="small muted" style="display:block;margin:14px 0 6px">ป้อนคำสั่งหรือข้อความ</label>
+<textarea id="aiCommandInput" class="ai-command-input" maxlength="12000" placeholder="ตัวอย่าง: ช่วยวิเคราะห์และวางแผนพัฒนา Universe AI ให้เข้าใจคำสั่งซับซ้อนและทำงานเป็นขั้นตอน..."></textarea>
+<div class="ai-command-actions">
+<button type="button" class="btn primary" id="aiCommandSend">ส่งคำสั่งให้ AI</button>
+<button type="button" class="btn" id="aiCommandPlanButton">วิเคราะห์และสร้างแผน</button>
+<select id="aiCommandVoiceLanguage" aria-label="ภาษาสำหรับการพูด" style="padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)"><option value="th-TH">เสียงภาษาไทย</option><option value="en-US">English</option><option value="hi-IN">हिन्दी</option></select><button type="button" class="btn" id="aiCommandVoice">พูดคำสั่ง</button>
+<button type="button" class="btn" id="aiCommandClear">ล้างบทสนทนา</button>
+</div>
+<div class="small muted" style="margin-top:8px">Enter = ส่ง · Shift+Enter = ขึ้นบรรทัดใหม่ · การใช้เสียงขึ้นอยู่กับการรองรับของเบราว์เซอร์และการอนุญาตไมโครโฟน</div>
+</div>
+<div class="card">
+<h3>ตัวอย่างคำสั่งเริ่มต้น</h3>
+<div class="tasks">
+<div class="task"><button type="button" class="btn" data-ai-command-prompt="ช่วยวิเคราะห์สถานะปัจจุบันของ Universe AI และแนะนำงานพัฒนาที่สำคัญที่สุด">วิเคราะห์สถานะและแนะนำงานถัดไป</button></div>
+<div class="task"><button type="button" class="btn" data-ai-command-prompt="วางแผนสร้างสมองกลางที่เข้าใจคำสั่งซับซ้อน แบ่งงาน และติดตามผล">สร้างสมองกลางและ Task Planner</button></div>
+<div class="task"><button type="button" class="btn" data-ai-command-prompt="ออกแบบระบบรับคำสั่งด้วยเสียงและข้อความ รองรับภาษาไทยและภาษาอังกฤษ">พัฒนาระบบเสียงและหลายภาษา</button></div>
+<div class="task"><button type="button" class="btn" data-ai-command-prompt="ช่วยออกแบบระบบ Skills และ Plugins ที่ปลอดภัย ตรวจสิทธิ์ก่อนใช้งาน">ออกแบบ Skills & Plugins</button></div>
+</div>
+<div class="notice" style="margin-top:14px"><b>ขอบเขตความปลอดภัย</b><p class="small" style="margin:6px 0 0">ตอนนี้ AI สามารถวิเคราะห์ วางแผน และตอบคำสั่งได้ แต่ยังไม่มีสิทธิ์แก้ repository, เขียนฐานข้อมูล, เปิดใช้งานปลั๊กอิน หรือเผยแพร่เว็บไซต์จากหน้าจอนี้ งานเหล่านั้นจะเพิ่มเป็นขั้นตอนแยก พร้อมแสดง diff, ทดสอบ และขออนุมัติก่อนดำเนินการ</p></div>
+</div>
+</div>
+</section>
+<section id="roadmap" class="panel hidden"><h2 class="section-title">Roadmap หลัก</h2><div class="road">
+<div class="road-item"><div class="num">1</div><div><h3>Developer Studio & Dashboard</h3><div class="muted small">มีหน้าหลัก, เมนู, Command Center, Task Manager และ live CI panel · ยังต้องตรวจสอบการใช้งานจริงบนเว็บ</div></div><span class="status wait">พัฒนาต่อ</span></div>
+<div class="road-item"><div class="num">2</div><div><h3>Code Workspace & Command Lab</h3><div class="muted small">มี repository explorer แบบอ่านอย่างเดียว, local draft, diff และคำสั่ง allowlist · ยังไม่มี safe apply/commit flow</div></div><span class="status wait">บางส่วน</span></div>
+<div class="road-item"><div class="num">3</div><div><h3>Sandbox & Automated Testing</h3><div class="muted small">มี GitHub Actions และ Test Center สำหรับอ่านผล CI · ยังไม่มี isolated execution runtime</div></div><span class="status wait">CI เชื่อมต่อ · Sandbox ขาด</span></div>
+<div class="road-item"><div class="num">4</div><div><h3>Skills & Plugin Marketplace</h3><div class="muted small">มี metadata registry/catalogue · ยังต้องสร้าง permission gateway, isolated runtime และ audit</div></div><span class="status wait">Registry บางส่วน</span></div>
+<div class="road-item"><div class="num">5</div><div><h3>AI Development Agent</h3><div class="muted small">มีการวิเคราะห์ source, เสนอ unified diff และตรวจ Patch เบื้องต้น · ยังไม่มี auto-apply, commit หรือ PR automation</div></div><span class="status wait">ต้นแบบ</span></div>
+<div class="road-item"><div class="num">6</div><div><h3>Evaluation, Optimization & Release</h3><div class="muted small">มี quality checks, regression tests และ performance metrics · ต้องเพิ่ม test history, evaluation datasets และ release verification</div></div><span class="status wait">บางส่วน</span></div>
+</div><p class="muted small">แสดงสถานะเชิงคุณภาพแทนเปอร์เซ็นต์ที่ยังไม่มีเกณฑ์วัดผลร่วมกัน · จะเพิ่มความคืบหน้าเมื่อมีหลักฐานจาก CI, tests หรือ deployment จริง</p></section>
+<section id="modules" class="panel hidden"><h2 class="section-title">ทะเบียนระบบ Universe AI</h2><div class="table-wrap"><table class="table"><thead><tr><th>ระบบ</th><th>สิ่งที่มี</th><th>สถานะจริง</th><th>ขั้นต่อไป</th></tr></thead><tbody>
+<tr><td>AI Chat API</td><td>Gemini chat, Worker API</td><td><span class="status ok">Production 5.2.0 ยืนยันล่าสุด</span></td><td>ตรวจ deploy รุ่นใหม่และ latency</td></tr>
+<tr><td>Cognitive Core</td><td>Planning, reasoning workflows, context handling</td><td><span class="status wait">โค้ดบางส่วน / integration ต้องตรวจ</span></td><td>เชื่อม Worker และทดสอบ end-to-end</td></tr>
+<tr><td>Memory & Knowledge</td><td>D1, memory retrieval, approved knowledge</td><td><span class="status ok">D1 connected ยืนยัน</span></td><td>ทดสอบ privacy, relevance และ error paths</td></tr>
+<tr><td>Performance Intelligence</td><td>Phase metrics, rolling history, token diagnostics</td><td><span class="status ok">Metrics API ใช้งานได้ตามหลักฐานเดิม</span></td><td>ทำ dashboard chart และ alert thresholds</td></tr>
+<tr><td>Skill Registry</td><td>Skill catalogue, keyword matching</td><td><span class="status wait">มี API/heuristic matching</span></td><td>วัดคุณภาพการจับคู่และเพิ่ม semantic evaluation</td></tr>
+<tr><td>Plugin Registry</td><td>Manifest validation, permissions allowlist</td><td><span class="status wait">ไม่ execute โค้ด</span></td><td>เชื่อม review workflow และ isolated tests</td></tr>
+<tr><td>Proposal Intake</td><td>Safe metadata validator</td><td><span class="status todo">รอตรวจสถานะจริง</span></td><td>CI ล่าสุด, Worker build, authenticated D1 queue</td></tr>
+<tr><td>Developer Studio</td><td>Dashboard UI รุ่นแรก</td><td><span class="status wait">กำลังสร้าง</span></td><td>Live monitor, auth gate, GitHub integration</td></tr>
+</tbody></table></div></section>
+<section id="release" class="panel hidden"><h2 class="section-title">GitHub & Releases</h2>
+<div class="card"><div class="rowline"><b>Repository</b><a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai" target="_blank" rel="noopener">เปิด GitHub ↗</a></div><p class="muted small">monkkhaisidsengdala-crypto/universe-ai · Branch: main</p>
+<div class="rowline"><b>Live CI / Deployment Status</b><span class="status wait" id="githubOpsState">กำลังโหลด…</span></div>
+<button type="button" id="refreshGithubOps" class="secondary" style="margin-top:10px">รีเฟรชสถานะ GitHub / Deploy</button>
+<div class="card" style="margin-top:12px;background:var(--panel)">
+ <div class="rowline"><b>Automated Test Runner</b><span class="status wait" id="githubTestState">กำลังโหลดผลทดสอบ…</span></div>
+ <div class="grid" style="margin-top:10px">
+  <div><div class="muted small">Latest test run</div><b id="githubTestRun">—</b></div>
+  <div><div class="muted small">Branch / Event</div><b id="githubTestEvent">—</b></div>
+  <div><div class="muted small">Started</div><b id="githubTestStarted">—</b></div>
+  <div><div class="muted small">Duration</div><b id="githubTestDuration">—</b></div>
+ </div>
+ <div class="small muted" id="githubTestSummary" style="margin-top:8px">Workflow: Universe AI tests · npm test</div>
+ <a id="githubTestLink" href="https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions" target="_blank" rel="noopener">เปิดรายงานการทดสอบ ↗</a>
+</div>
+<div class="grid" style="margin-top:12px"><div><div class="muted small">Latest main commit</div><b id="githubMainSha">—</b></div><div><div class="muted small">GitHub Actions</div><b id="githubActionStatus">—</b></div><div><div class="muted small">Cloudflare Pages</div><b id="githubPagesStatus">—</b></div><div><div class="muted small">Worker Build</div><b id="githubWorkerStatus">—</b></div></div>
+<div class="small muted" id="githubOpsUpdated" style="margin-top:8px">รอข้อมูลจาก GitHub API</div>
+<hr style="border:0;border-top:1px solid var(--line);margin:15px 0">
+<b>Pull Requests ล่าสุด</b><div id="githubPrList" class="tasks" style="margin-top:10px"><div class="muted small">กำลังโหลดรายการ PR…</div></div>
+<div style="margin-top:12px"><a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions" target="_blank" rel="noopener">GitHub Actions ↗</a> · <a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai/pulls" target="_blank" rel="noopener">Pull Requests ↗</a> · <a href="https://universe-ai.pages.dev/" target="_blank" rel="noopener">Production Website ↗</a></div></div></section>
+<section id="monitor" class="panel hidden"><h2 class="section-title">Performance Monitor</h2><div class="notice">ค่าต่อไปนี้เป็นข้อมูลจาก metrics ล่าสุดที่ได้รับ ไม่ใช่ข้อมูลเรียลไทม์ในขณะเปิดหน้านี้</div><div class="grid"><div class="card"><div class="muted small">Average total latency</div><div class="metric" id="metricTotal">—</div></div><div class="card"><div class="muted small">Average Gemini latency</div><div class="metric" id="metricGemini">—</div></div><div class="card"><div class="muted small">Average database latency</div><div class="metric" id="metricDatabase">—</div></div><div class="card"><div class="muted small">Historical regression</div><div class="metric" id="metricTrend">—</div><div class="muted small" id="metricSamples">รอข้อมูล metrics จาก API</div></div></div><div class="card" style="margin-top:12px"><h3>ข้อสรุปจากข้อมูล</h3><p class="muted small">Gemini เป็นส่วนที่ใช้เวลามากที่สุดในตัวอย่างที่ได้รับ ส่วนฐานข้อมูลมี latency ต่ำกว่าอย่างชัดเจน ดังนั้นการเร่งความเร็วควรเริ่มจากการวัด model latency, prompt size, history length และ token budget แทนการปรับ D1 โดยไม่มีหลักฐาน</p></div></section>
+<section id="security" class="panel hidden"><h2 class="section-title">Security & Audit</h2><div class="card" style="margin-bottom:12px"><div class="rowline"><b>Security Risk Dashboard · ภาพรวมความเสี่ยง</b><span class="status wait">Live · Read-only</span></div><p class="muted small">รวมผล Dependency Audit ล่าสุดจาก GitHub Actions, การมี lockfile และงานที่ยังต้องให้มนุษย์ทบทวน โดยไม่ตีความผลตรวจบางส่วนว่าเป็นการรับรองความปลอดภัย</p><button type="button" class="btn primary" id="securityPostureRefresh">รีเฟรช Security Posture</button><div id="securityPostureSummary" class="tasks" style="margin-top:12px"><p class="muted small">กำลังโหลดสถานะความเสี่ยง…</p></div><pre id="securityPostureOutput" class="developer-agent-output" aria-live="polite">กำลังเชื่อมต่อ GitHub…</pre></div><div class="card" style="margin-bottom:12px"><div class="rowline"><b>Dependency & Supply Chain Review</b><span class="status wait">Static · Read-only</span></div><p class="muted small">ตรวจ package.json และ lockfiles จาก main branch โดยไม่ติดตั้งแพ็กเกจหรือรัน lifecycle scripts ตรวจพบ lockfile, dependency source, floating versions และ install hooks ได้ แต่ยังไม่ใช่การตรวจ CVE แบบสด</p><button type="button" class="btn primary" id="dependencyReviewRun">ตรวจ Dependencies จาก main</button><pre id="dependencyReviewOutput" class="developer-agent-output" aria-live="polite">กดปุ่มเพื่อตรวจ manifest จาก GitHub main</pre></div><div class="card" style="margin-top:10px"><div class="rowline"><b>Dependency License Compliance Review</b><span class="status wait">Metadata · Human review</span></div><p class="muted small">อ่าน license metadata จาก package-lock.json เพื่อแยก permissive, copyleft, unknown และ missing licenses ไม่ใช่คำแนะนำทางกฎหมาย</p><button type="button" class="btn" id="dependencyLicenseRun">ตรวจ License จาก lockfile</button><pre id="dependencyLicenseOutput" class="developer-agent-output" aria-live="polite">ต้องมี package-lock.json ที่ commit ใน main ก่อนตรวจ</pre></div><div class="card"><div class="tasks"><div class="task"><div class="rowline"><b>Secrets</b><span class="status ok">เก็บใน Worker Secrets</span></div><p>ห้ามใส่ API keys หรือ review tokens ใน frontend, repo หรือ dashboard</p></div><div class="task"><div class="rowline"><b>Developer authentication</b><span class="status bad">ยังไม่พร้อม</span></div><p>profileId ไม่ใช่หลักฐานยืนยันตัวตน ต้องมี auth gate ก่อนเปิดการแก้ไขหรือสั่งงานที่เปลี่ยนระบบ</p></div><div class="task"><div class="rowline"><b>External code execution</b><span class="status ok">ปิดไว้</span></div><p>Registry ตรวจ metadata เท่านั้น ไม่มีการดาวน์โหลดหรือรันโค้ดจากภายนอก</p></div><div class="task"><div class="rowline"><b>Human approval</b><span class="status wait">จำเป็นก่อนเปิดใช้งาน</span></div><p>การให้สิทธิ์ plugin, deploy และแก้ไข production ต้องมีผู้อนุมัติและ audit log</p></div></div></div></section>
+
+<section id="core" class="panel hidden"><h2 class="section-title">AI Core · ศูนย์ความสามารถ AI</h2><div class="grid">
+<div class="card"><h3>Cognitive Core</h3><span class="status wait">ต้องตรวจ integration</span><p class="muted small">วางแผน แบ่งงาน reasoning workflow และตรวจข้อจำกัด</p></div>
+<div class="card"><h3>Memory</h3><span class="status ok">D1 connected</span><p class="muted small">บันทึกและเรียกคืนบริบท พร้อมตรวจสิทธิ์และความเกี่ยวข้อง</p></div>
+<div class="card"><h3>Knowledge</h3><span class="status ok">มี approved records</span><p class="muted small">ค้นคืนแหล่งความรู้และแสดงที่มาของหลักฐาน</p></div>
+<div class="card"><h3>Evidence & Reflection</h3><span class="status wait">ต้องทดสอบ end-to-end</span><p class="muted small">ประเมินความน่าเชื่อถือ ความสดใหม่ และข้อเสนอเรียนรู้ที่ต้องอนุมัติ</p></div>
+</div><p class="muted small">แต่ละโมดูลจะมีหน้ารายละเอียด การตั้งค่า ผลทดสอบ และประวัติเวอร์ชันในเว็บไซต์เมื่อเชื่อม API ครบ</p></section>
+<section id="workspace" class="panel hidden">
+<h2 class="section-title">Code Workspace</h2>
+<div class="notice"><b>Repository:</b> monkkhaisidsengdala-crypto/universe-ai · Branch: main · โหมดอ่านไฟล์จริงจาก GitHub</div>
+<div class="card" style="margin-top:12px">
+<div class="rowline"><b>Repository Explorer</b><span class="status ok">Read-only connected</span></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button type="button" class="btn" id="workspaceLoadTree">โหลดรายการไฟล์</button><input id="workspaceSearch" placeholder="ค้นหาชื่อไฟล์ เช่น worker" style="flex:1;min-width:140px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)"><button type="button" class="btn" id="workspaceFind">ค้นหา</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="workspacePath" placeholder="พาธไฟล์ เช่น worker-standalone.js" style="flex:1;min-width:180px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)"><button type="button" class="btn" id="workspaceRead">อ่านไฟล์</button></div>
+<div class="developer-agent-box">
+<div class="rowline"><b>AI Developer Agent · วิเคราะห์โค้ดและเสนอ Patch</b><span id="developerAgentStatus" class="status todo">กำลังเตรียม</span></div>
+<p class="muted small">โหลดไฟล์จาก main ใน Patch Draft Editor ด้านล่างก่อน จากนั้นระบุเป้าหมาย AI จะวิเคราะห์เฉพาะ source ที่โหลดอยู่และเสนอแนวทางแก้ไข โดยไม่เขียนกลับ GitHub</p>
+<label class="small muted" for="developerAgentGoal">เป้าหมายการวิเคราะห์ / พัฒนาระบบ</label>
+<textarea id="developerAgentGoal" maxlength="1000" placeholder="เช่น วิเคราะห์การจัดการข้อผิดพลาดใน Worker และเสนอ Patch ที่ปลอดภัย พร้อม Test ที่ต้องเพิ่ม"></textarea>
+<div class="developer-agent-actions">
+<button type="button" class="btn primary" id="developerAgentAnalyze">วิเคราะห์โค้ดด้วย AI</button>
+<button type="button" class="btn" id="developerAgentPlan">สร้างแผนจาก Cognitive Core</button>
+</div>
+<p class="small muted">Engineering Brain อ่าน repository inventory และ source ของ dependency โดยตรงสูงสุด 8 ไฟล์ (read-only; ไม่รันโค้ด)</p>
+<pre id="developerAgentOutput" class="developer-agent-output" aria-live="polite">ผลวิเคราะห์และแผนงานจะแสดงที่นี่</pre>
+<p class="muted small">ข้อจำกัด: source สูงสุด 6,000 ตัวอักษรต่อครั้ง · AI ไม่ได้รันโค้ดหรือ tests · ผลลัพธ์เป็นข้อเสนอเท่านั้น · ห้ามนำ Patch ไปใช้โดยไม่ตรวจ Diff, Security Scan และ CI</p>
+</div>
+<div class="card" style="margin-top:12px"><div class="rowline"><b>Patch Generator & Validator</b><span id="patchValidationStatus" class="status todo">รอตรวจ Patch</span></div><p class="muted small">วาง unified diff ที่ AI เสนอ แล้วตรวจรูปแบบ พาธไฟล์ ขนาด จำนวนไฟล์ และรูปแบบ credential ก่อนนำไป review · ไม่ apply, ไม่ commit และไม่ deploy</p><textarea id="patchInput" spellcheck="false" placeholder="วาง unified diff ที่นี่ (ต้องมี diff --git, ---/+++ และ @@ headers)" style="width:100%;min-height:170px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace"></textarea><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button type="button" class="btn" id="importAiPatch">นำ Patch จากผล AI มาใส่</button><button type="button" class="btn primary" id="validatePatch">ตรวจสอบ Patch</button><button type="button" class="btn" id="clearPatch">ล้าง Patch</button></div><pre id="patchValidationOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;padding:12px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace">ผลตรวจจะปรากฏที่นี่</pre><p class="muted small">รุ่นนี้รองรับการตรวจ Patch แบบแก้ไขไฟล์เดิมเท่านั้น · ไม่รองรับ binary, rename, delete หรือเพิ่มไฟล์ · การตรวจเป็น heuristic ไม่ใช่การรับรองความปลอดภัย</p></div>
+<div class="card" style="margin-top:12px"><div class="rowline"><b>Automated Patch Engineering Pipeline</b><span id="patchEngineeringStatus" class="status todo">รอวิเคราะห์</span></div><p class="muted small">ตรวจ Patch → ประเมินผลกระทบ → สร้าง dependency graph → เลือก regression tests → สรุป approval gates · read-only และไม่ execute tests</p><button type="button" class="btn primary" id="runPatchEngineering">Run Patch Engineering Pipeline</button><pre id="patchEngineeringOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;padding:12px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace">ผล Pipeline จะแสดงที่นี่</pre></div>
+<div class="card" style="margin-top:12px"><div class="rowline"><b>Code Review Assistant · Static Patch Review</b><span id="codeReviewStatus" class="status todo">รอตรวจโค้ด</span></div><p class="muted small">ตรวจ Patch เดียวกับ Patch Validator โดยมองหาความเสี่ยงในบรรทัดที่เพิ่ม เช่น dynamic execution, unsafe HTML, credential, workflow permissions และการขาด tests · ทำงานในเบราว์เซอร์ ไม่ส่ง Patch ออกไป</p><div class="developer-agent-actions"><button type="button" class="btn primary" id="runCodeReview">วิเคราะห์ความเสี่ยง Patch</button></div><div id="codeReviewSummary" class="grid" style="margin-top:10px"></div><pre id="codeReviewOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;padding:12px;margin-top:10px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace">ผล Code Review จะแสดงที่นี่</pre><p class="muted small">ข้อจำกัด: เป็น heuristic ไม่ใช่ SAST เต็มรูปแบบ · ไม่วิเคราะห์ dependency graph หรือ runtime behavior · ผลลัพธ์ไม่ใช่การรับรองว่าโค้ดปลอดภัย</p></div>
+<div class="card" style="margin-top:12px"><div class="rowline"><b>Patch Draft Editor</b><span class="status wait">Local draft only</span></div><p class="muted small">โหลดไฟล์จาก main มาแก้ไขและตรวจความแตกต่างได้ในหน้านี้เท่านั้น ยังไม่เขียนกลับ GitHub และไม่เปลี่ยน Production</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button type="button" class="btn" id="draftLoad">โหลดไฟล์ที่ระบุ</button><button type="button" class="btn" id="draftDiff">ตรวจ Diff</button><button type="button" class="btn" id="draftReset">คืนค่าไฟล์ต้นฉบับ</button><button type="button" class="btn" id="draftSecurityScan">ตรวจความเสี่ยง Patch</button></div><textarea id="draftEditor" spellcheck="false" placeholder="ระบุพาธไฟล์ด้านบนแล้วกดโหลดไฟล์ เพื่อเริ่มแก้ไขฉบับร่าง" style="width:100%;min-height:220px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace"></textarea><pre id="draftDiffOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;padding:12px;margin-top:10px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace">ยังไม่มี Diff · โหลดไฟล์เพื่อเริ่มต้น</pre></div><pre id="workspaceOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;padding:12px;margin-top:12px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace">กด “โหลดรายการไฟล์” หรือค้นหาชื่อไฟล์เพื่อเริ่มต้น</pre>
+<p class="muted small">Patch Draft ทำงานเฉพาะในหน้านี้ · ยังไม่มีการบันทึกลง GitHub หรือ Deploy จาก Editor</p>
+<a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai" target="_blank" rel="noopener">เปิด repository ↗</a>
+</div></section>
+<section id="commands" class="panel hidden">
+<h2 class="section-title">Command Lab · Developer Console</h2>
+<div class="notice"><b>Developer mode:</b> คอนโซลคำสั่งแบบ Allowlist สำหรับตรวจสอบและวางแผนพัฒนา ไม่ใช่ Shell/Terminal และไม่ประมวลผล JavaScript หรือคำสั่งระบบอิสระ</div>
+<div class="card" style="margin-top:12px">
+<div class="rowline"><b>คำสั่งพัฒนา Universe AI</b><span class="status ok" id="commandState">พร้อมใช้งาน</span></div>
+<div style="display:flex;gap:8px;margin:14px 0;flex-wrap:wrap">
+<button type="button" class="btn" data-command="help">help</button><button type="button" class="btn" data-command="system.check">system.check</button><button type="button" class="btn" data-command="dev.tasks">dev.tasks</button><button type="button" class="btn" data-command="repo.open">repo.open</button>
+</div>
+<label for="developerCommand" class="small muted">พิมพ์คำสั่ง</label>
+<div style="display:flex;gap:8px;margin-top:6px"><input id="developerCommand" type="text" autocomplete="off" spellcheck="false" placeholder="เช่น system.status หรือ dev.plan เพิ่มระบบทดสอบ" style="min-width:0;flex:1;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text)"><button type="button" class="btn" id="runDeveloperCommand">Run</button></div>
+<div class="small muted" style="margin-top:8px">กด Enter เพื่อรันคำสั่ง · คำสั่งที่รองรับแสดงใน help</div>
+</div>
+<div class="card" style="margin-top:12px"><div class="rowline"><b>ผลลัพธ์คำสั่ง</b><button type="button" class="btn" id="clearCommandOutput">ล้างหน้าจอ</button></div><pre id="commandOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;min-height:150px;max-height:420px;overflow:auto;padding:12px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:13px/1.6 ui-monospace,monospace">Universe AI Developer Console
+พิมพ์ help เพื่อดูคำสั่งที่ใช้งานได้
+</pre></div>
+<div class="card" style="margin-top:12px"><b>คำสั่งที่มีให้ใช้</b><div class="tasks" style="margin-top:10px">
+<div class="task"><b>help</b><p class="muted small">แสดงรายการคำสั่งและตัวอย่าง</p></div>
+<div class="task"><b>system.status / system.check</b><p class="muted small">ตรวจ Worker health และ API latency</p></div>
+<div class="task"><b>system.metrics</b><p class="muted small">อ่าน Performance metrics, P95 และจำนวนตัวอย่าง</p></div>
+<div class="task"><b>dev.tasks</b><p class="muted small">แสดงงานพัฒนาหลักและสถานะปัจจุบัน</p></div>
+<div class="task"><b>dev.plan [รายละเอียดงาน]</b><p class="muted small">สร้างแผนงานเป็นขั้นตอนจากคำขอที่ระบุ</p></div><div class="task"><b>dev.next / dev.acceptance [งาน] / dev.prompt [งาน]</b><p class="muted small">แนะนำงานถัดไป สร้างเกณฑ์รับมอบ และเขียน Developer Brief</p></div>
+<div class="task"><b>repo.open / site.open</b><p class="muted small">เปิด Repository หรือเว็บไซต์ Universe AI</p></div>
+</div></div>
+</section>
+<section id="sandbox" class="panel hidden"><h2 class="section-title">Sandbox & Automated Tests</h2>
+<div class="card" id="testCenter"><div class="rowline"><b>Automated Test Center · GitHub Actions main</b><span id="testCenterState" class="status wait">กำลังเชื่อมต่อ</span></div><p class="muted small">อ่าน Workflow run ล่าสุดบน main จาก GitHub โดยตรง แสดงสถานะจริงของ CI และผลราย Job · ไม่ได้รันโค้ดบนอุปกรณ์นี้</p><div id="testCenterSummary" class="grid"><div class="muted small">กำลังโหลดข้อมูล CI…</div></div><div class="rowline" style="margin-top:12px"><b>ผลการทดสอบแยกตาม Job</b><button type="button" class="btn" id="testCenterRefresh">รีเฟรชผลทดสอบ</button></div><div id="testCenterJobs" class="tasks" style="margin-top:10px"></div><div style="margin-top:16px"><b>หลักฐาน CI ของ Commit นี้</b><div id="testCenterEvidence" class="tasks" style="margin-top:8px"><span class="muted small">กำลังตรวจ Artifact…</span></div></div><div style="margin-top:16px"><b>เบาะแสจากขั้นตอนที่ล้มเหลว</b><div id="testCenterFailureAnalysis" class="tasks" style="margin-top:8px"><span class="muted small">ยังไม่มีข้อมูล</span></div></div><div style="margin-top:16px"><b>ประวัติ Workflow ล่าสุด</b><div id="testCenterHistory" class="tasks" style="margin-top:8px"></div></div><div id="testCenterUpdated" class="muted small" style="margin-top:10px">กำลังอ่านข้อมูลจาก GitHub</div></div>
+<div class="card"><span class="status todo">ยังไม่มี runtime sandbox</span><h3 style="margin-top:12px">พื้นที่ทดลองแยกจาก Production</h3><p class="muted small">เป้าหมาย: isolated runtime, CPU/memory/time limits, network policy, dependency scanning, test reports และ artifact retention</p><p class="muted small">เริ่มจากเชื่อม CI ที่มีอยู่ แล้วค่อยเพิ่ม runtime แยกเมื่อมีผู้ให้บริการและขอบเขตความปลอดภัยชัดเจน</p></div></section>
+<section id="skills" class="panel hidden"><h2 class="section-title">Skills & Plugins</h2><div class="grid">
+<div class="card"><h3>Skill Registry</h3><span class="status wait">มี catalogue / heuristic matching</span><p class="muted small">รายการ Skills และกฎการจับคู่ ปัจจุบันยังไม่ใช่ semantic matching</p></div>
+<div class="card"><h3>Plugin Registry</h3><span class="status wait">ตรวจ manifest เท่านั้น</span><p class="muted small">ตรวจ schema, version, source และ permissions allowlist โดยไม่รันโค้ด</p></div>
+<div class="card"><h3>Proposal Review</h3><span class="status todo">ยังไม่เชื่อม reviewer queue</span><p class="muted small">รับข้อเสนอเป็น untrusted pending review ยังต้องเพิ่ม API, D1 persistence และ reviewer queue</p></div>
+<div class="card"><h3>Approvals</h3><span class="status todo">ยังไม่เริ่ม</span><p class="muted small">อนุมัติสิทธิ์และเปิดใช้งานโดยผู้ดูแล พร้อม audit trail</p></div>
+</div></section>
+<section id="marketplace" class="panel hidden"><h2 class="section-title">Developer Marketplace</h2><div class="card"><span class="status todo">ยังไม่เชื่อมแหล่งภายนอก</span><h3 style="margin-top:12px">ค้นหาเครื่องมือและแพ็กเกจจากนักพัฒนา</h3><p class="muted small">เป้าหมาย: ค้นหา GitHub repositories, Agent Skills, MCP servers และ integration packages พร้อมข้อมูล license, maintainer, dependencies, permissions และประวัติความปลอดภัย</p><p class="muted small">ทุกการนำเข้าต้องผ่าน source review, dependency/security scan, sandbox test และ human approval ก่อนใช้งานจริง</p></div></section>
+<section id="tasks" class="panel hidden"><h2 class="section-title">งานทั้งหมด · Development Tracker</h2>
+<div class="task-manager-box">
+<div class="rowline"><b>Task Manager · งานจากคำสั่ง AI และงานที่เพิ่มเอง</b><span id="taskManagerStatus" class="status todo">กำลังโหลด</span></div>
+<p class="small muted">รายการงานชุดนี้เก็บไว้ใน Local Storage ของเบราว์เซอร์และอุปกรณ์นี้ ยังไม่ซิงก์กับ D1 หรืออุปกรณ์อื่น</p>
+<div id="taskManagerSummary" class="small">—</div>
+<form id="taskManagerForm" class="task-manager-form">
+<input id="taskManagerInput" maxlength="500" placeholder="เพิ่มงานใหม่ เช่น ทดสอบระบบเสียงหลายภาษา" aria-label="ชื่องานใหม่">
+<button class="btn primary" type="submit">เพิ่มงาน</button>
+</form>
+<div class="rowline" style="flex-wrap:wrap">
+<label class="small">กรองสถานะ <select id="taskManagerFilter"><option value="all">ทั้งหมด</option><option value="todo">รอทำ</option><option value="in_progress">กำลังทำ</option><option value="blocked">ติดขัด</option><option value="done">เสร็จแล้ว</option></select></label>
+<div class="task-manager-controls">
+<button id="taskManagerCreatePlan" class="btn" type="button" disabled>เพิ่มงานจากแผน AI</button>
+<button id="taskManagerExport" class="btn" type="button">สำรอง JSON</button>
+<button id="taskManagerImport" class="btn" type="button">ผสานไฟล์ JSON</button>
+<input id="taskManagerImportFile" type="file" accept="application/json,.json" hidden aria-label="เลือกไฟล์สำรองงาน">
+<button id="taskManagerClearDone" class="btn" type="button">ล้างงานที่เสร็จแล้ว</button>
+</div>
+</div>
+<div id="taskManagerList" class="task-manager-list" aria-live="polite"></div>
+<details class="task-manager-archive"><summary>ถังงานที่ลบ · กู้คืนงาน</summary><div id="taskManagerArchiveList" class="task-manager-list" aria-live="polite"></div></details>
+</div>
+<div class="table-wrap"><table class="table"><thead><tr><th>รหัส</th><th>งาน</th><th>สถานะ</th><th>เงื่อนไขเสร็จ</th></tr></thead><tbody>
+<tr><td>DS-01</td><td>Developer Studio dashboard + navigation</td><td>รวมเข้า main แล้ว</td><td>CI ผ่านและเผยแพร่จาก main</td></tr>
+<tr><td>DS-02</td><td>Live Worker health + Performance API</td><td>ทำแล้ว · ดึงข้อมูลสด</td><td>แสดงสถานะ Worker, version, database, latency และ metrics</td></tr>
+<tr><td>DS-03</td><td>Developer authentication & roles</td><td>พักไว้ตามข้อกำหนด</td><td>เริ่มเมื่อเตรียมเผยแพร่สู่สาธารณะ</td></tr>
+<tr><td>DEV-01</td><td>Repository Explorer + Patch Draft Editor</td><td>กำลังพัฒนา</td><td>ค้นหา/อ่านไฟล์, แก้ฉบับร่าง, ตรวจ Diff โดยไม่เขียน main</td></tr>
+<tr><td>DEV-02</td><td>Command Lab allowlist</td><td>ทำแล้ว · คำสั่งอ่านข้อมูลจริง</td><td>คำสั่งจำกัดขอบเขต, ไม่ใช่ shell, ไม่เปิดเผย secrets</td></tr>
+<tr><td>QA-01</td><td>Sandbox integration</td><td>วางแผน</td><td>แยก runtime และ resource/network policy</td></tr>
+<tr><td>EXT-01</td><td>Authenticated proposal queue</td><td>ออกแบบ API, D1 persistence และ reviewer auth</td><td>D1 persistence, reviewer auth, rate limits, audit</td></tr>
+<tr><td>OPS-01</td><td>Live performance metrics</td><td>ทำแล้ว · แสดงค่าเฉลี่ย/P95</td><td>ดึงข้อมูล metrics API และแนวโน้มเมื่อมีตัวอย่างเพียงพอ</td></tr>
+</tbody></table></div></section>
+<section id="orchestrator" class="panel hidden">
+<h2 class="section-title">AI Development Orchestrator · ศูนย์ควบคุมวงจรพัฒนา</h2>
+<div class="task-manager-box">
+<div class="rowline"><b>Workflow Coordinator</b><span id="orchestratorStatus" class="status todo">พร้อมเริ่ม</span></div>
+<p class="small muted">เชื่อมแผนจาก AI Command Center กับ Task Manager และติดตามหลักฐานทีละขั้น ตั้งแต่แผนจนถึง Release โดยไม่แก้ Repository, ไม่ Commit และไม่ Deploy อัตโนมัติ</p>
+<label class="small" for="orchestratorGoal">เป้าหมายการพัฒนา</label>
+<textarea id="orchestratorGoal" rows="3" maxlength="1000" placeholder="ระบุเป้าหมาย หรือสร้างแผนจาก AI Command Center"></textarea>
+<div class="task-manager-controls" style="margin:10px 0">
+<button id="orchestratorCreate" class="btn primary" type="button">สร้าง Workflow</button>
+<button id="orchestratorAddTasks" class="btn" type="button" disabled>ส่งขั้นตอนเข้า Task Manager</button>
+</div>
+<div class="rowline"><b>ความคืบหน้า</b><b id="orchestratorProgress">0%</b></div>
+<div id="orchestratorSummary" class="small muted">ยังไม่มี Workflow</div>
+<div class="orchestrator-priorities"><b class="small">ลำดับงานและจุดติดขัด</b><div id="orchestratorPriorities" aria-live="polite" class="small muted">ยังไม่มีรายการงานให้จัดลำดับ</div></div>
+<div class="orchestrator-priorities"><b class="small">ประวัติการตรวจและการแก้ปัญหา</b><div id="orchestratorHistory" aria-live="polite" class="small muted">ยังไม่มีประวัติการตรวจ</div></div>
+<div class="orchestrator-priorities"><b class="small">Persistent Development Memory · คลังบทเรียน</b><div id="developmentMemorySummary" class="small muted">กำลังโหลดคลังบทเรียน</div>
+<label class="small" for="developmentMemoryTitle">หัวข้อบทเรียน</label><input id="developmentMemoryTitle" maxlength="120" placeholder="เช่น ป้องกัน CI network failure">
+<label class="small" for="developmentMemoryLesson">บทเรียน / วิธีป้องกัน</label><textarea id="developmentMemoryLesson" rows="3" maxlength="1200" placeholder="อธิบายสิ่งที่พบ วิธีแก้ และวิธีป้องกันไม่ให้เกิดซ้ำ"></textarea>
+<label class="small" for="developmentMemoryStage">หมวดงาน</label><select id="developmentMemoryStage"><option value="general">ทั่วไป</option><option value="patch-validation">Patch Validation</option><option value="code-review">Code Review</option><option value="regression-tests">Regression / CI</option><option value="security">Security</option><option value="database">Database</option><option value="api">API / Backend</option></select>
+<button id="developmentMemoryPropose" class="btn" type="button">บันทึกเป็นบทเรียนรออนุมัติ</button><div class="small"><b>รายการรออนุมัติ</b><div id="developmentMemoryPending" aria-live="polite"></div></div><div class="small"><b>บทเรียนที่อนุมัติและตรงกับเป้าหมาย</b><div id="developmentMemorySuggestions" aria-live="polite"></div></div>
+<p class="small muted">เก็บใน Local Storage ของอุปกรณ์นี้เท่านั้น บทเรียนต้องได้รับอนุมัติก่อนจึงจะถูกค้นมาแนะนำ ไม่มีการฝึกน้ำหนักโมเดล AI</p></div>
+<div id="orchestratorStages" class="task-manager-list" aria-live="polite"></div>
+<label class="small" for="orchestratorEvidence">หลักฐาน / ผลตรวจของขั้นตอนที่เลือก</label>
+<textarea id="orchestratorEvidence" rows="3" maxlength="500" placeholder="เช่น CI run URL, ผลตรวจ Patch, ผู้อนุมัติ หรือหมายเหตุการทดสอบ"></textarea>
+<button id="orchestratorComplete" class="btn primary" type="button" disabled>บันทึกหลักฐานและไปขั้นตอนถัดไป</button>
+<p class="small muted">สถานะและหลักฐานเก็บใน Local Storage ของอุปกรณ์นี้เท่านั้น ยังไม่ซิงก์กับ D1 ผู้ใช้ต้องตรวจหลักฐานจริงก่อนบันทึก ขั้นอนุมัติและ Release ต้องทำโดยมนุษย์</p>
+</div></section>
+<div class="footer">Universe AI Developer Studio · Initial dashboard · ข้อมูลต้องซิงก์จาก API ก่อนใช้เป็น Live Operations Console</div>
+</main>
+<script>
+const buttons=[...document.querySelectorAll('[data-tab]')],panels=[...document.querySelectorAll('.panel')];
+buttons.forEach(button=>button.addEventListener('click',()=>{buttons.forEach(b=>b.classList.toggle('active',b===button));panels.forEach(p=>p.classList.toggle('hidden',p.id!==button.dataset.tab));history.replaceState(null,'','#'+button.dataset.tab)}));
+const initial=location.hash.slice(1);if(buttons.some(b=>b.dataset.tab===initial))buttons.find(b=>b.dataset.tab===initial).click();
+const API_BASE='https://universe-ai-api.monkkhaisidengdala.workers.dev';
+const setText=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value};
+const fmt=value=>(value===null||value===undefined||value==='')?'—':(Number.isFinite(Number(value))?Math.round(Number(value)).toLocaleString()+' ms':'—');
+async function loadLiveStatus(){
+ const started=performance.now();
+ const health=await fetch(API_BASE+'/',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('Worker HTTP '+r.status);return r.json()});
+ setText('liveWorker',health.status==='online'?'Online':(health.status||'Unknown'));
+ setText('liveVersion',health.version||'ไม่ระบุ');setText('liveDatabase',health.database||'ไม่ระบุ');
+ setText('liveLatency',fmt(performance.now()-started));setText('overviewVersion',health.version||'ไม่ระบุ');
+ const healthy=health.success===true&&health.status==='online',state=document.getElementById('liveState');
+ if(state){state.textContent=healthy?'เชื่อมต่อแล้ว':'ระบบทำงานแบบ Degraded';state.className='status '+(healthy?'ok':'wait')}
+ setText('liveUpdated','อัปเดตจาก Worker API: '+new Date().toLocaleString());
+}
+async function loadPerformance(){
+ const data=await fetch(API_BASE+'/api/performance/metrics?limit=100',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('Metrics HTTP '+r.status);return r.json()});
+ if(!data.success)throw new Error(data.error||'Metrics unavailable');
+ const p=data.performanceHistory||{},a=p.averagesMs||{};
+ setText('metricTotal',fmt(a.total));setText('metricGemini',fmt(a.gemini));setText('metricDatabase',fmt(a.database));
+ const trend=p.trend||'insufficient_history';
+ setText('metricTrend',trend==='regression_detected'?'พบ Regression':trend==='improving'?'ดีขึ้น':trend==='stable_or_mixed'?'คงที่/ผสม':'ข้อมูลยังไม่พอ');
+ setText('metricSamples','ตัวอย่าง '+(p.sampleCount||0)+' รายการ · P95 '+fmt(p.percentilesMs?.p95));
+}
+Promise.allSettled([loadLiveStatus(),loadPerformance()]).then(results=>{
+ if(results.some(item=>item.status==='rejected')){const state=document.getElementById('liveState');if(state&&state.textContent==='กำลังเชื่อมต่อ API…'){state.textContent='เชื่อมต่อ API ไม่ครบ';state.className='status wait'};setText('liveUpdated','ตรวจ API แล้วบางส่วนไม่พร้อม · '+new Date().toLocaleString())}
+});
+</script>
+<script>
+(()=>{
+'use strict';
+const API='https://universe-ai-api.monkkhaisidengdala.workers.dev';
+const REPO_API='https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai';
+const input=document.getElementById('developerCommand');
+const output=document.getElementById('commandOutput');
+const state=document.getElementById('commandState');
+if(!input||!output)return;
+const commandHistory=[];let historyIndex=0;
+const tasks=[
+'Command Lab allowlisted developer console',
+'Live Worker health and Performance metrics integration',
+'Developer task tracker with verifiable acceptance criteria',
+'Code Workspace read-only repository browser',
+'Patch and diff workspace',
+'GitHub CI and release status integration',
+'Proposal intake and reviewer queue',
+'Isolated sandbox and automated test reports'
+];
+const write=value=>{output.textContent+='\n\n> '+value+'\n';output.scrollTop=output.scrollHeight};
+const result=value=>{output.textContent+='\n'+value;output.scrollTop=output.scrollHeight};
+const setBusy=busy=>{if(state){state.textContent=busy?'กำลังทำงาน…':'พร้อมใช้งาน';state.className='status '+(busy?'wait':'ok')}};
+const help=()=>[
+'Universe AI Developer Console — available commands','',
+'help                         แสดงคำสั่งทั้งหมด',
+'system.status                ตรวจ Worker health',
+'system.check                 ตรวจ Worker + Performance API',
+'system.metrics               อ่าน Performance metrics',
+'dev.tasks                    แสดงงานพัฒนาทั้งหมด',
+'dev.plan [รายละเอียดงาน]     สร้างแผนงาน',
+'dev.next                     แนะนำลำดับงานถัดไป',
+'dev.acceptance [งาน]         สร้างเกณฑ์รับมอบ',
+'dev.prompt [งาน]             สร้าง Developer Brief',
+'repo.tree                    แสดงไฟล์ใน GitHub repository',
+'repo.find [คำค้น]            ค้นหาชื่อไฟล์/พาธ',
+'repo.read [path]             อ่านไฟล์จาก main branch',
+'github.prs                   ดู Pull Requests ล่าสุด',
+'github.ci                    ตรวจ GitHub Actions และ Cloudflare builds ล่าสุด',
+'repo.open                    เปิด GitHub repository',
+'site.open                    เปิดเว็บไซต์ Universe AI','',
+'คำสั่งอ่านข้อมูลจริงจาก GitHub/Worker; ไม่มี shell/eval/secret access หรือ deploy command'
+].join('\n');
+async function getJson(url){
+ const response=await fetch(url,{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
+ if(!response.ok)throw new Error('HTTP '+response.status+' · '+url);
+ return response.json();
+}
+async function health(){
+ const started=performance.now(),data=await getJson(API+'/');
+ return {data,latency:Math.round(performance.now()-started)};
+}
+async function githubOps(){
+ const base='https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai';
+ const [commit,prs,workflowData]=await Promise.all([
+  getJson(base+'/commits/main'),
+  getJson(base+'/pulls?state=open&per_page=8'),
+  getJson(base+'/actions/runs?branch=main&per_page=1')
+ ]);
+ const sha=commit.sha,checks=await getJson(base+'/commits/'+sha+'/check-runs');
+ const runs=checks.check_runs||[],pick=name=>runs.find(item=>item.name===name),action=pick('test'),pages=pick('Cloudflare Pages'),worker=pick('Workers Builds: universe-ai-api');
+ const label=item=>!item?'ไม่พบ check':item.status!=='completed'?'กำลังทำงาน':item.conclusion==='success'?'ผ่าน':item.conclusion||'ไม่ทราบ';
+ const set=(id,value)=>{const node=document.getElementById(id);if(node)node.textContent=value};
+ set('githubMainSha',sha.slice(0,7));set('githubActionStatus',label(action));set('githubPagesStatus',label(pages));set('githubWorkerStatus',label(worker));
+ const allDone=runs.length>0&&runs.every(item=>item.status==='completed'),allOk=allDone&&runs.every(item=>item.conclusion==='success');
+ const state=document.getElementById('githubOpsState');if(state){state.textContent=allOk?'CI / Builds ผ่าน':allDone?'มี Check ไม่ผ่าน':'กำลังตรวจสอบ';state.className='status '+(allOk?'ok':allDone?'bad':'wait')}
+ set('githubOpsUpdated','ตรวจจาก main '+new Date().toLocaleString()+' · '+runs.length+' checks');
+ const latest=(workflowData.workflow_runs||[])[0];
+ const testState=document.getElementById('githubTestState');
+ const testLink=document.getElementById('githubTestLink');
+ if(latest){
+  const complete=latest.status==='completed',success=latest.conclusion==='success';
+  if(testState){testState.textContent=complete?(success?'ผ่าน':'ไม่ผ่าน: '+(latest.conclusion||'unknown')):'กำลังทำงาน';testState.className='status '+(complete?(success?'ok':'bad'):'wait')}
+  set('githubTestRun','#'+latest.run_number+' · '+latest.name);
+  set('githubTestEvent',(latest.head_branch||'—')+' / '+(latest.event||'—'));
+  set('githubTestStarted',latest.run_started_at?new Date(latest.run_started_at).toLocaleString():'—');
+  const duration=latest.run_started_at&&latest.updated_at?Math.max(0,Math.round((new Date(latest.updated_at)-new Date(latest.run_started_at))/1000))+' วินาที':'—';
+  set('githubTestDuration',duration);
+  set('githubTestSummary','Commit '+String(latest.head_sha||'').slice(0,7)+' · '+(latest.status==='completed'?'สิ้นสุดแล้ว':'ยังดำเนินการอยู่'));
+  if(testLink){testLink.href=latest.html_url;testLink.textContent='เปิดรายงานการทดสอบ #'+latest.run_number+' ↗'}
+ }else{
+  if(testState){testState.textContent='ไม่พบประวัติ';testState.className='status wait'}
+  set('githubTestSummary','ยังไม่พบ workflow run บน main');
+ }
+ const list=document.getElementById('githubPrList');if(list){list.replaceChildren();if(!prs.length){list.textContent='ไม่มี Pull Request ที่เปิดอยู่';}else prs.forEach(pr=>{const row=document.createElement('div');row.className='task';const line=document.createElement('div');line.className='rowline';const link=document.createElement('a');link.href=pr.html_url;link.target='_blank';link.rel='noopener';link.textContent='#'+pr.number+' · '+pr.title;const status=document.createElement('span');status.className='status '+(pr.draft?'wait':'todo');status.textContent=pr.draft?'Draft':'Open';line.append(link,status);row.append(line);const meta=document.createElement('p');meta.className='muted small';meta.textContent='อัปเดต '+new Date(pr.updated_at).toLocaleString()+' · '+pr.head.ref;row.append(meta);list.append(row);});}
+ return {sha,checks:runs,prs,latestRun:latest||null};
+}
+async function refreshGithubOps(){const button=document.getElementById('refreshGithubOps');if(button){button.disabled=true;button.textContent='กำลังรีเฟรช…'}try{await githubOps()}catch(error){const state=document.getElementById('githubOpsState');if(state){state.textContent='โหลด GitHub ไม่สำเร็จ';state.className='status bad'}const updated=document.getElementById('githubOpsUpdated');if(updated)updated.textContent=error.message}finally{if(button){button.disabled=false;button.textContent='รีเฟรชสถานะ GitHub / Deploy'}}}
+document.getElementById('refreshGithubOps')?.addEventListener('click',refreshGithubOps);
+refreshGithubOps();
+async function metrics(){
+ const data=await getJson(API+'/api/performance/metrics?limit=100');
+ if(!data.success)throw new Error(data.error||'Metrics API unavailable');
+ return data.performanceHistory||{};
+}
+async function tree(){
+ const data=await getJson(REPO_API+'/git/trees/main?recursive=1');
+ if(data.truncated)throw new Error('Repository tree is truncated; narrow the request');
+ return data.tree.filter(item=>item.type==='blob').map(item=>item.path);
+}
+function format(value){return value===null||value===undefined?'ไม่พร้อม':Math.round(Number(value)).toLocaleString()+' ms'}
+async function run(raw){
+ const value=raw.trim();if(!value)return;
+ commandHistory.push(value);if(commandHistory.length>60)commandHistory.shift();historyIndex=commandHistory.length;
+ write(value);setBusy(true);
+ try{
+  const [name,...args]=value.split(/\s+/),arg=args.join(' '),cmd=name.toLowerCase();
+  switch(cmd){
+   case 'help':result(help());break;
+   case 'system.status':{
+    const h=await health();result('Worker: '+(h.data.status||'unknown')+'\nVersion: '+(h.data.version||'unknown')+'\nDatabase: '+(h.data.database||'unknown')+'\nAPI latency: '+h.latency+' ms');break;
+   }
+   case 'system.check':{
+    const [h,p]=await Promise.allSettled([health(),metrics()]);
+    result((h.status==='fulfilled'?'[Worker] '+(h.value.data.status||'unknown')+' · v'+(h.value.data.version||'?')+' · '+h.value.latency+' ms':'[Worker] ERROR '+h.reason.message)+'\n'+(p.status==='fulfilled'?'[Metrics] samples '+(p.value.sampleCount??0)+' · avg '+format(p.value.averagesMs?.total)+' · P95 '+format(p.value.percentilesMs?.p95)+' · '+(p.value.trend||'unknown'):'[Metrics] ERROR '+p.reason.message));break;
+   }
+   case 'system.metrics':{
+    const p=await metrics();result('Samples: '+(p.sampleCount??0)+'\nAverage total: '+format(p.averagesMs?.total)+'\nAverage Gemini: '+format(p.averagesMs?.gemini)+'\nAverage database: '+format(p.averagesMs?.database)+'\nP50: '+format(p.percentilesMs?.p50)+'\nP95: '+format(p.percentilesMs?.p95)+'\nTrend: '+(p.trend||'insufficient_history'));break;
+   }
+   case 'dev.tasks':result('Development backlog:\n'+tasks.map((task,index)=>(index+1)+'. '+task).join('\n'));break;
+   case 'dev.plan':{
+    if(!arg){result('ตัวอย่าง: dev.plan เพิ่มระบบทดสอบ API');break}
+    result('แผนพัฒนา: '+arg+'\n1. ตรวจไฟล์และ API ปัจจุบัน\n2. กำหนด acceptance criteria และ edge cases\n3. ออกแบบการเปลี่ยนแปลง\n4. ลงมือแก้โค้ดและเพิ่ม tests\n5. ตรวจผลทดสอบ\n6. รวมและเผยแพร่ขึ้นเว็บไซต์จริง\nสถานะ: แผนร่าง ยังไม่ได้แก้ไฟล์');break;
+   }
+   case 'dev.next':result('ลำดับงานแนะนำ:\n1. ทำ Command Lab ให้เสถียร\n2. ขยาย Code Workspace ให้ค้นหาและอ่านไฟล์ได้\n3. เพิ่ม Patch Editor และ Diff Viewer\n4. เชื่อม GitHub PR/CI\n5. สร้าง Automated Test Runner\n6. เชื่อม Proposal Queue และ Skills Registry');break;
+   case 'dev.acceptance':{
+    if(!arg){result('ตัวอย่าง: dev.acceptance Code Workspace');break}
+    result('Acceptance criteria — '+arg+'\n- มีหน้าจอใช้งานบน Developer Studio\n- มี loading, empty, success และ error states\n- ตรวจ input และจัดการข้อผิดพลาด\n- มี tests ครอบคลุมกรณีหลักและขอบเขต\n- ตรวจผลบนเว็บไซต์จริงหลังเผยแพร่');break;
+   }
+   case 'dev.prompt':{
+    if(!arg){result('ตัวอย่าง: dev.prompt เพิ่ม GitHub CI monitor');break}
+    result('DEVELOPER BRIEF\nProject: Universe AI\nTask: '+arg+'\nInspect existing architecture first; implement inside Developer Studio; reuse dependencies; define acceptance criteria; add regression tests; update documentation and UI; verify production result after publishing.\nDeliverables: code, tests, changelog, and verified deployment status.');break;
+   }
+   case 'repo.tree':{
+    const paths=await tree();result('Repository files ('+paths.length+'):\n'+paths.slice(0,250).join('\n')+(paths.length>250?'\n… แสดง 250 รายการแรก':'')+'\n\nใช้ repo.read [path] เพื่ออ่านไฟล์');break;
+   }
+   case 'repo.find':{
+    if(!arg){result('ตัวอย่าง: repo.find worker');break}
+    const paths=await tree(),q=arg.toLowerCase(),matches=paths.filter(path=>path.toLowerCase().includes(q));
+    result('พบ '+matches.length+' ไฟล์ที่ตรงกับ "'+arg+'":\n'+(matches.slice(0,100).join('\n')||'ไม่พบไฟล์'));break;
+   }
+   case 'repo.read':{
+    if(!arg){result('ตัวอย่าง: repo.read worker-standalone.js');break}
+    if(arg.startsWith('/')||arg.includes('..')||arg.includes('://'))throw new Error('Invalid repository path');
+    const paths=await tree();if(!paths.includes(arg))throw new Error('ไม่พบไฟล์ใน main branch: '+arg);
+    const response=await fetch('https://raw.githubusercontent.com/monkkhaisidsengdala-crypto/universe-ai/main/'+arg,{cache:'no-store'});
+    if(!response.ok)throw new Error('อ่านไฟล์ไม่สำเร็จ HTTP '+response.status);
+    const content=await response.text();result('FILE: '+arg+' · '+content.length+' chars\n'+content.slice(0,14000)+(content.length>14000?'\n… ตัดการแสดงผลที่ 14,000 ตัวอักษร':''));
+    break;
+   }
+   case 'github.ci':{const g=await githubOps();result('Main: '+g.sha.slice(0,7)+'\n'+g.checks.map(item=>item.name+': '+(item.status==='completed'?item.conclusion:'in progress')).join('\n'));break;}
+   case 'github.prs':{
+    const prs=await getJson(REPO_API+'/pulls?state=all&per_page=20');
+    result('Recent Pull Requests:\n'+prs.map(pr=>'#'+pr.number+' ['+pr.state+(pr.merged_at?' · merged':'')+'] '+pr.title+' · '+pr.head.ref).join('\n'));break;
+   }
+   case 'repo.open':window.open('https://github.com/monkkhaisidsengdala-crypto/universe-ai','_blank','noopener');result('เปิด GitHub repository');break;
+   case 'site.open':window.open('https://universe-ai.pages.dev/','_blank','noopener');result('เปิดเว็บไซต์ Universe AI');break;
+   default:result('ไม่รู้จักคำสั่ง: '+name+'\nพิมพ์ help เพื่อดูคำสั่ง');
+  }
+ }catch(error){result('ERROR: '+(error?.message||'ไม่สามารถดำเนินการได้'))}
+ finally{setBusy(false);output.scrollTop=output.scrollHeight}
+}
+document.getElementById('runDeveloperCommand')?.addEventListener('click',()=>{const value=input.value;input.value='';run(value)});
+input.addEventListener('keydown',event=>{
+ if(event.key==='Enter'){event.preventDefault();document.getElementById('runDeveloperCommand').click()}
+ else if(event.key==='ArrowUp'){event.preventDefault();if(historyIndex>0){historyIndex--;input.value=commandHistory[historyIndex]||''}}
+ else if(event.key==='ArrowDown'){event.preventDefault();if(historyIndex<commandHistory.length-1){historyIndex++;input.value=commandHistory[historyIndex]||''}else{historyIndex=commandHistory.length;input.value=''}}
+});
+document.querySelectorAll('[data-command]').forEach(button=>button.addEventListener('click',()=>run(button.dataset.command)));
+document.getElementById('clearCommandOutput')?.addEventListener('click',()=>{output.textContent='Console cleared. Type help to continue.'});
+let draftOriginal=null,draftPath='';
+const draftEditor=document.getElementById('draftEditor'),draftDiffOutput=document.getElementById('draftDiffOutput');
+const loadDraft=async()=>{const path=document.getElementById('workspacePath')?.value.trim();if(!path)throw new Error('กรุณาระบุพาธไฟล์ก่อน');if(path.startsWith('/')||path.includes('..')||path.includes('://'))throw new Error('Invalid repository path');const paths=await tree();if(!paths.includes(path))throw new Error('ไม่พบไฟล์ใน main branch: '+path);const response=await fetch('https://raw.githubusercontent.com/monkkhaisidsengdala-crypto/universe-ai/main/'+path,{cache:'no-store'});if(!response.ok)throw new Error('อ่านไฟล์ไม่สำเร็จ HTTP '+response.status);draftOriginal=await response.text();draftPath=path;draftEditor.value=draftOriginal;draftDiffOutput.textContent='โหลด '+path+' สำเร็จ · '+draftOriginal.length+' ตัวอักษร · ฉบับร่างยังอยู่ในหน้านี้เท่านั้น';};
+const showDraftDiff=()=>{
+ if(draftOriginal===null)throw new Error('กรุณาโหลดไฟล์ต้นฉบับก่อน');
+ const before=draftOriginal.split('\n'),after=draftEditor.value.split('\n');
+ const cells=(before.length+1)*(after.length+1);
+ if(before.length>400||after.length>400||cells>90000){
+  draftDiffOutput.textContent='ไฟล์มีขนาดเกินขอบเขตการสร้าง diff แบบละเอียด จึงแสดงเฉพาะสรุปเพื่อป้องกันหน้าเว็บค้าง\nไฟล์: '+draftPath+'\nบรรทัดเดิม: '+before.length+' · ฉบับร่าง: '+after.length+'\nจำนวนบรรทัดที่เพิ่ม/ลบโดยประมาณ: '+Math.abs(after.length-before.length);
+  return;
+ }
+ const rows=before.length+1,cols=after.length+1;
+ const dp=Array.from({length:rows},()=>new Uint16Array(cols));
+ for(let i=before.length-1;i>=0;i--){
+  for(let j=after.length-1;j>=0;j--){
+   dp[i][j]=before[i]===after[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  }
+ }
+ let i=0,j=0,added=0,removed=0;
+ const out=['--- a/'+draftPath,'+++ b/'+draftPath];
+ while(i<before.length||j<after.length){
+  if(i<before.length&&j<after.length&&before[i]===after[j]){out.push(' '+before[i]);i++;j++;continue;}
+  if(j<after.length&&(i===before.length||dp[i][j+1]>=dp[i+1][j])){out.push('+'+after[j]);j++;added++;continue;}
+  if(i<before.length){out.push('-'+before[i]);i++;removed++;}
+ }
+ draftDiffOutput.textContent=(added||removed)?'เพิ่ม '+added+' บรรทัด · ลบ '+removed+' บรรทัด\n\n'+out.join('\n'):'ไม่มีการเปลี่ยนแปลง';
+};
+document.getElementById('draftLoad')?.addEventListener('click',()=>loadDraft().catch(error=>{draftDiffOutput.textContent='ERROR: '+error.message}));
+document.getElementById('draftDiff')?.addEventListener('click',()=>{try{showDraftDiff()}catch(error){draftDiffOutput.textContent='ERROR: '+error.message}});
+document.getElementById('draftReset')?.addEventListener('click',()=>{if(draftOriginal===null){draftDiffOutput.textContent='ยังไม่มีไฟล์ต้นฉบับ';return;}draftEditor.value=draftOriginal;draftDiffOutput.textContent='คืนค่า '+draftPath+' เป็นฉบับต้นฉบับแล้ว'});
+const scanDraftSecurity=()=>{
+ if(draftOriginal===null)throw new Error('กรุณาโหลดไฟล์ต้นฉบับก่อน');
+ const source=draftEditor.value,lines=source.split('\n'),findings=[];
+ const rules=[
+  {id:'secret-assignment',level:'high',label:'อาจมีการกำหนดค่า Secret/API key ในโค้ด',re:/\b(?:api[_-]?key|secret|access[_-]?token|password)\s*[:=]\s*['"][^'"]{8,}['"]/i},
+  {id:'dynamic-code',level:'critical',label:'พบ eval() หรือ new Function() ซึ่งรันโค้ดแบบไดนามิก',re:/\beval\s*\(|\bnew\s+Function\s*\(/i},
+  {id:'process-exec',level:'critical',label:'พบการเรียกใช้ process execution เช่น child_process/exec',re:/\b(?:child_process|execSync|spawnSync|execFileSync)\b/},
+  {id:'unsafe-html',level:'high',label:'พบการกำหนด innerHTML ซึ่งอาจเปิดช่อง XSS',re:/\.innerHTML\s*=/},
+  {id:'unsafe-render',level:'high',label:'พบ dangerouslySetInnerHTML',re:/dangerouslySetInnerHTML/},
+  {id:'wildcard-origin',level:'medium',label:'พบ wildcard CORS origin ควรตรวจสอบขอบเขตการเข้าถึง',re:/Access-Control-Allow-Origin['"]?\s*[,=:]\s*['"]\*['"]/i}
+ ];
+ lines.forEach((line,index)=>rules.forEach(rule=>{if(rule.re.test(line))findings.push({line:index+1,...rule})}));
+ const rank={critical:0,high:1,medium:2};
+ findings.sort((a,b)=>rank[a.level]-rank[b.level]||a.line-b.line);
+ const counts=findings.reduce((a,x)=>(a[x.level]=(a[x.level]||0)+1,a),{});
+ const heading='PATCH SECURITY REVIEW · '+draftPath+'\nตรวจภายในเบราว์เซอร์เท่านั้น · ไม่มีการส่งเนื้อหาไฟล์ออกไป\nผลเป็น heuristic review ไม่ใช่การรับรองความปลอดภัย\n';
+ draftDiffOutput.textContent=heading+(findings.length?'พบ '+findings.length+' จุด · Critical '+(counts.critical||0)+' · High '+(counts.high||0)+' · Medium '+(counts.medium||0)+'\n\n'+findings.map(x=>'['+x.level.toUpperCase()+'] บรรทัด '+x.line+' · '+x.label+'\n  '+lines[x.line-1].trim().slice(0,220)).join('\n\n'):'ไม่พบรูปแบบเสี่ยงตามกฎที่กำหนด · ควรตรวจทานด้วยตนเองและรัน tests ก่อนใช้งาน')+'\n\nข้อจำกัด: อาจมี false positives/false negatives และไม่แทนที่การตรวจ dependency, static analysis หรือ code review';
+};
+document.getElementById('draftSecurityScan')?.addEventListener('click',()=>{try{scanDraftSecurity()}catch(error){draftDiffOutput.textContent='ERROR: '+error.message}});
+
+const workspaceOutput=document.getElementById('workspaceOutput');
+const workspaceRun=async command=>{if(workspaceOutput)workspaceOutput.textContent='กำลังโหลด…';input.value=command;await run(command);if(workspaceOutput)workspaceOutput.textContent=output.textContent.slice(-18000)};
+document.getElementById('workspaceLoadTree')?.addEventListener('click',()=>workspaceRun('repo.tree'));
+document.getElementById('workspaceFind')?.addEventListener('click',()=>workspaceRun('repo.find '+document.getElementById('workspaceSearch').value));
+document.getElementById('workspaceRead')?.addEventListener('click',()=>workspaceRun('repo.read '+document.getElementById('workspacePath').value));
+})();
+</script>
+<section class="card" style="margin-top:12px">
+<div class="rowline"><b>AI Architecture Mapper</b><span id="architectureMapStatus" class="status todo">ยังไม่ได้วิเคราะห์</span></div>
+<p class="muted small">สร้างแผนผัง Frontend, Worker/API, AI Core, Database, Quality, Integrations และ Operations จากไฟล์ใน main พร้อมความสัมพันธ์ข้าม Layer (read-only)</p>
+<button type="button" class="btn primary" id="architectureMapRun">วิเคราะห์สถาปัตยกรรม Repository</button>
+<pre id="architectureMapOutput" class="developer-agent-output" aria-live="polite">กดปุ่มเพื่อสร้าง Architecture Map จาก GitHub main</pre>
+</section>
+<script type="module" src="./architecture-mapper.js"></script>
+<script src="./command-center.js" defer></script>
+<script type="module" src="./task-manager.js"></script>
+<script type="module" src="./developer-agent.js"></script>
+<script type="module" src="./developer-patch.js"></script>
+<script type="module" src="./patch-engineering.js"></script>
+<script type="module" src="./test-center.js"></script>
+<script type="module" src="./code-review.js"></script>
+<script type="module" src="./dependency-review.js"></script>
+<script type="module" src="./dependency-license.js"></script>
+<script type="module" src="./security-posture.js"></script>
+<script type="module" src="./development-orchestrator.js"></script>
+</body></html>

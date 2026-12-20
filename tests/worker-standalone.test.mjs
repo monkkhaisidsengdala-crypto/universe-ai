@@ -1,0 +1,1059 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../worker-standalone.js";
+
+function mockDb() {
+  return {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => ({ results: [] }),
+            run: async () => ({ success: true })
+          };
+        },
+        first: async () => ({
+          total: 8,
+          average_rating: 3.75,
+          low_ratings: 1,
+          high_ratings: 5
+        }),
+        all: async () => ({ results: [] })
+      };
+    }
+  };
+}
+
+test("health reports cognitive core 3.5.0 and database availability", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.version, "5.6.0");
+  assert.equal(body.database, "connected");
+  assert.ok(body.features.includes("Feedback Aggregation"));
+  assert.ok(body.features.includes("Core Planning API"));
+  assert.ok(body.features.includes("Context Intelligence"));
+  assert.ok(body.features.includes("Relevance Confidence Scoring"));
+  assert.ok(body.features.includes("Self-Evaluation Diagnostics"));
+  assert.ok(body.features.includes("Context Trust Boundaries"));
+  assert.ok(body.features.includes("Strict Input Length Validation"));
+  assert.ok(body.features.includes("Error Intelligence"));
+  assert.ok(body.features.includes("Feedback-Based Improvement Proposals"));
+  assert.ok(body.features.includes("Knowledge Conflict Detection"));
+  assert.ok(body.features.includes("Continuous Quality Metrics"));
+  assert.ok(body.features.includes("Regression Protection"));
+});
+
+test("memory API hides internal database errors from public responses", async () => {
+  const failingDb = {
+    prepare() {
+      return {
+        bind() {
+          return {
+            all: async () => { throw new Error("private database connection string"); }
+          };
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(
+    new Request("https://example.test/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000"),
+    { DB: failingDb }
+  );
+  const body = await response.json();
+  assert.equal(response.status, 500);
+  assert.equal(body.error, "MEMORY_READ_FAILED");
+  assert.equal(body.message, "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่");
+  assert.equal(JSON.stringify(body).includes("private database connection string"), false);
+});
+
+test("feedback summary returns aggregate-only diagnostics", async () => {
+  const response = await worker.fetch(
+    new Request("https://example.test/api/feedback/summary"),
+    { DB: mockDb() }
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.feedbackSummary.total, 8);
+  assert.equal(body.feedbackSummary.averageRating, 3.75);
+  assert.equal(body.modelWeightsUpdated, false);
+  assert.equal(body.learningMode, "human_reviewed_feedback_only");
+});
+
+test("chat exposes task plan and transparent heuristic review", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  globalThis.fetch = async (_url, options) => { geminiPayload = JSON.parse(options.body); return new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: "แผนงานมี 3 ขั้นตอน และควรทดสอบผลลัพธ์ก่อนยืนยันความสำเร็จ" }] } }], usageMetadata:{promptTokenCount:420,candidatesTokenCount:88,totalTokenCount:508}
+  }), { status: 200, headers: { "Content-Type": "application/json" } }); };
+
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "ช่วยวางแผนพัฒนา Universe AI" })
+    }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.version, "5.6.0");
+    assert.equal(body.generationBudget.maxOutputTokens, 1280);
+    assert.equal(geminiPayload.generationConfig.maxOutputTokens, 1280);
+    assert.ok(Number.isFinite(body.performanceMetrics.databaseMs));
+    assert.ok(Number.isFinite(body.performanceMetrics.cognitionAndPromptMs));
+    assert.ok(Number.isFinite(body.performanceMetrics.geminiRequestMs));
+    assert.ok(Number.isFinite(body.performanceMetrics.evaluationMs));
+    assert.ok(Number.isFinite(body.performanceMetrics.totalMs));
+    assert.equal(body.performanceInsights.method, "per_request_phase_thresholds");
+    assert.ok(["database","cognition_and_prompt","gemini","evaluation","unclassified"].includes(body.performanceInsights.dominantPhase));
+    assert.ok(Array.isArray(body.performanceInsights.slowPhases));
+    assert.ok(Number.isFinite(body.performanceInsights.requestOverheadMs));
+    assert.equal(body.performanceInsights.historicalRegressionDetected, false);
+    assert.equal(body.performanceHistoryStored, true);
+    assert.ok(Number.isInteger(body.promptSizeChars));
+    assert.equal(body.performanceDiagnostics.tokenUsage.promptTokenCount,420);
+    assert.equal(body.performanceDiagnostics.tokenUsage.candidatesTokenCount,88);
+    assert.equal(body.performanceDiagnostics.tokenUsage.totalTokenCount,508);
+    assert.equal(body.performanceDiagnostics.model,"gemini-3.5-flash-lite");
+    assert.equal(body.historyMessagesUsed, 0);
+    assert.ok(body.performanceMetrics.totalMs >= body.performanceMetrics.geminiRequestMs);
+    assert.equal(body.taskType, "planning");
+    assert.equal(body.taskComplexity, "standard");
+    assert.ok(Array.isArray(body.reasoningPlan));
+    assert.equal(body.review.method, "heuristic");
+    assert.equal(body.review.verdict, "heuristic_checks_passed_not_verified");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("latency-aware generation budget keeps simple requests compact", async () => {
+  const originalFetch = globalThis.fetch;
+  let maxOutputTokens = null;
+  globalThis.fetch = async (_url, options) => {
+    maxOutputTokens = JSON.parse(options.body).generationConfig.maxOutputTokens;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"สวัสดีครับ"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"สวัสดี"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.version,"5.6.0");
+    assert.equal(maxOutputTokens,768);
+    assert.equal(body.generationBudget.strategy,"latency_aware_task_adaptive");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("latency-aware generation budget preserves headroom for deep tasks", async () => {
+  const originalFetch = globalThis.fetch;
+  let maxOutputTokens = null;
+  globalThis.fetch = async (_url, options) => {
+    maxOutputTokens = JSON.parse(options.body).generationConfig.maxOutputTokens;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"แผนโดยสรุป"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"ช่วยออกแบบระบบอย่างละเอียด"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.taskComplexity,"deep");
+    assert.equal(maxOutputTokens,1792);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("personal memory retrieval ranks relevant memories and excludes unrelated records", async () => {
+  let sql = "";
+  let geminiPayload = null;
+  const db = { prepare(query) {
+    if (/FROM user_memories/i.test(query)) {
+      sql = query;
+      return { bind(profileId) {
+        assert.equal(profileId, "123e4567-e89b-42d3-a456-426614174000");
+        return { all: async () => ({results:[
+          {id:"unrelated",content:"ชอบดื่มกาแฟในตอนเช้า",created_at:"2026-12-20T10:00:00Z"},
+          {id:"universe-old",content:"กำลังพัฒนา Universe AI ด้วย Cloudflare และฐานข้อมูล D1",created_at:"2026-12-19T10:00:00Z"},
+          {id:"universe-new",content:"Universe AI มีระบบความจำและ Gemini",created_at:"2026-12-20T09:00:00Z"}
+        ]}) };
+      } };
+    }
+    return { bind() { return { all: async () => ({results:[]}) }; } };
+  } };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"พบข้อมูลที่เกี่ยวข้องกับ Universe AI"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Universe AI",profileId:"123e4567-e89b-42d3-a456-426614174000"})
+    }), {DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    const prompt = geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.personalMemoryUsed,2);
+    assert.match(sql,/ORDER BY created_at DESC LIMIT 50/);
+    assert.match(prompt,/กำลังพัฒนา Universe AI ด้วย Cloudflare/);
+    assert.match(prompt,/Universe AI มีระบบความจำและ Gemini/);
+    assert.doesNotMatch(prompt,/ชอบดื่มกาแฟในตอนเช้า/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("feedback correction enters pending human review without model training", async () => {
+  let inserted = null;
+  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Universe AI คืออะไร", correctedAnswer: "Universe AI เป็นผู้ช่วยที่ใช้ Gemini ร่วมกับระบบความจำและฐานความรู้ของตนเอง" })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "pending_review");
+  assert.equal(body.modelWeightsUpdated, false);
+  assert.ok(inserted);
+  assert.match(inserted.sql, /INSERT INTO knowledge/);
+  assert.equal(inserted.values[5], 0.5);
+  assert.equal(inserted.values[6], "pending_review");
+});
+
+test("feedback correction rejects too-short corrected answers", async () => {
+  const db = { prepare() { throw new Error("database must not be called"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "test", correctedAnswer: "short" })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "CORRECTION_TOO_SHORT");
+});
+test("knowledge review API is protected when reviewer token is not configured", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/review"), { DB: {} });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "REVIEW_TOKEN_NOT_CONFIGURED");
+});
+
+test("authorized reviewer can approve pending knowledge", async () => {
+  let update = null;
+  const db = {
+    prepare(sql) { return { bind(...values) { return { run: async () => { update = {sql,values}; return {meta:{changes:1}}; } }; } }; },
+    batch: async statements => {
+      update = {sql:"atomic approval and version snapshot",values:[]};
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/review", {
+    method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"test-knowledge-id",action:"approve"})
+  }), { DB:db, KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890" });
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"approved");
+  assert.equal(body.modelWeightsUpdated,false);
+  assert.equal(body.versionCreated,true);
+  assert.match(update.sql,/atomic approval and version snapshot/);
+});
+ 
+test("core planning API returns a deterministic plan without calling Gemini", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนโครงการ Universe AI"})
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"5.6.0");
+  assert.equal(body.taskType,"planning");
+  assert.equal(body.requiresModelCall,false);
+  assert.ok(Array.isArray(body.reasoningPlan));
+  assert.ok(body.reasoningPlan.length >= 3);
+  assert.ok(Array.isArray(body.qualityChecklist));
+});
+
+test("core planning API validates empty and malformed requests", async () => {
+  const empty = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:" "})
+  }), {});
+  assert.equal(empty.status,400);
+  assert.equal((await empty.json()).error,"EMPTY_MESSAGE");
+
+  const malformed = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:"{"
+  }), {});
+  assert.equal(malformed.status,400);
+  assert.equal((await malformed.json()).error,"INVALID_JSON");
+});
+
+test("core planning enriches plans with approved D1 knowledge", async () => {
+  let queried = false;
+  const db = { prepare(sql) {
+    assert.match(sql,/status='approved'/);
+    return { bind(...values) {
+      queried = values.length > 0;
+      return { all: async () => ({results:[{
+        id:"approved-1",title:"Universe AI",content:"Universe AI uses Cloudflare D1 for approved knowledge.",source:"system-test",confidence:0.95
+      }]}) };
+    } };
+  } };
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"Universe AI knowledge database"})
+  }), {DB:db});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"5.6.0");
+  assert.equal(body.knowledgeStatus,"ok");
+  assert.equal(body.knowledgeUsed,1);
+  assert.equal(body.knowledgeContext[0].id,"approved-1");
+  assert.equal(queried,true);
+});
+
+test("core planning remains available when D1 knowledge retrieval fails", async () => {
+  const db = { prepare() { throw new Error("temporary D1 issue"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนงาน"})
+  }), {DB:db});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.success,true);
+  assert.equal(body.knowledgeStatus,"error");
+  assert.equal(body.knowledgeUsed,0);
+  assert.ok(Array.isArray(body.reasoningPlan));
+});
+
+
+test("adaptive strategy selects a task-aware mode and reports no model training", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนพัฒนา Universe AI แบบละเอียด"})
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"5.6.0");
+  assert.equal(body.adaptiveStrategy.mode,"deep_analysis");
+  assert.equal(body.adaptiveStrategy.modelTraining,false);
+  assert.ok(body.adaptiveStrategy.nextSteps.length >= 3);
+});
+
+test("adaptive strategy uses evidence-first mode for research tasks", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ค้นคว้าข่าวล่าสุดพร้อมแหล่งอ้างอิง"})
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.adaptiveStrategy.mode,"evidence_first");
+  assert.ok(body.adaptiveStrategy.safeguards.some(item=>item.includes("แหล่งข้อมูล")));
+});
+
+test("context intelligence scores relevant context and reports its limitations", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"Universe AI knowledge database"})
+  }), {DB:{prepare(sql) {
+    assert.match(sql,/status='approved'/);
+    return {bind() { return {all:async()=>({results:[{
+      id:"relevant",title:"Universe AI",content:"Universe AI uses Cloudflare D1 knowledge database.",source:"test",confidence:0.95
+    }]})}; }};
+  }}});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"5.6.0");
+  assert.equal(body.contextIntelligence.version,"1.0.0");
+  assert.equal(body.contextIntelligence.sources.approvedKnowledge,true);
+  assert.equal(body.contextIntelligence.counts.approvedKnowledge,1);
+  assert.match(body.contextIntelligence.confidenceMeaning,/ไม่ใช่ความน่าจะเป็น/);
+  assert.equal(body.contextIntelligence.modelTraining,false);
+});
+
+test("context ranking excludes unrelated personal memories", async () => {
+  const db = {prepare(query) {
+    if (/FROM user_memories/i.test(query)) return {bind() {return {all:async()=>({results:[
+      {id:"off-topic",content:"ฉันชอบดื่มกาแฟทุกเช้า",created_at:"2026-12-20T10:00:00Z"},
+      {id:"project",content:"Universe AI uses Cloudflare D1 knowledge database.",created_at:"2026-12-19T10:00:00Z"}
+    ]})};}};
+    return {bind() {return {all:async()=>({results:[]})};}};
+  }};
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"Universe AI uses D1."}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Universe AI knowledge database",profileId:"123e4567-e89b-42d3-a456-426614174000"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.version,"5.6.0");
+    assert.equal(body.personalMemoryUsed,1);
+    assert.equal(body.contextIntelligence.counts.personalMemory,1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("core plan rejects overlong messages before truncation", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"x".repeat(12001)})
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
+});
+
+test("chat rejects overlong messages before calling Gemini", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"x".repeat(12001)})
+  }), {GEMINI_API_KEY:"test-key"});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
+});
+
+test("knowledge submission rejects overlong content before truncation", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/learn", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({title:"test",content:"x".repeat(12001)})
+  }), {DB:mockDb()});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"CONTENT_TOO_LONG");
+});
+
+test("core plan retains knowledge relevance confidence in context diagnostics", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"Universe AI knowledge database"})
+  }), {DB:{prepare() { return {bind() { return {all:async()=>({results:[{
+    id:"k1",title:"Universe AI",content:"Universe AI knowledge database on Cloudflare D1",source:"test",confidence:0.9
+  }]})}; }}; }}});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.ok(body.contextIntelligence.averageRelevanceConfidence > 0);
+});
+
+test("chat exposes relevance assessment and context trust boundary", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentPrompt = "";
+  globalThis.fetch = async (_url, options) => {
+    sentPrompt = JSON.parse(options.body).contents.at(-1).parts[0].text;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Universe AI uses a knowledge database and Gemini to answer questions."}]}}]}),
+      {status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Universe AI knowledge database"})
+    }), {DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.ok(body.review.relevanceAssessment);
+    assert.match(sentPrompt,/ข้อมูลประกอบที่อาจผิด/);
+    assert.match(sentPrompt,/Context Intelligence/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("public knowledge listing excludes pending review records", async () => {
+  let sql = "";
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge"), {
+    DB:{prepare(query) { sql=query; return {all:async()=>({results:[]})}; }}
+  });
+  assert.equal(response.status,200);
+  assert.match(sql,/WHERE status = 'approved'/);
+});
+
+test("health reports degraded when database check fails", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), {
+    DB:{prepare() { return {first:async()=>{throw new Error("D1 unavailable");}}; }}
+  });
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"degraded");
+  assert.equal(body.database,"error");
+});
+
+test("quality diagnostics groups low-rated feedback into task types", async () => {
+  const db={prepare(sql){assert.match(sql,/FROM feedback/);return{all:async()=>({results:[
+    {question:"ช่วย debug API",answer:"error",rating:1,comment:"พบ error"},
+    {question:"ช่วยวางแผนโครงการ",answer:"แผน",rating:2,comment:"ไม่ครบ"},
+    {question:"ทักทาย",answer:"สวัสดีครับ",rating:5,comment:"ดี"}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/quality/diagnostics"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.diagnostics.sampleSize,3);
+  assert.equal(body.diagnostics.lowRatingCount,2);
+  assert.equal(body.diagnostics.lowRatingTaskTypes.engineering,1);
+  assert.equal(body.reviewRequired,true);
+});
+
+test("knowledge conflict scan flags possible contradiction without auto-resolving", async () => {
+  const db={prepare(sql){assert.match(sql,/status='approved'/);return{all:async()=>({results:[
+    {id:"a",title:"Universe AI version",content:"Universe AI supports long term memory."},
+    {id:"b",title:"Universe AI version",content:"Universe AI does not support long term memory."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.autoResolved,false);
+  assert.equal(body.conflicts[0].requiresHumanReview,true);
+});
+
+test("learning proposals are stored pending human approval", async () => {
+  let values=null;
+  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({title:"Improve engineering answers",proposal:"Add explicit test coverage for API timeout and database failure scenarios.",rationale:"Repeated low ratings"})
+  }),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"pending_review");
+  assert.equal(body.requiresHumanApproval,true);
+  assert.equal(body.modelWeightsUpdated,false);
+  assert.equal(values[4],"improvement-proposal");
+  assert.equal(values[6],"pending_review");
+});
+
+test("quality reflection records issue for human review", async () => {
+  let values=null;
+  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/quality/reflection",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({question:"Why did API fail?",answer:"The request failed.",issue:"Database timeout",rating:2})
+  }),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"pending_review");
+  assert.equal(body.requiresHumanReview,true);
+  assert.equal(values[4],"quality-reflection");
+});
+
+test("quality metrics compares recent and previous feedback samples", async () => {
+  const ratings=Array.from({length:30},(_,i)=>({rating:i<15?5:2}));
+  const db={prepare(sql){assert.match(sql,/ORDER BY rowid DESC LIMIT 100/);return{all:async()=>({results:ratings})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/quality/metrics"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.metrics.recent.sampleSize,25);
+  assert.equal(body.metrics.previous.sampleSize,5);
+  assert.equal(body.metrics.trend,"improving_signal");
+  assert.equal(body.regressionProtection.modelWeightsUpdated,false);
+});
+
+test("learning proposal rejects short proposal without database write", async () => {
+  const db={prepare(){throw new Error("must not write");}};
+  const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"test",proposal:"too short"})
+  }),{DB:db});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"PROPOSAL_REQUIRED");
+});
+
+test("evidence metadata reports source, confidence band, and stale knowledge", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentPrompt = "";
+  globalThis.fetch = async (_url, options) => {
+    sentPrompt = JSON.parse(options.body).contents.at(-1).parts[0].text;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Universe AI uses Cloudflare D1 knowledge database."}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  const oldDate = "2024-01-01T00:00:00.000Z";
+  const db = {prepare(sql) {
+    if (/FROM knowledge/.test(sql)) return {bind() { return {all:async()=>({results:[{
+      id:"evidence-1",title:"Universe AI database",content:"Universe AI uses Cloudflare D1 knowledge database.",source:"official-docs",confidence:0.9,created_at:oldDate
+    }]})}; }};
+    return {first:async()=>({})};
+  }};
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"Universe AI Cloudflare D1 knowledge database"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.version,"5.6.0");
+    assert.equal(body.evidenceSources[0].source,"official-docs");
+    assert.equal(body.evidenceSources[0].confidenceBand,"high_metadata_score");
+    assert.equal(body.evidenceSources[0].freshness,"stale");
+    assert.equal(body.evidenceFreshness.staleCount,1);
+    assert.equal(body.evidenceAssessment.verified,false);
+    assert.match(sentPrompt,/ห้ามแต่งที่มา/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("evidence assessment reports no support when no approved knowledge was retrieved", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"A completely unrelated answer about astronomy and galaxies."}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"Universe AI API"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceSources.length,0);
+    assert.equal(body.evidenceAssessment.signal,"no_lexical_support");
+    assert.equal(body.evidenceAssessment.verified,false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("historical performance endpoint compares recent and previous windows", async () => {
+  const rows = Array.from({length:20}, (_, index) => ({
+    created_at: new Date(Date.UTC(2026,11,20,0,20-index)).toISOString(),
+    total_ms: index < 10 ? 1800 : 1000, database_ms:20, cognition_prompt_ms:30,
+    gemini_ms:index < 10 ? 1600 : 800, evaluation_ms:10, dominant_phase:'gemini',
+    prompt_chars:500+index,history_messages:2,task_type:index%2?'analysis':'planning',task_complexity:'standard',output_token_budget:1280,
+    prompt_token_count:400,candidates_token_count:100,total_token_count:500
+  }));
+  const db = { prepare(sql) { assert.match(sql,/FROM performance_metrics/); return { bind(limit) { assert.equal(limit,100); return { all:async()=>({results:rows}) }; } }; } };
+  const response = await worker.fetch(new Request('https://example.test/api/performance/metrics'),{DB:db});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.performanceHistory.method,'rolling_window_comparison');
+  assert.equal(body.performanceHistory.sampleCount,20);
+  assert.equal(body.performanceHistory.trend,'regression_detected');
+  assert.equal(body.performanceHistory.historicalRegressionDetected,true);
+  assert.equal(body.performanceHistory.comparison.recentAverageMs,1800);
+  assert.equal(body.performanceHistory.comparison.previousAverageMs,1000);
+  assert.equal(body.privacy.storesPrompt,false);
+  assert.equal(body.performanceHistory.diagnostics.tokenUsageSampleCount,20);
+  assert.equal(body.performanceHistory.diagnostics.averagePromptTokens,400);
+  assert.equal(body.performanceHistory.diagnostics.averageOutputTokens,100);
+  assert.ok(body.performanceHistory.diagnostics.byTaskType.analysis.sampleCount > 0);
+});
+
+test("historical performance endpoint reports insufficient history honestly", async () => {
+  const db = { prepare() { return { bind() { return { all:async()=>({results:[{total_ms:250}]}) }; } }; } };
+  const response = await worker.fetch(new Request('https://example.test/api/performance/metrics'),{DB:db});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.performanceHistory.trend,'insufficient_history');
+  assert.equal(body.performanceHistory.historicalRegressionDetected,false);
+});
+
+test("historical performance endpoint gives migration guidance when table is missing", async () => {
+  const db = { prepare() { throw new Error('no such table: performance_metrics'); } };
+  const response = await worker.fetch(new Request('https://example.test/api/performance/metrics'),{DB:db});
+  const body = await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,'PERFORMANCE_METRICS_NOT_READY');
+  assert.match(body.message,/0003_performance_metrics.sql/);
+});
+
+
+test("chat does not expose Gemini provider error details or credentials", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { message: "API key SECRET_PROVIDER_DETAIL leaked by upstream" }
+  }), { status: 403, headers: { "Content-Type": "application/json" } });
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "สวัสดี" })
+    }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    const serialized = JSON.stringify(body);
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "GEMINI_API_ERROR");
+    assert.equal(body.message, "บริการโมเดลไม่สามารถประมวลผลคำขอนี้ได้ กรุณาลองใหม่");
+    assert.equal(serialized.includes("SECRET_PROVIDER_DETAIL"), false);
+    assert.equal(serialized.includes("test-key"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("chat does not expose network exception details", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("socket failed with PRIVATE_HOST_AND_TOKEN"); };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "สวัสดี" })
+    }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    const serialized = JSON.stringify(body);
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "UPSTREAM_UNREACHABLE");
+    assert.equal(body.message, "เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่");
+    assert.equal(serialized.includes("PRIVATE_HOST_AND_TOKEN"), false);
+    assert.equal(serialized.includes("test-key"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat retrieves only approved knowledge and supplies its source to the model", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentPrompt = "";
+  let knowledgeSql = "";
+  const db = {
+    prepare(sql) {
+      if (/FROM knowledge/.test(sql)) {
+        knowledgeSql = sql;
+        return { bind() { return { all: async () => ({ results: [{
+          id: "approved-context",
+          title: "Universe AI knowledge",
+          content: "Universe AI stores approved knowledge in Cloudflare D1.",
+          source: "verified-test-source",
+          category: "engineering",
+          confidence: 0.95,
+          created_at: "2026-12-20T10:00:00.000Z"
+        }] }) }; } };
+      }
+      return { bind() { return {
+        all: async () => ({ results: [] }),
+        first: async () => ({}),
+        run: async () => ({ success: true })
+      }; } };
+    }
+  };
+  globalThis.fetch = async (_url, options) => {
+    sentPrompt = JSON.parse(options.body).contents.at(-1).parts[0].text;
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Universe AI ใช้ฐานข้อมูล D1 สำหรับความรู้ที่อนุมัติแล้ว" }] } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Universe AI knowledge database" })
+    }), { DB: db, GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.match(knowledgeSql, /status='approved'/);
+    assert.match(sentPrompt, /Universe AI stores approved knowledge in Cloudflare D1/);
+    assert.match(sentPrompt, /verified-test-source/);
+    assert.equal(body.knowledgeUsed, 1);
+    assert.equal(body.evidenceSources[0].source, "verified-test-source");
+    assert.equal(body.evidenceAssessment.verified, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("knowledge conflict scan excludes pending records and never auto-resolves approved conflicts", async () => {
+  let query = "";
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+    DB: {
+      prepare(sql) {
+        query = sql;
+        return { all: async () => ({ results: [
+          { id: "approved-a", title: "Universe AI memory", content: "Universe AI supports long term memory." },
+          { id: "approved-b", title: "Universe AI memory", content: "Universe AI does not support long term memory." }
+        ] }) };
+      }
+    }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.match(query, /status='approved'/);
+  assert.equal(body.scanned, 2);
+  assert.equal(body.conflictCount, 1);
+  assert.equal(body.conflicts[0].status, "possible_conflict");
+  assert.equal(body.conflicts[0].requiresHumanReview, true);
+  assert.equal(body.autoResolved, false);
+  assert.equal(body.requiresHumanReview, true);
+});
+
+test("knowledge conflict scan returns no conflict for same-polarity facts", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+    DB: {
+      prepare() {
+        return { all: async () => ({ results: [
+          { id: "same-a", title: "Universe AI memory", content: "Universe AI supports long term memory." },
+          { id: "same-b", title: "Universe AI memory", content: "Universe AI supports persistent memory." }
+        ] }) };
+      }
+    }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.conflictCount, 0);
+  assert.deepEqual(body.conflicts, []);
+  assert.equal(body.autoResolved, false);
+});
+
+test("knowledge conflict scan fails closed when D1 is unavailable", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+    DB: { prepare() { throw new Error("private database detail"); } }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 500);
+  assert.equal(body.error, "CONFLICT_SCAN_FAILED");
+  assert.equal(JSON.stringify(body).includes("private database detail"), false);
+});
+
+
+test("self-evaluation returns a bounded transparent rubric without claiming verification", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: "Universe AI uses Cloudflare D1 knowledge database",
+      answer: "Universe AI uses Cloudflare D1 knowledge database to store approved knowledge records and retrieve relevant information.",
+      evidence: [{ title: "Universe AI database", content: "Universe AI uses Cloudflare D1 knowledge database to store approved knowledge records.", source: "official-docs", created_at: new Date().toISOString() }]
+    })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.evaluation.maxScore, 100);
+  assert.ok(body.evaluation.score >= 0 && body.evaluation.score <= 100);
+  assert.equal(body.evaluation.verified, false);
+  assert.equal(body.evaluation.requiresHumanReview, true);
+  assert.equal(body.evaluation.modelTraining, false);
+  assert.equal(body.evaluation.method, "deterministic_heuristic_rubric");
+  assert.equal(body.evaluation.dimensions.reduce((sum, item) => sum + item.max, 0), 100);
+});
+
+test("self-evaluation rejects missing question or answer", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "question only" })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "QUESTION_AND_ANSWER_REQUIRED");
+});
+
+test("self-evaluation bounds oversized input and limits evidence candidates", async () => {
+  const tooLong = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "q", answer: "a".repeat(12001) })
+  }), {});
+  assert.equal(tooLong.status, 413);
+  const response = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "database", answer: "The database stores records and supports retrieval with evidence.", evidence: Array.from({length:20}, (_,i)=>({title:"database "+i,content:"database records",source:"test"})) })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.evaluation.evidence.sources.length, 8);
+});
+
+
+test("knowledge duplicate scan flags near-identical approved records without merging", async () => {
+  const db={prepare(sql){assert.match(sql,/status='approved'/);return{all:async()=>({results:[
+    {id:"a",title:"Universe AI memory system",content:"The system stores approved knowledge records and retrieves them for relevant questions."},
+    {id:"b",title:"Universe AI memory system",content:"The system stores approved knowledge records and retrieves them for relevant questions."},
+    {id:"c",title:"Weather forecast",content:"Rain is expected tomorrow in the city."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.duplicateCount,1);
+  assert.equal(body.autoMerged,false);
+  assert.equal(body.duplicates[0].requiresHumanReview,true);
+  assert.deepEqual([body.duplicates[0].first.id,body.duplicates[0].second.id],["a","b"]);
+});
+
+test("knowledge duplicate scan does not flag shared titles with different content", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"a",title:"Universe AI version",content:"The API supports memory retrieval."},
+    {id:"b",title:"Universe AI version",content:"The API does not support image generation."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.duplicateCount,0);
+});
+
+test("knowledge duplicate scan fails closed when database is unavailable", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{});
+  const body=await response.json();
+  assert.equal(response.status,500);
+  assert.equal(body.error,"DATABASE_UNAVAILABLE");
+});
+
+test("knowledge version history requires reviewer authorization", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions?id=abc"),{DB:{}});
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,"REVIEW_TOKEN_NOT_CONFIGURED");
+});
+
+test("knowledge version history returns bounded ordered snapshots", async () => {
+  const db={prepare(sql){assert.match(sql,/FROM knowledge_versions/);assert.match(sql,/ORDER BY version DESC LIMIT 50/);return{bind(id){assert.equal(id,"knowledge-1");return{all:async()=>({results:[{id:"v2",knowledge_id:id,version:2,change_type:"approved"},{id:"v1",knowledge_id:id,version:1,change_type:"approved"}]})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions?id=knowledge-1",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.count,2);
+  assert.equal(body.versions[0].version,2);
+});
+
+
+test("knowledge approval records the first version only when the snapshot insert succeeds", async () => {
+  let batchStatements=[];
+  const db={
+    prepare(sql){return{sql,bind(...values){return{sql,values};}};},
+    async batch(items){
+      batchStatements=items;
+      assert.equal(items.length,2);
+      assert.match(items[0].sql,/UPDATE knowledge SET status/);
+      assert.match(items[1].sql,/INSERT INTO knowledge_versions/);
+      assert.match(items[1].sql,/COALESCE\(MAX\(version\),0\)\+1/);
+      assert.match(items[1].sql,/NOT EXISTS \(SELECT 1 FROM knowledge_versions WHERE knowledge_id=knowledge\.id\)/);
+      assert.match(items[1].sql,/changes\(\) > 0/);
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
+    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"pending-item",action:"approve"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(batchStatements.length,2);
+  assert.equal(body.status,"approved");
+  assert.equal(body.versionCreated,true);
+  assert.equal(body.versioningUnavailable,false);
+});
+
+test("knowledge approval does not claim a version when snapshot insert creates no row", async () => {
+  const db={
+    prepare(sql){return{sql,bind(...values){return{sql,values};}};},
+    async batch(){return [{meta:{changes:1}},{meta:{changes:0}}];}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
+    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"pending-item",action:"approve"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"approved");
+  assert.equal(body.versionCreated,false);
+  assert.equal(body.versioningUnavailable,false);
+  assert.match(body.message,/ยังยืนยันการบันทึกเวอร์ชันไม่ได้/);
+});
+
+test("knowledge approval remains available when version migration is not applied", async () => {
+  let approved=false;
+  const db={
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => {
+              assert.match(sql,/UPDATE knowledge SET status/);
+              assert.deepEqual(values,["approved","legacy-item","pending_review"]);
+              approved=true;
+              return {meta:{changes:1}};
+            }
+          };
+        }
+      };
+    },
+    batch:async()=>{throw new Error("D1_ERROR: no such table: knowledge_versions");}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
+    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"legacy-item",action:"approve"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(approved,true);
+  assert.equal(body.versionCreated,false);
+  assert.equal(body.versioningUnavailable,true);
+});
+
+
+test("knowledge version diff reports changed fields without modifying snapshots", async () => {
+  const db={prepare(sql){assert.match(sql,/FROM knowledge_versions/);return{bind(...values){assert.deepEqual(values,["knowledge-1",1,2]);return{all:async()=>({results:[
+    {version:1,title:"Old title",content:"Same content",status:"approved"},
+    {version:2,title:"New title",content:"Same content",status:"approved"}
+  ]})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/diff?id=knowledge-1&from=1&to=2",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.changed,true);
+  assert.deepEqual(body.changes.map(x=>x.field),["title"]);
+  assert.equal(body.readOnly,true);
+});
+
+test("knowledge version diff validates version numbers", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/diff?id=x&from=0&to=2",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"INVALID_VERSION_RANGE");
+});
+
+
+test("knowledge version rollback requires explicit confirmation", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:1})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"ROLLBACK_CONFIRMATION_REQUIRED");
+});
+
+test("knowledge version rollback restores approved snapshot and creates a new history entry", async () => {
+  const statements=[];
+  const db={prepare(sql){return{sql,bind(...values){statements.push({sql,values});return{sql,values};}};},async batch(items){
+    assert.equal(items.length,2);
+    assert.match(items[0].sql,/UPDATE knowledge SET title=/);
+    assert.match(items[1].sql,/change_type\) SELECT .*'rollback'/);
+    assert.match(items[0].sql,/WHERE id=\? AND status='approved'/);
+    assert.match(items[1].sql,/FROM knowledge WHERE id=\? AND status='approved'/);
+    assert.deepEqual(items[0].values.slice(-3),["knowledge-1","knowledge-1",2]);
+    assert.deepEqual(items[1].values.slice(1),["knowledge-1","knowledge-1","knowledge-1",2]);
+    assert.match(items[1].sql,/changes\(\) > 0/);
+    return [{meta:{changes:1}},{meta:{changes:1}}];
+  }};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:2,confirm:"ROLLBACK"})}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.restoredFromVersion,2);
+  assert.equal(body.newVersionCreated,true);
+  assert.equal(body.historyPreserved,true);
+});
+
+
+test("knowledge version rollback rejects missing reviewer authorization", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:1,confirm:"ROLLBACK"})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,401);
+  assert.equal((await response.json()).error,"UNAUTHORIZED");
+});
+
+test("knowledge version rollback refuses writes when version history migration is absent", async () => {
+  let batchCalled=false;
+  const db={prepare(sql){return{bind(){return{sql};}};},async batch(){batchCalled=true;throw new Error("D1_ERROR: no such table: knowledge_versions");}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:1,confirm:"ROLLBACK"})}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(batchCalled,true);
+  assert.equal(response.status,500);
+  assert.equal((await response.json()).error,"VERSION_ROLLBACK_FAILED");
+});
+
+test("knowledge version rollback rejects invalid target versions", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:0,confirm:"ROLLBACK"})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,400);
+});
+
+test("knowledge version rollback restricts both restore and snapshot to already approved records", async () => {
+  let statements=[];
+  const db={
+    prepare(sql){return{sql,bind(...values){return{sql,values};}};},
+    async batch(items){
+      statements=items;
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{
+    method:"POST",
+    headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},
+    body:JSON.stringify({knowledgeId:"approved-item",version:2,confirm:"ROLLBACK"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,200);
+  assert.equal(statements.length,2);
+  assert.match(statements[0].sql,/WHERE id=\? AND status='approved' AND EXISTS/);
+  assert.match(statements[1].sql,/FROM knowledge WHERE id=\? AND status='approved' AND EXISTS/);
+});

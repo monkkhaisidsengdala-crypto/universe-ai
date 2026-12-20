@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "universe-ai-api",
+  "main": "worker-standalone.js",
+  "compatibility_date": "2026-12-20",
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "universe-ai-memory",
+      "database_id": "73771612-9ff5-45c7-9b2b-36957d77d545"
+    }
+  ]
+}

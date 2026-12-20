@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#212121"><title>Universe AI</title>
+<style>
+:root{color-scheme:dark;--bg:#212121;--panel:#171717;--line:#383838;--text:#eee;--muted:#aaa;--green:#10a37f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,Arial,sans-serif;height:100dvh;display:flex;overflow:hidden}
+button,input,textarea{font:inherit}button{color:inherit;cursor:pointer}
+#shade{display:none;position:fixed;inset:0;background:#0009;z-index:4}
+aside{width:270px;flex:none;background:var(--panel);padding:14px;display:flex;flex-direction:column;border-right:1px solid var(--line);z-index:5}
+.brand{font-size:19px;font-weight:700;padding:9px 8px 22px}.brand span{color:#8bd8c2}
+.sidebtn{width:100%;padding:11px 12px;border:1px solid #444;background:transparent;border-radius:10px;text-align:left;margin-bottom:8px}
+.sidebtn:hover,.history button:hover,.topbtn:hover{background:#303030}
+.section{font-size:12px;color:var(--muted);padding:20px 8px 8px}
+#history{overflow:auto;flex:1}#history button{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;padding:9px;border:0;border-radius:8px;background:none;color:#ccc;font-size:13px}
+.asidefoot{font-size:12px;color:var(--muted);padding:12px 5px}
+main{min-width:0;flex:1;display:flex;flex-direction:column;position:relative}
+header{height:58px;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line)}
+.topbtn{border:0;background:none;border-radius:8px;padding:8px;font-size:19px}.model{font-weight:650}
+#chat{flex:1;overflow:auto;padding:28px 18px 210px;scroll-behavior:smooth}
+.welcome{min-height:55vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+.welcome h1{font-size:clamp(25px,4vw,34px);font-weight:600;margin:0 0 8px}.welcome p{color:var(--muted)}
+.msg{max-width:780px;margin:0 auto 25px;display:flex;gap:13px;align-items:flex-start}.avatar{width:30px;height:30px;flex:none;border-radius:50%;display:grid;place-items:center;background:#444;font-size:13px}.avatar.ai{background:var(--green);color:white}.bubble{min-width:0;flex:1;white-space:pre-wrap;overflow-wrap:anywhere;padding-top:2px;line-height:1.8}.actions{display:flex;gap:6px;margin-top:8px}.actions button{font-size:12px;color:var(--muted);background:transparent;border:0;padding:5px 8px;border-radius:7px}.actions button:hover{background:#333;color:white}
+#bottom{position:absolute;bottom:0;left:0;right:0;padding:24px 18px max(12px,env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 24%)}
+#filePreview{max-width:780px;margin:0 auto 8px;display:flex;gap:8px;flex-wrap:wrap}
+.filechip{font-size:12px;background:#303030;border:1px solid #505050;padding:6px 10px;border-radius:10px;display:flex;gap:8px;align-items:center}
+.composer{max-width:780px;margin:auto;border:1px solid #505050;background:#303030;border-radius:25px;padding:10px 12px;display:flex;align-items:flex-end;gap:7px}
+#prompt{flex:1;min-width:0;max-height:150px;resize:none;border:0;outline:0;background:transparent;color:white;padding:8px 3px;font-size:16px;line-height:1.5}
+#prompt::placeholder{color:#aaa}
+.tool{width:38px;height:38px;flex:none;border:0;border-radius:50%;background:transparent;color:#ddd;font-size:19px}.tool:hover{background:#454545}
+#send{background:#eee;color:#171717;font-weight:bold}
+#status,.disclaimer{text-align:center;color:var(--muted);font-size:11px;margin-top:8px}
+#fileInput{display:none}
+@media(max-width:720px){aside{position:fixed;left:0;top:0;bottom:0;transform:translateX(-105%);transition:transform .2s;width:min(290px,85vw)}aside.open{transform:translateX(0)}#shade.show{display:block}header{padding:0 10px}#chat{padding:20px 13px 190px}#bottom{padding-left:10px;padding-right:10px}.msg{gap:9px}.composer{gap:3px;padding:8px}.tool{width:35px;height:35px}}
+</style>
+</head>
+<body>
+<div id="shade"></div>
+<aside id="sidebar">
+ <div class="brand">✦ Universe <span>AI</span></div>
+ <button class="sidebtn" id="newChat">＋ แชตใหม่</button>
+ <a class="sidebtn" href="./developer-studio.html" style="display:block;text-decoration:none;color:inherit">⚙ Developer Studio · ศูนย์พัฒนา</a>
+ <div class="section">ประวัติการสนทนา</div><div id="history"></div>
+ <div class="asidefoot">Universe AI · ผู้ช่วย AI ของคุณ<br>ความจำระยะยาว: พิมพ์ “จำไว้ว่า ...”<br>บันทึกเฉพาะสิ่งที่คุณเลือกจำ</div>
+</aside>
+<main>
+<header><button class="topbtn" id="menu" aria-label="เมนู">☰</button><div class="model">Universe AI <span style="color:#aaa;font-size:12px">· Gemini</span></div></header>
+<section id="chat"><div class="welcome" id="welcome"><h1>มีอะไรให้ช่วยวันนี้?</h1><p>ถาม เรียนรู้ เขียน และสำรวจไอเดียไปกับ Universe AI</p></div></section>
+<div id="bottom">
+ <div id="filePreview"></div>
+ <form class="composer" id="form">
+  <input id="fileInput" type="file" multiple accept="image/*,.txt,.md,.csv,.json,.pdf">
+  <button class="tool" type="button" id="attach" title="แนบไฟล์">＋</button>
+  <textarea id="prompt" rows="1" placeholder="ส่งข้อความถึง Universe AI..." required></textarea>
+  <button class="tool" type="button" id="mic" title="พูดเพื่อป้อนข้อความ">🎙</button>
+  <button class="tool" type="button" id="voice" title="เปิด/ปิดการอ่านคำตอบ">🔊</button>
+  <button class="tool" id="send" type="submit" title="ส่ง">↑</button>
+ </form>
+ <div id="status">พร้อมให้บริการ</div><div class="disclaimer">AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบข้อมูลสำคัญ</div>
+</div>
+</main>
+<script>
+const API_URL="https://universe-ai-api.monkkhaisidsengdala.workers.dev/api/chat";
+const $=id=>document.getElementById(id), chat=$('chat'), prompt=$('prompt');
+let conversations=[],currentId=null,attachments=[],speakAnswers=false,recognition=null;
+const PROFILE_KEY='universe_profile_id';
+function getProfileId(){try{let id=localStorage.getItem(PROFILE_KEY);if(!id){id=crypto.randomUUID();localStorage.setItem(PROFILE_KEY,id)}return id}catch{return null}}
+const profileId=getProfileId();
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function load(){try{conversations=JSON.parse(localStorage.getItem('universe_conversations')||'[]');if(!Array.isArray(conversations))conversations=[]}catch{conversations=[]}if(conversations.length){currentId=conversations[0].id;renderConversation()}renderHistory()}
+function persist(){try{localStorage.setItem('universe_conversations',JSON.stringify(conversations.slice(0,40)))}catch{}}
+function current(){return conversations.find(c=>c.id===currentId)}
+function newConversation(){currentId=uid();conversations.unshift({id:currentId,title:'แชตใหม่',messages:[]});persist();renderConversation();renderHistory();closeSidebar();prompt.focus()}
+function renderHistory(){const box=$('history');box.innerHTML='';conversations.forEach(c=>{const b=document.createElement('button');b.textContent='💬 '+c.title;b.onclick=()=>{currentId=c.id;renderConversation();closeSidebar()};box.append(b)})}
+function renderConversation(){chat.innerHTML='';const c=current();if(!c||!c.messages.length){const w=document.createElement('div');w.className='welcome';w.innerHTML='<h1>มีอะไรให้ช่วยวันนี้?</h1><p>ถาม เรียนรู้ เขียน และสำรวจไอเดียไปกับ Universe AI</p>';chat.append(w);return}c.messages.forEach((m,i)=>{const previousUser=[...c.messages.slice(0,i)].reverse().find(x=>x.role==='user');draw(m.role,m.text,previousUser?.text||'')})}
+function draw(role,text,question=''){const row=document.createElement('div');row.className='msg';const av=document.createElement('div');av.className='avatar '+(role==='assistant'?'ai':'');av.textContent=role==='assistant'?'✦':'คุณ';const body=document.createElement('div');body.className='bubble';body.textContent=text;row.append(av,body);if(role==='assistant'){const acts=document.createElement('div');acts.className='actions';const copy=document.createElement('button');copy.textContent='คัดลอก';copy.onclick=()=>navigator.clipboard?.writeText(text);const read=document.createElement('button');read.textContent='🔊 อ่านออกเสียง';read.onclick=()=>speak(text);acts.append(copy,read);
+const feedback=document.createElement('span');feedback.style.cssText='display:inline-flex;gap:4px;align-items:center;margin-left:6px;color:#aaa;font-size:12px';
+const label=document.createElement('span');label.textContent='มีประโยชน์ไหม?';feedback.append(label);
+[1,2,3,4,5].forEach(rating=>{const b=document.createElement('button');b.type='button';b.textContent=['','😞','🙁','😐','🙂','😊'][rating];b.title='ให้คะแนน '+rating+'/5';b.onclick=async()=>{[...feedback.querySelectorAll('button')].forEach(x=>x.disabled=true);try{const response=await fetch("https://universe-ai-api.monkkhaisidsengdala.workers.dev/api/feedback",{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,answer:text,rating})});const result=await response.json();if(!response.ok||!result.success)throw new Error(result.error||'บันทึกไม่สำเร็จ');label.textContent='ขอบคุณสำหรับความคิดเห็น';b.textContent='✓';$('status').textContent='บันทึกความคิดเห็นแล้ว'}catch(error){[...feedback.querySelectorAll('button')].forEach(x=>x.disabled=false);$('status').textContent='บันทึกความคิดเห็นไม่สำเร็จ: '+error.message}};feedback.append(b)});
+acts.append(copy,read,feedback);body.append(acts)}chat.append(row);chat.scrollTop=chat.scrollHeight}
+function add(role,text){let c=current();if(!c){newConversation();c=current()}const previousUser=[...c.messages].reverse().find(x=>x.role==='user');c.messages.push({role,text});if(c.messages.length===1)c.title=text.slice(0,35);persist();renderHistory();draw(role,text,previousUser?.text||'')}
+function speak(text){if(!('speechSynthesis'in window)){$('status').textContent='เบราว์เซอร์นี้ไม่รองรับเสียงพูด';return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='th-TH';speechSynthesis.speak(u)}
+$('voice').onclick=()=>{speakAnswers=!speakAnswers;$('voice').style.background=speakAnswers?'#176b58':'';$('status').textContent=speakAnswers?'เปิดอ่านคำตอบด้วยเสียงแล้ว':'ปิดอ่านคำตอบด้วยเสียงแล้ว'};
+$('attach').onclick=()=>$('fileInput').click();
+$('fileInput').onchange=async e=>{for(const f of [...e.target.files]){const item={name:f.name,type:f.type,size:f.size,text:''};try{if(f.type.startsWith('text/')||/\.(txt|md|csv|json)$/i.test(f.name)){item.text=await f.text()}else if(f.type==='application/pdf'){item.text='[แนบไฟล์ PDF: '+f.name+' — ระบบแชตปัจจุบันยังไม่สามารถอ่านข้อความ PDF โดยตรงได้]'}else if(f.type.startsWith('image/')){item.text='[แนบรูปภาพ: '+f.name+' — API ปัจจุบันยังไม่รองรับการส่งภาพให้โมเดลวิเคราะห์]'}else{item.text='[ไฟล์ '+f.name+' ยังไม่รองรับการอ่านเนื้อหา]'}}catch{item.text='[อ่านไฟล์ไม่สำเร็จ]'}attachments.push(item);const chip=document.createElement('div');chip.className='filechip';chip.textContent='📎 '+f.name;$('filePreview').append(chip)}e.target.value=''};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{if(!SR){$('status').textContent='เบราว์เซอร์นี้ไม่รองรับการพิมพ์ด้วยเสียง ลองใช้ Chrome';return}if(recognition){recognition.stop();recognition=null;return}recognition=new SR();recognition.lang='th-TH';recognition.interimResults=true;recognition.onresult=e=>{let t='';for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;prompt.value=t};recognition.onerror=()=>{$('status').textContent='ไมโครโฟนใช้งานไม่ได้ โปรดตรวจสิทธิ์ไมโครโฟน'};recognition.onend=()=>{recognition=null;$('status').textContent='พร้อมให้บริการ'};recognition.start();$('status').textContent='กำลังฟัง... พูดได้เลย'};
+prompt.oninput=()=>{prompt.style.height='auto';prompt.style.height=Math.min(prompt.scrollHeight,150)+'px'};
+prompt.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('form').requestSubmit()}};
+$('form').onsubmit=async e=>{e.preventDefault();const text=prompt.value.trim();if(!text&&!attachments.length)return;if(!current())newConversation();let payload=text;if(attachments.length){payload+='\n\nไฟล์แนบ:\n'+attachments.map(a=>'ชื่อ: '+a.name+'\n'+(a.text||'')).join('\n\n')}add('user',text+(attachments.length?'\n📎 '+attachments.map(a=>a.name).join(', '):''));prompt.value='';prompt.style.height='auto';$('filePreview').innerHTML='';attachments=[];$('send').disabled=true;$('status').textContent='Universe AI กำลังคิด...';try{const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:payload,profileId,history:current().messages.slice(0,-1).map(m=>({role:m.role,content:m.text}))})});const data=await r.json();if(!r.ok)throw new Error(data.error||data.message||'HTTP '+r.status);const answer=data.answer||data.reply;if(!answer)throw new Error('ไม่พบคำตอบจาก API');add('assistant',answer);$('status').textContent=data.knowledgeStatus==='error'?'ตอบแล้ว แต่ค้นฐานความรู้ไม่สำเร็จ: '+(data.knowledgeError||'ไม่ทราบสาเหตุ'):data.memoryStatus==='error'?'ตอบแล้ว แต่บันทึก/ค้นความจำระยะยาวไม่สำเร็จ (ตรวจตาราง D1)':data.knowledgeStatus==='unavailable'?'ตอบแล้ว · ยังไม่ได้เชื่อมฐานความรู้ D1':'ตอบแล้ว · ใช้ความรู้จากฐานข้อมูล '+(Number.isFinite(data.knowledgeUsed)?data.knowledgeUsed:'ไม่ทราบ')+' รายการ'+(data.memorySaved?' · บันทึกความจำระยะยาวแล้ว':data.personalMemoryUsed?' · ใช้ความจำส่วนตัว '+data.personalMemoryUsed+' รายการ':'');if(speakAnswers)speak(answer)}catch(err){add('assistant','ขออภัยครับ เกิดข้อผิดพลาด: '+err.message);$('status').textContent='การเชื่อมต่อมีปัญหา'}finally{$('send').disabled=false;prompt.focus()}};
+$('newChat').onclick=newConversation;
+function closeSidebar(){$('sidebar').classList.remove('open');$('shade').classList.remove('show')}
+$('menu').onclick=()=>{$('sidebar').classList.toggle('open');$('shade').classList.toggle('show')};$('shade').onclick=closeSidebar;
+load();
+</script>
+</body></html>

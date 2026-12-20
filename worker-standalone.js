@@ -416,7 +416,7 @@ export function buildSemanticUnderstanding(message, history = []) {
   const goalInherited=referencesPreviousContext&&currentTaskType==="general"&&Boolean(previousUserTask);
   const taskType=taskTypeInherited?previousUserTaskType:currentTaskType;
   const semanticFrame = buildSemanticFrame(normalized, matchedIntents, constraints);
-  const asksComparison = /เปรียบเทียบ|ข้อแตกต่าง|compare|versus|\\bvs\\b/i.test(normalized);
+  const asksComparison = /เปรียบเทียบ|ข้อแตกต่าง|compare|versus|\bvs\b/i.test(normalized);
   const asksExplanation = /อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i.test(normalized);
   const asksForEvidence = /หลักฐาน|ผลทดสอบ|ทดสอบ|รายงานผล|evidence|test result|ci result/i.test(normalized);
   return {

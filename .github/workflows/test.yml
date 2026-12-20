@@ -1,0 +1,172 @@
+name: Universe AI tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: universe-ai-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node.js ${{ matrix.node-version }} quality and regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run code quality checks
+        run: npm run quality
+      - name: Run automated regression tests
+        run: npm test
+      - name: Find previous security evidence for this pull request
+        if: github.event_name == 'pull_request' && matrix.node-version == 22
+        id: prior-evidence
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            const runs = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "test.yml",
+              per_page: 50
+            });
+            const candidates = runs.data.workflow_runs
+              .filter(run => run.id !== context.runId && run.status === "completed" &&
+                run.pull_requests?.some(pr => pr.number === prNumber))
+              .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            for (const run of candidates) {
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner, repo: context.repo.repo, run_id: run.id
+              });
+              const match = artifacts.data.artifacts.find(item =>
+                item.name === `universe-ai-security-review-${prNumber}` && !item.expired);
+              if (match) {
+                core.setOutput("run_id", String(run.id));
+                core.info(`Found prior evidence from run ${run.id}`);
+                return;
+              }
+            }
+            core.info("No prior completed security evidence artifact found.");
+      - name: Download previous security evidence
+        if: github.event_name == 'pull_request' && matrix.node-version == 22 && steps.prior-evidence.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: universe-ai-security-review-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/universe-ai-prior-evidence
+          run-id: ${{ steps.prior-evidence.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Review pull request patch for high-risk patterns
+        if: github.event_name == 'pull_request' && matrix.node-version == 22
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GITHUB_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SECURITY_REPORT_JSON: ${{ runner.temp }}/universe-ai-security-review.json
+          SECURITY_REPORT_MARKDOWN: ${{ runner.temp }}/universe-ai-security-review.md
+          SECURITY_BASELINE_PATH: ${{ runner.temp }}/universe-ai-prior-evidence/universe-ai-security-review.json
+        run: |
+          git fetch origin "$BASE_REF:refs/remotes/origin/$BASE_REF" --depth=1
+          git diff --no-ext-diff --unified=3 "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/universe-ai-pr.patch"
+          node scripts/review-pr-patch.mjs "$RUNNER_TEMP/universe-ai-pr.patch"
+      - name: Upload security review evidence
+        if: always() && github.event_name == 'pull_request' && matrix.node-version == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: universe-ai-security-review-${{ github.event.pull_request.number }}
+          path: |
+            ${{ runner.temp }}/universe-ai-security-review.json
+            ${{ runner.temp }}/universe-ai-security-review.md
+            module-dependency-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Resolve dependency tree without lifecycle scripts and audit advisories
+        if: matrix.node-version == 22
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --package-lock-only --audit-level=high
+  ci-evidence:
+    name: Publish commit-bound CI evidence
+    needs: [test]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Collect exact workflow run and matrix job results
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = await github.rest.actions.getWorkflowRun({
+              owner: context.repo.owner, repo: context.repo.repo, run_id: context.runId
+            });
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner: context.repo.owner, repo: context.repo.repo, run_id: context.runId,
+              per_page: 100
+            });
+            const matrixJobs = [22, 24].map(version => {
+              const name = `Node.js ${version} quality and regression`;
+              const matches = jobs.filter(job => job.name === name);
+              if (matches.length !== 1) return { name, status: "missing-or-duplicate", conclusion: "unknown" };
+              const job = matches[0];
+              return { id: job.id, name, status: job.status, conclusion: job.conclusion,
+                startedAt: job.started_at, completedAt: job.completed_at, htmlUrl: job.html_url,
+                steps: (job.steps || []).map(step => ({ name: step.name, status: step.status, conclusion: step.conclusion })) };
+            });
+            const payload = {
+              schemaVersion: 1, evidenceType: "universe-ai-github-actions-ci",
+              repository: context.repo.owner + "/" + context.repo.repo, workflowPath: run.data.path,
+              workflowRunId: run.data.id, runAttempt: run.data.run_attempt, runUrl: run.data.html_url,
+              event: run.data.event, headSha: run.data.head_sha, runStatus: run.data.status,
+              runConclusion: run.data.conclusion, createdAt: run.data.created_at, updatedAt: run.data.updated_at,
+              expectedNodeVersions: [22, 24], matrixJobs,
+              generatedAt: new Date().toISOString(),
+              limitations: [
+                "Collected from GitHub Actions REST API for this exact workflow run.",
+                "Not a cryptographic attestation; retrieve from the matching GitHub run.",
+                "Passing CI is not a security certification or human code approval."
+              ]
+            };
+            const fs = require("fs");
+            fs.writeFileSync("ci-evidence.json", JSON.stringify(payload, null, 2) + "\\n");
+            const lines = [
+              "# Universe AI CI evidence", "",
+              `- Repository: ${payload.repository}`,
+              `- Commit: ${payload.headSha}`,
+              `- Workflow run: [${payload.workflowRunId}](${payload.runUrl})`,
+              `- Workflow: ${payload.workflowPath}`,
+              `- Run: ${payload.runStatus} / ${payload.runConclusion || "not completed"}`,
+              ...matrixJobs.map(job => `- ${job.name}: ${job.status} / ${job.conclusion}`),
+              "", "Exact-commit evidence; not a cryptographic attestation or human approval."
+            ];
+            fs.writeFileSync("ci-evidence.md", lines.join("\\n") + "\\n");
+      - name: Upload commit-bound CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: universe-ai-ci-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-evidence.json
+            ci-evidence.md
+          if-no-files-found: error
+          retention-days: 90
