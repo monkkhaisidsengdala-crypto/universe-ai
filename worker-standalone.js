@@ -503,7 +503,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "4.4.0";
+const VERSION = "4.5.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -616,6 +616,64 @@ function describeEvidence(items = []) {
 
 
 
+
+
+// 4.5.0: deterministic constraint coverage, priority scoring, and plan review.
+function evaluateConstraints(candidate, constraints) {
+  const answer = String(candidate || "").toLowerCase();
+  const items = Array.isArray(constraints) ? constraints.slice(0, 20) : [];
+  const results = items.map((item, index) => {
+    const label = String(item?.label ?? item?.text ?? "").trim().slice(0, 240);
+    const terms = String(item?.keywords ?? label).toLowerCase()
+      .split(/[\\s,，、;；]+/).map(term => term.trim()).filter(term => term.length >= 2).slice(0, 12);
+    const matched = terms.filter(term => answer.includes(term));
+    return {
+      id: String(item?.id ?? "constraint_" + (index + 1)).slice(0, 80),
+      label,
+      status: matched.length ? "lexical_match" : "not_detected",
+      matchedTerms: matched,
+      coverage: terms.length ? Number((matched.length / terms.length).toFixed(2)) : 0
+    };
+  });
+  const detected = results.filter(item => item.status === "lexical_match").length;
+  return {
+    results, total: results.length, detected,
+    notDetected: results.length - detected,
+    coverage: results.length ? Number((detected / results.length).toFixed(2)) : null,
+    method: "keyword_overlap_only",
+    verified: false,
+    note: "การพบคำตรงกันไม่ยืนยันว่าข้อกำหนดได้รับการปฏิบัติจริง ต้องตรวจเนื้อหาและผลลัพธ์โดยมนุษย์"
+  };
+}
+
+function scorePlanPriorities(steps, taskType) {
+  const weights = { engineering: 4, research: 3, planning: 3, knowledge: 2, analysis: 3, general: 1 };
+  const base = weights[taskType] || 1;
+  return steps.map((step, index) => {
+    const verification = /test|verify|check|review|ตรวจ|ทดสอบ/i.test(step.id + " " + step.action);
+    const risk = /risk|security|error|ความเสี่ยง|ข้อจำกัด|ผิดพลาด/i.test(step.id + " " + step.action);
+    const score = Math.min(10, base + (verification ? 3 : 0) + (risk ? 2 : 0) + (index === 0 ? 1 : 0));
+    return { stepId: step.id, priorityScore: score, priority: score >= 7 ? "high" : score >= 4 ? "medium" : "low", rationale: verification ? "มีบทบาทตรวจสอบคุณภาพ" : risk ? "เกี่ยวข้องกับความเสี่ยง" : "ลำดับตามแผนและประเภทงาน" };
+  });
+}
+
+function reviewReasoningPlan(workflow) {
+  const errors = workflow?.validation?.errors || [];
+  const warnings = [];
+  const ids = (workflow?.steps || []).map(step => step.id);
+  if (!ids.some(id => /test|verify|check|review/i.test(id))) warnings.push("แผนไม่มีขั้นตอนตรวจสอบผลลัพธ์อย่างชัดเจน");
+  if (!workflow?.steps?.length) warnings.push("ไม่พบขั้นตอนในแผน");
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    stepCount: workflow?.steps?.length || 0,
+    hasVerificationStep: ids.some(id => /test|verify|check|review/i.test(id)),
+    reviewMode: "structural_heuristic",
+    verified: false
+  };
+}
+
 // 4.4.0: deterministic multi-step reasoning plans with dependency validation.
 function buildReasoningWorkflow(message) {
   const taskType = classifyTask(message);
@@ -668,7 +726,9 @@ function buildReasoningWorkflow(message) {
     executionMode: "plan_only",
     requiresExternalExecution: false,
     requiresHumanApprovalForExternalActions: true,
-    modelWeightsUpdated: false
+    modelWeightsUpdated: false,
+    priorities: scorePlanPriorities(steps, taskType),
+    planReview: reviewReasoningPlan({ steps, validation })
   };
 }
 
@@ -822,6 +882,7 @@ async function handleCorePlan(request, env, requestId) {
 
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:knowledgeContext.length,historyCount:cognition.history.length});
   const reasoningWorkflow = buildReasoningWorkflow(message);
+  const planningIntelligence = { priorities: reasoningWorkflow.priorities, planReview: reasoningWorkflow.planReview, constraintAssessmentAvailable: true };
   const contextIntelligence = buildContextIntelligence({knowledge:knowledgeContext,history:cognition.history});
   const evidenceSources = describeEvidence(knowledgeContext);
 
@@ -835,6 +896,7 @@ async function handleCorePlan(request, env, requestId) {
     searchTerms:cognition.task.searchTerms,
     reasoningPlan:cognition.plan,
     reasoningWorkflow,
+    planningIntelligence,
     adaptiveStrategy,
     contextIntelligence,
     skillsUsed:cognition.skillContext.selected.map(skill=>skill.id),
@@ -1155,7 +1217,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics"]
+    features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -1173,6 +1235,13 @@ export default {
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
+      if (url.pathname === "/api/core/assess" && request.method === "POST") {
+        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const candidate = String(body.candidate ?? "").trim();
+        if (candidate.length > 12000) return json({success:false,error:"CANDIDATE_TOO_LONG"},413,requestId);
+        if (!Array.isArray(body.constraints) || body.constraints.length === 0) return json({success:false,error:"CONSTRAINTS_REQUIRED"},400,requestId);
+        return json({success:true,version:VERSION,assessment:evaluateConstraints(candidate,body.constraints)},200,requestId);
+      }
       if (url.pathname === "/api/core/reasoning" && request.method === "POST") {
         let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
         const raw = String(body.message ?? "").trim();
