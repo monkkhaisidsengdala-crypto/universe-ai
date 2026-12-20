@@ -508,7 +508,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "4.8.0";
+const VERSION = "4.9.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -918,6 +918,30 @@ async function handleCorePlan(request, env, requestId) {
   },200,requestId);
 }
 
+function analyzePerformance(metrics = {}) {
+  const phases = [
+    { id: "database", ms: Number(metrics.databaseMs) || 0, thresholdMs: 250 },
+    { id: "cognition_and_prompt", ms: Number(metrics.cognitionAndPromptMs) || 0, thresholdMs: 100 },
+    { id: "gemini", ms: Number(metrics.geminiRequestMs) || 0, thresholdMs: 1500 },
+    { id: "evaluation", ms: Number(metrics.evaluationMs) || 0, thresholdMs: 100 }
+  ];
+  const dominant = phases.reduce((best, phase) => phase.ms > best.ms ? phase : best, phases[0]);
+  const total = Math.max(0, Number(metrics.totalMs) || 0);
+  const measured = phases.reduce((sum, phase) => sum + phase.ms, 0);
+  const overhead = Math.max(0, Math.round((total - measured) * 100) / 100);
+  return {
+    method: "per_request_phase_thresholds",
+    dominantPhase: dominant.ms > 0 ? dominant.id : "unclassified",
+    dominantPhaseMs: dominant.ms,
+    slowPhases: phases.filter(phase => phase.ms > phase.thresholdMs).map(({ id, ms, thresholdMs }) => ({ id, ms, thresholdMs })),
+    requestOverheadMs: overhead,
+    status: total > 5000 ? "slow_request" : phases.some(phase => phase.ms > phase.thresholdMs) ? "phase_attention" : "within_thresholds",
+    thresholdsMs: { database: 250, cognitionAndPrompt: 100, gemini: 1500, evaluation: 100, total: 5000 },
+    historicalRegressionDetected: false,
+    limitation: "เป็นการประเมินคำขอเดียวเทียบเกณฑ์คงที่ ไม่ใช่การเปรียบเทียบแนวโน้มย้อนหลังหรือการยืนยันสาเหตุ"
+  };
+}
+
 async function handleChat(request, env, requestId) {
   const requestStartedAt = performance.now();
   if (!env.GEMINI_API_KEY) return json({ success:false, error:"CONFIG_MISSING", message:"GEMINI_API_KEY is not configured" }, 500, requestId);
@@ -1075,6 +1099,7 @@ async function handleChat(request, env, requestId) {
     evaluationMs,
     totalMs: Math.round((performance.now() - requestStartedAt) * 100) / 100
   };
+  const performanceInsights = analyzePerformance(performanceMetrics);
   return json({
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
@@ -1083,6 +1108,9 @@ async function handleChat(request, env, requestId) {
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
     generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"task_adaptive" },
     performanceMetrics,
+    performanceInsights,
+    promptSizeChars: prompt.length,
+    historyMessagesUsed: cognition.history.length,
     reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     evidenceSources, evidenceAssessment, evidenceFreshness,
     review
@@ -1253,7 +1281,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics"]
+    features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis"]
   },200,requestId);
 }
 
