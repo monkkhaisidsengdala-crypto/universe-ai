@@ -1,0 +1,113 @@
+const REQUIRED_COLUMNS = Object.freeze({
+  approval_requests: [
+    "id", "scope", "resource", "reason", "status", "created_at", "expires_at",
+    "reviewed_at", "review_nonce", "patch_sha256", "base_commit_sha",
+    "target_branch", "files_json"
+  ],
+  approval_audit_log: [
+    "id", "request_id", "event", "actor", "details_json", "created_at"
+  ],
+  approval_audit_chain_head: ["id", "sequence", "head_hash"],
+  approval_audit_chain_entries: [
+    "sequence", "audit_id", "previous_hash", "entry_hash", "canonical_json", "created_at"
+  ]
+});
+
+const REQUIRED_TRIGGERS = [
+  "approval_audit_chain_validate_append",
+  "approval_audit_chain_advance_head",
+  "approval_audit_chain_reject_update",
+  "approval_audit_chain_reject_delete"
+];
+
+const REQUIRED_INDEXES = [
+  "idx_approval_requests_status_created",
+  "idx_approval_audit_request_created",
+  "idx_approval_patch_digest",
+  "idx_approval_audit_chain_audit_id"
+];
+
+async function readRows(db, sql) {
+  const result = await db.prepare(sql).all();
+  if (!result || !Array.isArray(result.results)) throw new Error("READINESS_QUERY_INVALID_RESULT");
+  return result.results;
+}
+
+export async function checkApprovalAuditChainReadiness(db, { chainEnabled = false } = {}) {
+  const checks = [];
+  const add = (name, passed, detail) => checks.push({ name, passed: Boolean(passed), detail });
+
+  if (!db || typeof db.prepare !== "function") {
+    add("d1_binding", false, "D1 binding DB is unavailable");
+    add("audit_chain_disabled", chainEnabled !== true, "Audit Chain must remain disabled during preflight");
+    return { success: true, ready: false, checks };
+  }
+
+  add("d1_binding", true, "D1 binding DB is available");
+  add("audit_chain_disabled", chainEnabled !== true,
+    chainEnabled === true ? "APPROVAL_AUDIT_CHAIN_ENABLED is true; preflight must run with it disabled" : "Audit Chain activation flag is not enabled");
+
+  try {
+    await db.prepare("SELECT 1 AS ok").first();
+    add("database_connectivity", true, "D1 answered SELECT 1");
+  } catch {
+    add("database_connectivity", false, "D1 connectivity check failed");
+    return { success: true, ready: false, checks };
+  }
+
+  let objects;
+  try {
+    objects = await readRows(db,
+      "SELECT type, name FROM sqlite_master WHERE type IN ('table','index','trigger')");
+    add("schema_catalog", true, "SQLite schema catalog is readable");
+  } catch {
+    add("schema_catalog", false, "Could not inspect SQLite schema catalog");
+    return { success: true, ready: false, checks };
+  }
+
+  const objectSet = new Set(objects.map(item => item.name));
+  for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
+    const exists = objects.some(item => item.type === "table" && item.name === table);
+    if (!exists) {
+      add("table:" + table, false, "Required table is missing; apply migrations in order");
+      continue;
+    }
+    try {
+      const columns = await readRows(db, 'PRAGMA table_info("' + table + '")');
+      const available = new Set(columns.map(column => column.name));
+      const missing = required.filter(column => !available.has(column));
+      add("columns:" + table, missing.length === 0,
+        missing.length ? "Missing columns: " + missing.join(", ") : "All required columns are present");
+    } catch {
+      add("columns:" + table, false, "Could not inspect table columns");
+    }
+  }
+
+  for (const trigger of REQUIRED_TRIGGERS) {
+    add("trigger:" + trigger, objects.some(item => item.type === "trigger" && item.name === trigger),
+      objects.some(item => item.type === "trigger" && item.name === trigger) ? "Required database guard is present" : "Required database guard is missing");
+  }
+  for (const index of REQUIRED_INDEXES) {
+    add("index:" + index, objectSet.has(index), objectSet.has(index) ? "Required index is present" : "Required index is missing");
+  }
+
+  try {
+    const head = await db.prepare("SELECT id, sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").first();
+    const genesis = "0".repeat(64);
+    const valid = Boolean(head && head.id === "global" && Number(head.sequence) === 0 && head.head_hash === genesis);
+    add("chain_genesis", valid, valid
+      ? "Empty chain has the expected genesis head"
+      : "Expected a single global genesis head at sequence 0; do not auto-repair");
+  } catch {
+    add("chain_genesis", false, "Could not read the chain genesis head");
+  }
+
+  const ready = checks.every(check => check.passed);
+  return {
+    success: true,
+    ready,
+    activationAllowed: ready,
+    checks,
+    note: "Schema readiness is not proof of migration provenance, backup completion, Cloudflare configuration, or production approval."
+  };
+}
