@@ -70,6 +70,12 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     return { success: true, ready: false, checks };
   }
 
+  if (!objects.every(item => item && typeof item.type === "string" && typeof item.name === "string")) {
+    add("schema_catalog", false, "SQLite schema catalog contains malformed entries");
+    return { success: true, ready: false, activationAllowed: false, checks };
+  }
+  add("schema_catalog", true, "SQLite schema catalog is readable");
+
   try {
     const applied = await readRows(db,
       "SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql')");
@@ -80,12 +86,6 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   } catch {
     add("migration_provenance", false, "D1 migration ledger is unavailable; schema shape alone does not prove migration application");
   }
-
-  if (!objects.every(item => item && typeof item.type === "string" && typeof item.name === "string")) {
-    add("schema_catalog", false, "SQLite schema catalog contains malformed entries");
-    return { success: true, ready: false, activationAllowed: false, checks };
-  }
-  add("schema_catalog", true, "SQLite schema catalog is readable");
 
   const objectSet = new Set(objects.map(item => item.name));
   for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
