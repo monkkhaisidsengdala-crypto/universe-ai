@@ -523,6 +523,13 @@ document.getElementById('workspaceFind')?.addEventListener('click',()=>workspace
 document.getElementById('workspaceRead')?.addEventListener('click',()=>workspaceRun('repo.read '+document.getElementById('workspacePath').value));
 })();
 </script>
+<section class="card" style="margin-top:12px">
+<div class="rowline"><b>AI Architecture Mapper</b><span id="architectureMapStatus" class="status todo">ยังไม่ได้วิเคราะห์</span></div>
+<p class="muted small">สร้างแผนผัง Frontend, Worker/API, AI Core, Database, Quality, Integrations และ Operations จากไฟล์ใน main พร้อมความสัมพันธ์ข้าม Layer (read-only)</p>
+<button type="button" class="btn primary" id="architectureMapRun">วิเคราะห์สถาปัตยกรรม Repository</button>
+<pre id="architectureMapOutput" class="developer-agent-output" aria-live="polite">กดปุ่มเพื่อสร้าง Architecture Map จาก GitHub main</pre>
+</section>
+<script type="module" src="./architecture-mapper.js"></script>
 <script src="./command-center.js" defer></script>
 <script src="./task-manager.js" defer></script>
 <script type="module" src="./developer-agent.js"></script>
