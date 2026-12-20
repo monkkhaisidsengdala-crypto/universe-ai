@@ -17,13 +17,16 @@ const REQUIRED_TRIGGERS = [
   "approval_audit_chain_validate_append",
   "approval_audit_chain_advance_head",
   "approval_audit_chain_reject_update",
-  "approval_audit_chain_reject_delete"
+  "approval_audit_chain_reject_delete",
+  "approval_audit_chain_head_validate_advance",
+  "approval_audit_chain_head_reject_delete"
 ];
 
 const REQUIRED_MIGRATIONS = [
   "0007_approval_gateway.sql",
   "0008_patch_bound_approvals.sql",
-  "0009_approval_audit_hash_chain.sql"
+  "0009_approval_audit_hash_chain.sql",
+  "0010_protect_approval_audit_chain_head.sql"
 ];
 
 const REQUIRED_INDEXES = [
@@ -82,7 +85,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
 
   try {
     const applied = await readRows(db,
-      "SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql')");
+      "SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql','0010_protect_approval_audit_chain_head.sql')");
     const appliedNames = new Set(applied.map(item => item.name));
     const missing = REQUIRED_MIGRATIONS.filter(name => !appliedNames.has(name));
     add("migration_provenance", missing.length === 0,
