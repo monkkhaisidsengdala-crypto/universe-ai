@@ -6,6 +6,8 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
   const summary = document.getElementById("testCenterSummary");
   const jobs = document.getElementById("testCenterJobs");
   const history = document.getElementById("testCenterHistory");
+  const evidence = document.getElementById("testCenterEvidence");
+  const failureAnalysis = document.getElementById("testCenterFailureAnalysis");
   const updated = document.getElementById("testCenterUpdated");
   const overviewState = document.getElementById("overviewCiState");
   const overviewLink = document.getElementById("overviewCiLink");
@@ -83,6 +85,58 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
         jobs.append(el("p", "muted small", "อ่านรายละเอียด Job ไม่สำเร็จ: " + jobError.message));
       }
       const data = summarizeWorkflowRun(latest, jobList);
+      if (evidence) {
+        evidence.replaceChildren();
+        try {
+          const artifactPayload = await request("https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai/actions/runs/" + encodeURIComponent(String(latest.id)) + "/artifacts?per_page=50");
+          const artifacts = Array.isArray(artifactPayload.artifacts) ? artifactPayload.artifacts : [];
+          const expectedName = "universe-ai-ci-evidence-" + latest.id + "-" + (latest.run_attempt || 1);
+          const matches = artifacts.filter(item => !item.expired && item.name === expectedName);
+          if (!matches.length) evidence.append(el("p", "muted small", "ไม่พบ Artifact ที่ตรงกับ Run ID และ Attempt นี้"));
+          for (const artifact of matches) {
+            const row = document.createElement("div");
+            row.className = "task";
+            row.append(el("b", "", artifact.name));
+            row.append(el("div", "muted small", "Artifact ID " + artifact.id + " · " + Math.max(1, Math.round((artifact.size_in_bytes || 0) / 1024)) + " KB · SHA-256 " + String(artifact.digest || "ไม่ระบุ").replace(/^sha256:/, "").slice(0, 16) + "…"));
+            row.append(el("div", "muted small", "สร้าง " + (artifact.created_at ? new Date(artifact.created_at).toLocaleString() : "ไม่ระบุ") + " · หมดอายุ " + (artifact.expires_at ? new Date(artifact.expires_at).toLocaleString() : "ไม่ระบุ")));
+            const link = document.createElement("a");
+            link.href = latest.html_url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "เปิด Run เพื่อดาวน์โหลด Artifact ↗";
+            row.append(link);
+            evidence.append(row);
+          }
+        } catch (artifactError) {
+          evidence.append(el("p", "muted small", "ตรวจ Artifact ไม่สำเร็จ: " + artifactError.message));
+        }
+      }
+      if (failureAnalysis) {
+        failureAnalysis.replaceChildren();
+        const failedJobs = jobList.filter(job => job.conclusion === "failure");
+        if (!failedJobs.length) {
+          const note = data.status !== "completed" ? "Run ยังไม่เสร็จ จึงยังสรุปขั้นตอนล้มเหลวไม่ได้" : data.conclusion === "success" ? "ไม่พบ Job ที่ล้มเหลวใน Run นี้" : "ไม่พบรายละเอียด Job ที่ล้มเหลวเพียงพอสำหรับวิเคราะห์";
+          failureAnalysis.append(el("p", "muted small", note));
+        } else {
+          for (const job of failedJobs) {
+            const row = document.createElement("div");
+            row.className = "task";
+            row.append(el("b", "", job.name + " · Job ล้มเหลว"));
+            const failedSteps = (job.steps || []).filter(step => step.conclusion === "failure");
+            const clue = failedSteps.length ? failedSteps.map(step => step.name).join(" · ") : "ไม่พบ step conclusion ที่ชัดเจน";
+            row.append(el("div", "muted small", "ขั้นตอนที่รายงานว่าล้มเหลว: " + clue));
+            const link = document.createElement("a");
+            link.href = job.html_url || latest.html_url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "เปิด Job Logs เพื่อตรวจสาเหตุ ↗";
+            row.append(link);
+            failureAnalysis.append(row);
+          }
+          failureAnalysis.append(el("p", "muted small", "ชื่อ Step เป็นเบาะแสจาก GitHub Actions ไม่ใช่ Root Cause ที่ยืนยันแล้ว ต้องตรวจ Log ก่อนสรุปสาเหตุ"));
+        }
+      }
+
       if (data.name.toLowerCase().includes("universe ai tests") && data.branch === "main" && data.status === "completed") {
         window.dispatchEvent(new CustomEvent("universe:ci-result", {
           detail: {
