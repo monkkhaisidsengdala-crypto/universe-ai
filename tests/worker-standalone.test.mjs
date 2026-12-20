@@ -911,3 +911,23 @@ test("knowledge approval remains available when version migration is not applied
   assert.equal(body.versionCreated,false);
   assert.equal(body.versioningUnavailable,true);
 });
+
+
+test("knowledge version diff reports changed fields without modifying snapshots", async () => {
+  const db={prepare(sql){assert.match(sql,/FROM knowledge_versions/);return{bind(...values){assert.deepEqual(values,["knowledge-1",1,2]);return{all:async()=>({results:[
+    {version:1,title:"Old title",content:"Same content",status:"approved"},
+    {version:2,title:"New title",content:"Same content",status:"approved"}
+  ]})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/diff?id=knowledge-1&from=1&to=2",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.changed,true);
+  assert.deepEqual(body.changes.map(x=>x.field),["title"]);
+  assert.equal(body.readOnly,true);
+});
+
+test("knowledge version diff validates version numbers", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/diff?id=x&from=0&to=2",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"INVALID_VERSION_RANGE");
+});
