@@ -67,7 +67,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <div class="ai-command-actions">
 <button type="button" class="btn primary" id="aiCommandSend">ส่งคำสั่งให้ AI</button>
 <button type="button" class="btn" id="aiCommandPlanButton">วิเคราะห์และสร้างแผน</button>
-<button type="button" class="btn" id="aiCommandVoice">พูดคำสั่ง</button>
+<select id="aiCommandVoiceLanguage" aria-label="ภาษาสำหรับการพูด" style="padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)"><option value="th-TH">เสียงภาษาไทย</option><option value="en-US">English</option><option value="hi-IN">हिन्दी</option></select><button type="button" class="btn" id="aiCommandVoice">พูดคำสั่ง</button>
 <button type="button" class="btn" id="aiCommandClear">ล้างบทสนทนา</button>
 </div>
 <div class="small muted" style="margin-top:8px">Enter = ส่ง · Shift+Enter = ขึ้นบรรทัดใหม่ · การใช้เสียงขึ้นอยู่กับการรองรับของเบราว์เซอร์และการอนุญาตไมโครโฟน</div>
