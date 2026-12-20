@@ -61,7 +61,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "3.5.0");
+    assert.equal(body.version, "3.6.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
