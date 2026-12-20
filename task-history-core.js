@@ -5,6 +5,18 @@ const clean = (v, n) => String(v ?? "").trim().slice(0, n);
 export function archiveTasks(tasks, archive, ids, { reason = "deleted", at = new Date().toISOString() } = {}) {
   if (!Array.isArray(tasks) || !Array.isArray(archive) || !Array.isArray(ids)) return { valid:false, reason:"ข้อมูลรายการงานไม่ถูกต้อง" };
   const wanted = new Set(ids.slice(0, MAX_ACTIVE_TASKS));
+  // Archive downstream dependents too, preventing active tasks from retaining missing dependencies.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const task of tasks) {
+      if (wanted.has(task.id)) continue;
+      if (Array.isArray(task.dependsOn) && task.dependsOn.some(dep => wanted.has(dep))) {
+        wanted.add(task.id);
+        changed = true;
+      }
+    }
+  }
   const removed = tasks.filter(t => wanted.has(t.id));
   const remaining = tasks.filter(t => !wanted.has(t.id));
   if (!removed.length) return { valid:true, tasks:remaining, archive:archive.slice(-MAX_ARCHIVED_TASKS), archived:0 };
@@ -17,6 +29,7 @@ export function restoreArchivedTask(tasks, archive, id) {
   const byId = new Map(archive.filter(e => e?.task?.id).map(e => [e.task.id,e.task]));
   if (!byId.has(id)) return { valid:false, reason:"ไม่พบงานในถังงานที่ลบ" };
   const active = new Set(tasks.map(t => t.id));
+  if (active.has(id)) return { valid:false, reason:"งานนี้อยู่ในรายการปัจจุบันแล้ว" };
   const restoring = new Map(), visiting = new Set();
   function include(taskId) {
     if (active.has(taskId) || restoring.has(taskId)) return true;
