@@ -56,7 +56,7 @@ npx wrangler d1 migrations list universe-ai-memory --remote
 
 These commands are operational examples, **not an instruction to run now**. Use them only after Phase 0–1 are signed off and the pending list has been independently reviewed. Wrangler applies pending migrations in numeric order and records their names in `d1_migrations`; it does not provide a safe single-file apply option for this sequence. Stop if any migration other than 0007–0009 is pending, if an earlier migration is unrecorded, or if the live schema suggests any of these migrations was manually/partially applied. Migration 0008 is non-idempotent; do not retry it blindly.
 
-After the apply operation, capture the command output and verify that the D1 migration ledger records the exact filenames `0007_approval_gateway.sql`, `0008_patch_bound_approvals.sql`, and `0009_approval_audit_hash_chain.sql`. Then query the resulting schema. Never manually insert bookkeeping rows to manufacture provenance.
+After the apply operation, capture the command output and verify that the D1 migration ledger records the exact filenames `0007_approval_gateway.sql`, `0008_patch_bound_approvals.sql`, and `0009_approval_audit_hash_chain.sql`. Confirm with a read-only query: `SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql') ORDER BY name;` The result must contain all three names. Then query the resulting schema. Never manually insert bookkeeping rows to manufacture provenance.
 
 ## Phase 3 — verify schema readiness
 
