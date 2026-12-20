@@ -1478,7 +1478,7 @@ test("approval review is single-use and replay cannot execute an action", async 
   let batchCalls=0;
   const batches=[];
   const db={
-    prepare(sql){return {bind(...values){return {sql,values};}};},
+    prepare(sql){return {bind(...values){return {sql,values,first:async()=>({scope:"cloudflare.deploy",base_commit_sha:null,target_branch:null})};}};},
     async batch(items){
       batchCalls++;
       batches.push(items);
