@@ -1,0 +1,7 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildArchitectureFixPlan,formatArchitectureFixPlan} from "../architecture-fix-plan-core.js";
+test("creates bounded actionable plan for recognized risks",()=>{const p=buildArchitectureFixPlan({risks:[{id:"unmatched-api",severity:"high",title:"API missing",detail:"/api/x",evidence:["index.js:2"]}]},[{path:"index.js",content:""}]);assert.equal(p.planCount,1);assert.deepEqual(p.plans[0].targetFiles,["index.js"]);assert.equal(p.plans[0].autoApply,false);assert.equal(p.plans[0].approvalRequired,true);});
+test("does not invent patches or handle unknown risk codes",()=>{const p=buildArchitectureFixPlan({risks:[{id:"unknown",severity:"low",title:"x"},{id:"database-migrations-unverified",severity:"medium",title:"migration",detail:"missing"}]});assert.equal(p.planCount,1);assert.equal(p.plans[0].patchDraft.format,"proposal-only");assert.match(p.plans[0].patchDraft.content,/ไม่สร้าง SQL/);});
+test("formats clear validation and approval gates",()=>{const p=buildArchitectureFixPlan({risks:[{id:"upstream-timeout-unverified",severity:"low",title:"timeout",detail:"fetch"}]});const out=formatArchitectureFixPlan(p);assert.match(out,/Validation:/);assert.match(out,/Auto apply: no/);});
+test("empty report returns empty safe plan",()=>{const p=buildArchitectureFixPlan({risks:[]});assert.equal(p.planCount,0);assert.match(formatArchitectureFixPlan(p),/Plans: 0/);});

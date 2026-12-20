@@ -1,6 +1,7 @@
 import { buildArchitectureMap, formatArchitectureMap } from "./architecture-map-core.js";
 import { traceArchitectureFlows, formatArchitectureFlows } from "./architecture-flow-core.js";
 import { assessArchitectureRisks, formatArchitectureRisks } from "./architecture-risk-core.js";
+import { buildArchitectureFixPlan, formatArchitectureFixPlan } from "./architecture-fix-plan-core.js";
 (() => {
   const button=document.getElementById("architectureMapRun"),output=document.getElementById("architectureMapOutput"),status=document.getElementById("architectureMapStatus");
   if(!button||!output||!status)return;
@@ -22,7 +23,8 @@ import { assessArchitectureRisks, formatArchitectureRisks } from "./architecture
       const report=buildArchitectureMap({repositoryPaths:paths,sources});
       const flow=traceArchitectureFlows(sources);
       const risks=assessArchitectureRisks(flow,sources,paths);
-      output.textContent=formatArchitectureMap(report)+"\n\n"+formatArchitectureFlows(flow)+"\n\n"+formatArchitectureRisks(risks);
+      const fixPlan=buildArchitectureFixPlan(risks,sources);
+      output.textContent=formatArchitectureMap(report)+"\n\n"+formatArchitectureFlows(flow)+"\n\n"+formatArchitectureRisks(risks)+"\n\n"+formatArchitectureFixPlan(fixPlan);
       status.textContent="สำเร็จ · "+report.totalFiles+" files · "+flow.matchedRoutes+" API matched · "+risks.counts.high+" high / "+risks.counts.medium+" medium risks";
     }catch(error){output.textContent="สร้างแผนผังไม่สำเร็จ: "+(error.message||error);status.textContent="เกิดข้อผิดพลาด";}
     finally{button.disabled=false;}
