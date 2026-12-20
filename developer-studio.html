@@ -151,7 +151,7 @@ async function loadPerformance(){
  setText('metricTrend',trend==='regression_detected'?'พบ Regression':trend==='improving'?'ดีขึ้น':trend==='stable_or_mixed'?'คงที่/ผสม':'ข้อมูลยังไม่พอ');
  setText('metricSamples','ตัวอย่าง '+(p.sampleCount||0)+' รายการ · P95 '+fmt(p.percentilesMs?.p95));
 }
-Promise.allSettled([loadLiveStatus(),loadPerformance(),githubOps()]).then(results=>{
+Promise.allSettled([loadLiveStatus(),loadPerformance()]).then(results=>{
  if(results.some(item=>item.status==='rejected')){const state=document.getElementById('liveState');if(state&&state.textContent==='กำลังเชื่อมต่อ API…'){state.textContent='เชื่อมต่อ API ไม่ครบ';state.className='status wait'};setText('liveUpdated','ตรวจ API แล้วบางส่วนไม่พร้อม · '+new Date().toLocaleString())}
 });
 </script>
@@ -220,6 +220,7 @@ async function githubOps(){
  const list=document.getElementById('githubPrList');if(list){list.replaceChildren();if(!prs.length){list.textContent='ไม่มี Pull Request ที่เปิดอยู่';}else prs.forEach(pr=>{const row=document.createElement('div');row.className='task';const line=document.createElement('div');line.className='rowline';const link=document.createElement('a');link.href=pr.html_url;link.target='_blank';link.rel='noopener';link.textContent='#'+pr.number+' · '+pr.title;const status=document.createElement('span');status.className='status '+(pr.draft?'wait':'todo');status.textContent=pr.draft?'Draft':'Open';line.append(link,status);row.append(line);const meta=document.createElement('p');meta.className='muted small';meta.textContent='อัปเดต '+new Date(pr.updated_at).toLocaleString()+' · '+pr.head.ref;row.append(meta);list.append(row);});}
  return {sha,checks:runs,prs};
 }
+githubOps().catch(error=>{const state=document.getElementById('githubOpsState');if(state){state.textContent='โหลด GitHub ไม่สำเร็จ';state.className='status bad'}const updated=document.getElementById('githubOpsUpdated');if(updated)updated.textContent=error.message});
 async function metrics(){
  const data=await getJson(API+'/api/performance/metrics?limit=100');
  if(!data.success)throw new Error(data.error||'Metrics API unavailable');
