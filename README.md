@@ -162,3 +162,4 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 - `docs/PLUGIN_DEVELOPMENT.md` documents how to review and contribute third-party developer tools and skill packages.
 - Submitted plugins remain `pending_review`. The registry does not download, install, dynamically import, or execute third-party code.
 - A catalog entry is not an active integration. Runtime adapters, scoped authorization, sandboxing, and live health checks are required before claiming a connector is operational.
+- `skill-package-engine.js` validates portable skill instruction packages as untrusted proposals; skills cannot grant tool permissions or execute scripts. See `docs/PLUGIN_DEVELOPMENT.md`.
