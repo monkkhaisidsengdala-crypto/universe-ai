@@ -380,6 +380,11 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
   };
 }
 
+function selectOutputTokenBudget({ taskType = "general", complexity = "standard" } = {}) {
+  if (complexity === "deep") return 2048;
+  return ["engineering", "research", "planning", "analysis"].includes(taskType) ? 1536 : 1024;
+}
+
 function buildAdaptiveStrategy({ taskType = "general", complexity = "standard", knowledgeCount = 0, personalMemoryCount = 0, historyCount = 0 } = {}) {
   const mode = complexity === "deep" ? "deep_analysis"
     : taskType === "research" ? "evidence_first"
@@ -503,7 +508,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "4.6.0";
+const VERSION = "4.7.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -973,6 +978,7 @@ async function handleChat(request, env, requestId) {
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:memories.length,personalMemoryCount:personalMemories.length,historyCount:cognition.history.length});
   const contextIntelligence = buildContextIntelligence({knowledge:memories,personalMemories,history:cognition.history});
   const evidenceSources = describeEvidence(memories);
+  const outputTokenBudget = selectOutputTokenBudget({ taskType:cognition.taskType, complexity:cognition.complexity });
   const skillInstructions = cognition.skillContext.instructions.join("\n");
   const personalMemoryBlock = personalMemories.length
     ? "\n\nความทรงจำระยะยาวที่ผู้ใช้บันทึกไว้โดยสมัครใจ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
@@ -1023,7 +1029,7 @@ async function handleChat(request, env, requestId) {
       body:JSON.stringify({
         systemInstruction:{ parts:[{ text:"คุณคือ Universe AI ผู้ช่วย AI อิสระที่ใช้โมเดล Gemini เป็นเครื่องมือภาษา ไม่ใช่ผลิตภัณฑ์ของ Google โดยตรง ทำหน้าที่เป็นผู้ช่วยคิดวิเคราะห์อย่างเป็นระบบ: เข้าใจเจตนาและบริบทก่อนตอบ เลือกวิธีคิดตามประเภทงาน แยกข้อเท็จจริงจากข้อสันนิษฐาน ตรวจความสอดคล้องของคำตอบ ระบุความไม่แน่นอนเมื่อจำเป็น และเสนอขั้นตอนที่ตรวจสอบได้ ห้ามแต่งแหล่งอ้างอิงหรืออ้างว่าทำสิ่งที่ยังไม่ได้ทำ ไม่เปิดเผย chain-of-thought ภายใน แต่สามารถสรุปเหตุผลและข้อสรุปที่ตรวจสอบได้ ตอบภาษาของผู้ใช้ สุภาพ ชัดเจน และไม่กล่าวอ้างว่ามีสติหรือความรู้สึก" }] },
         contents,
-        generationConfig:{ temperature:0.5, maxOutputTokens:2048 }
+        generationConfig:{ temperature:0.5, maxOutputTokens:outputTokenBudget }
       }),
       signal: AbortSignal.timeout(25000)
     });
@@ -1059,6 +1065,7 @@ async function handleChat(request, env, requestId) {
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
+    generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"task_adaptive" },
     reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     evidenceSources, evidenceAssessment, evidenceFreshness,
     review
