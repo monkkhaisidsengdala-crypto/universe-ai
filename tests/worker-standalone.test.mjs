@@ -34,6 +34,9 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   assert.ok(body.features.includes("Core Planning API"));
   assert.ok(body.features.includes("Context Intelligence"));
   assert.ok(body.features.includes("Relevance Confidence Scoring"));
+  assert.ok(body.features.includes("Self-Evaluation Diagnostics"));
+  assert.ok(body.features.includes("Context Trust Boundaries"));
+  assert.ok(body.features.includes("Strict Input Length Validation"));
 });
 
 test("feedback summary returns aggregate-only diagnostics", async () => {
