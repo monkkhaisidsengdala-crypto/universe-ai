@@ -39,7 +39,7 @@ jobs:
       - name: Find previous security evidence for this pull request
         if: github.event_name == 'pull_request' && matrix.node-version == 22
         id: prior-evidence
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const prNumber = context.payload.pull_request.number;
@@ -116,7 +116,7 @@ jobs:
       - name: Collect exact workflow run and matrix job results
         env:
           TEST_MATRIX_RESULT: ${{ needs.test.result }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const run = await github.rest.actions.getWorkflowRun({
