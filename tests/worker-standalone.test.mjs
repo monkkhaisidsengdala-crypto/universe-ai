@@ -28,9 +28,10 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "3.5.0");
+  assert.equal(body.version, "3.6.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
+  assert.ok(body.features.includes("Core Planning API"));
 });
 
 test("feedback summary returns aggregate-only diagnostics", async () => {
@@ -119,4 +120,34 @@ test("authorized reviewer can approve pending knowledge", async () => {
   assert.equal(update.values[0],"approved");
   assert.equal(update.values[1],"test-knowledge-id");
   assert.equal(update.values[2],"pending_review");
+});
+ 
+test("core planning API returns a deterministic plan without calling Gemini", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนโครงการ Universe AI"})
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"3.6.0");
+  assert.equal(body.taskType,"planning");
+  assert.equal(body.requiresModelCall,false);
+  assert.ok(Array.isArray(body.reasoningPlan));
+  assert.ok(body.reasoningPlan.length >= 3);
+  assert.ok(Array.isArray(body.qualityChecklist));
+});
+
+test("core planning API validates empty and malformed requests", async () => {
+  const empty = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:" "})
+  }), {});
+  assert.equal(empty.status,400);
+  assert.equal((await empty.json()).error,"EMPTY_MESSAGE");
+
+  const malformed = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:"{"
+  }), {});
+  assert.equal(malformed.status,400);
+  assert.equal((await malformed.json()).error,"INVALID_JSON");
 });
