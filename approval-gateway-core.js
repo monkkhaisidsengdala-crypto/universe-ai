@@ -14,7 +14,7 @@ export function validateApprovalRequest(input={}) {
   if(!/^[a-f0-9]{64}$/.test(patchSha256))return {success:false,error:"INVALID_PATCH_DIGEST",message:"ต้องระบุ SHA-256 digest ของ Patch"};
   if(!/^[a-f0-9]{40}$/.test(baseCommitSha))return {success:false,error:"INVALID_BASE_COMMIT",message:"ต้องระบุ Base Commit SHA เต็ม 40 ตัวอักษร"};
   if(!/^[A-Za-z0-9._/-]{1,200}$/.test(branch)||branch.startsWith("/")||branch.endsWith("/")||branch.includes(".."))return {success:false,error:"INVALID_TARGET_BRANCH",message:"Branch ไม่ถูกต้อง"};
-  if(!files.length||files.length>100||files.some(x=>!x||x.length>240||x.startsWith("/")||x.split("/").includes("..")))return {success:false,error:"INVALID_PATCH_FILES",message:"ต้องระบุรายการไฟล์ Patch ที่ถูกต้อง 1–100 ไฟล์"};
+  if(!files.length||files.length>100||files.some(x=>!x||x.length>240||x.startsWith("/")||x.includes("\\")||/[\u0000-\u001f]/.test(x)||x.split("/").some(part=>!part||part==="."||part==="..")))return {success:false,error:"INVALID_PATCH_FILES",message:"ต้องระบุรายการไฟล์ Patch ที่ถูกต้อง 1–100 ไฟล์"};
   Object.assign(request,{patchSha256,baseCommitSha,branch,files});
  }
  return {success:true,request};
