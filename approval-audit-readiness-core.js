@@ -119,13 +119,19 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
 
   try {
     const head = await db.prepare("SELECT id, sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").first();
+    const headCount = await db.prepare("SELECT COUNT(*) AS count FROM approval_audit_chain_head").first();
+    const entryCount = await db.prepare("SELECT COUNT(*) AS count FROM approval_audit_chain_entries").first();
     const genesis = "0".repeat(64);
-    const valid = Boolean(head && head.id === "global" && Number(head.sequence) === 0 && head.head_hash === genesis);
+    const valid = Boolean(
+      head && head.id === "global" && Number(head.sequence) === 0 && head.head_hash === genesis &&
+      headCount && Number(headCount.count) === 1 &&
+      entryCount && Number(entryCount.count) === 0
+    );
     add("chain_genesis", valid, valid
-      ? "Empty chain has the expected genesis head"
-      : "Expected a single global genesis head at sequence 0; do not auto-repair");
+      ? "Exactly one global genesis head exists and the chain has no entries"
+      : "Expected exactly one global genesis head at sequence 0 and zero chain entries; do not auto-repair");
   } catch {
-    add("chain_genesis", false, "Could not read the chain genesis head");
+    add("chain_genesis", false, "Could not verify the complete empty-chain genesis state");
   }
 
   const ready = checks.every(check => check.passed);
