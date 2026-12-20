@@ -1536,6 +1536,52 @@ test("approval review is single-use and replay cannot execute an action", async 
 });
 
 
+test("approval rejection audit retains exact patch metadata without executing actions", async () => {
+  let batchCalls=0;
+  let auditDetails;
+  const db={
+    prepare(sql){return {bind(...values){return {sql,values,first:async()=>({scope:"github.repository.write",base_commit_sha:"c".repeat(40),target_branch:"main",patch_sha256:"d".repeat(64),files_json:JSON.stringify(["src/rejected.js"])})};}};},
+    async batch(items){
+      batchCalls++;
+      auditDetails=JSON.parse(items[1].values[3]);
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/approvals/review",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-rejected",decision:"reject",reviewReason:"Patch does not meet policy"})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"rejected");
+  assert.equal(body.executionEnabled,false);
+  assert.equal(body.actionExecuted,false);
+  assert.equal(batchCalls,1);
+  assert.equal(auditDetails.scope,"github.repository.write");
+  assert.equal(auditDetails.patchSha256,"d".repeat(64));
+  assert.equal(auditDetails.baseCommitSha,"c".repeat(40));
+  assert.equal(auditDetails.branch,"main");
+  assert.deepEqual(auditDetails.files,["src/rejected.js"]);
+});
+
+test("approval review fails closed when stored patch file metadata is malformed", async () => {
+  let batchCalls=0;
+  const db={
+    prepare(){return {bind(){return {first:async()=>({scope:"github.repository.write",base_commit_sha:"e".repeat(40),target_branch:"main",patch_sha256:"f".repeat(64),files_json:"not-json"})};}};},
+    async batch(){batchCalls++;return [{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/approvals/review",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-corrupt",decision:"reject",reviewReason:"Reject malformed metadata"})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,"APPROVAL_GATEWAY_FAILED");
+  assert.equal(batchCalls,0);
+});
+
 test("approval gateway rejects unsafe patch paths before approval metadata is accepted", async () => {
   const {validateApprovalRequest}=await import("../approval-gateway-core.js");
   const base={
