@@ -31,5 +31,6 @@ test("tracks evidence and progress events without mutating input",()=>{
  const changed=transitionProgressTask(original,"a","done",{evidence:"CI run #402 passed"});
  assert.equal(original[0].status,"todo");
  assert.equal(changed.tasks[0].evidence.length,1);
- assert.equal(changed.tasks.progressEvents.length,1);
+ assert.equal(changed.tasks[0].history.length,1);
+ assert.equal(changed.tasks[0].history[0].to,"done");
 });

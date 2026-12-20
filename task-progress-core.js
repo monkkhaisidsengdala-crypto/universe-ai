@@ -17,7 +17,7 @@ export function createProgressTasks(items = [], { createdAt = new Date().toISOSt
     const dependsOn = Array.isArray(item.dependsOn) ? [...new Set(item.dependsOn.map(value => clean(value, 80)).filter(Boolean))].slice(0, MAX_PROGRESS_TASKS) : [];
     if (!id || !title || ids.has(id)) return { valid: false, reason: "รหัสงานซ้ำหรือไม่มีชื่อ/รหัสงาน" };
     ids.add(id);
-    tasks.push({ id, title, status: "todo", dependsOn, evidence: [], blocker: null, createdAt: clean(createdAt, 40), updatedAt: clean(createdAt, 40) });
+    tasks.push({ id, title, status: "todo", dependsOn, evidence: [], history: [], blocker: null, createdAt: clean(createdAt, 40), updatedAt: clean(createdAt, 40) });
   }
   const known = new Set(tasks.map(task => task.id));
   if (tasks.some(task => task.dependsOn.includes(task.id) || task.dependsOn.some(id => !known.has(id)))) {
@@ -57,8 +57,7 @@ export function transitionProgressTask(tasks, taskId, nextStatus, { evidence = "
   if (nextStatus === "done") changed.evidence = [...(Array.isArray(current.evidence) ? current.evidence : []), { summary: clean(evidence, MAX_PROGRESS_EVIDENCE), recordedAt: timestamp }].slice(-10);
   changed.blocker = nextStatus === "blocked" ? clean(reason, 300) : null;
   updated[index] = changed;
-  const events = updated.progressEvents ? updated.progressEvents.slice(-MAX_PROGRESS_EVENTS + 1) : [];
-  updated.progressEvents = [...events, { taskId, from: current.status, to: nextStatus, at: timestamp, evidence: nextStatus === "done" ? clean(evidence, MAX_PROGRESS_EVIDENCE) : "", reason: nextStatus === "blocked" ? clean(reason, 300) : "" }];
+  changed.history = [...(Array.isArray(current.history) ? current.history : []), { from: current.status, to: nextStatus, at: timestamp, evidence: nextStatus === "done" ? clean(evidence, MAX_PROGRESS_EVIDENCE) : "", reason: nextStatus === "blocked" ? clean(reason, 300) : "" }].slice(-MAX_PROGRESS_EVENTS);
   return { valid: true, tasks: updated };
 }
 
