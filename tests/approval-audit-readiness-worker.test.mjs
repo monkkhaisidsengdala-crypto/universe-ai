@@ -17,6 +17,7 @@ function database() {
       if(sql==="SELECT 1 AS ok") return {first:async()=>({ok:1})};
       if(sql.includes("sqlite_master")) return {all:async()=>({results:[
         ...Object.keys(columns).map(name=>({type:"table",name})),
+        {type:"table",name:"d1_migrations"},
         ...triggers.map(name=>({type:"trigger",name})),
         ...indexes.map(name=>({type:"index",name}))
       ]})};
@@ -24,6 +25,7 @@ function database() {
         const table=sql.match(/"([^"]+)"/)?.[1];
         return {all:async()=>({results:(columns[table]||[]).map(name=>({name}))})};
       }
+      if(sql.includes("FROM d1_migrations")) return {all:async()=>({results:["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql"].map(name=>({name}))})};
       if(sql.includes("approval_audit_chain_head")) return {first:async()=>({id:"global",sequence:0,head_hash:"0".repeat(64)})};
       throw new Error("unexpected query "+sql);
     }
