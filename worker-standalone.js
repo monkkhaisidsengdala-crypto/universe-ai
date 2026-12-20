@@ -1,4 +1,4 @@
-/* Universe AI Worker 5.1.0 — standalone bundle. */
+/* Universe AI Worker 5.3.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -523,7 +523,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "5.2.0";
+const VERSION = "5.3.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
