@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { reviewUnifiedPatch } from "../code-review-core.js";
 import { analyzePatchImpact } from "../patch-impact-core.js";
 import { buildSecurityReport, compareSecurityReports, renderSecurityReportMarkdown } from "../security-intelligence-core.js";
@@ -17,9 +18,26 @@ try {
 }
 const result = reviewUnifiedPatch(patch);
 const impact = analyzePatchImpact(patch);
+const moduleReportPath = process.env.MODULE_REPORT_JSON || "module-dependency-report.json";
+const moduleRun = spawnSync(process.execPath, ["scripts/analyze-module-dependencies.mjs"], {
+  encoding: "utf8",
+  env: { ...process.env, CHANGED_FILES: impact.files.join("\\n"), MODULE_REPORT_JSON: moduleReportPath }
+});
+if (moduleRun.status !== 0) {
+  console.error("Module dependency analysis failed:", (moduleRun.stderr || moduleRun.stdout || "").slice(0, 2000));
+  process.exit(1);
+}
+let moduleImpact = null;
+try {
+  moduleImpact = JSON.parse(readFileSync(moduleReportPath, "utf8"));
+} catch (error) {
+  console.error("Module dependency report unavailable:", error.message);
+  process.exit(1);
+}
 const report = buildSecurityReport({
   impact,
   review: result,
+  moduleImpact,
   metadata: {
     commit: process.env.GITHUB_SHA || "local",
     pullRequest: process.env.GITHUB_PR_NUMBER || null,
@@ -43,6 +61,8 @@ writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\\n", { mode: 0
 writeFileSync(reportMarkdownPath, renderSecurityReportMarkdown(report, comparison), { mode: 0o600 });
 console.log(`Security report artifacts written: ${reportJsonPath}, ${reportMarkdownPath}`);
 console.log(`Impact estimate: ${impact.level.toUpperCase()} (${impact.score}/100) · files=${impact.files.length} · +${impact.addedLines}/-${impact.deletedLines}`);
+console.log(`Module impact: ${moduleImpact.risk} · impacted dependents=${moduleImpact.impactedCount} · graph=${moduleImpact.graphSummary.files} files/${moduleImpact.graphSummary.edges} edges`);
+for (const file of moduleImpact.impactedDependents) console.log(`[DEPENDENT] ${file}`);
 for (const category of impact.categories) {
   console.log(`[IMPACT] ${category.label}: ${category.files.join(", ")}`);
 }
