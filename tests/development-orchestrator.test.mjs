@@ -51,3 +51,32 @@ test("summarizes progress without claiming deployment", () => {
     nextStage: "planning", nextTitle: "วางแผนและกำหนดขอบเขต", status: "ready"
   });
 });
+
+import { applyAutomatedWorkflowEvidence } from "../development-orchestrator-core.js";
+
+test("automated evidence advances only its matching ready stage", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "automated gates" }).workflow;
+  const wrong = applyAutomatedWorkflowEvidence(workflow, {
+    type: "code-review", success: true, summary: "Review completed"
+  });
+  assert.equal(wrong.valid, false);
+  const plan = completeDevelopmentStage(workflow, "planning", "Plan reviewed").workflow;
+  const tasks = completeDevelopmentStage(plan, "task-breakdown", "Tasks created").workflow;
+  const implementation = completeDevelopmentStage(tasks, "implementation", "Code proposal ready").workflow;
+  const patch = applyAutomatedWorkflowEvidence(implementation, {
+    type: "patch-validation", success: true, summary: "Unified diff structure passed"
+  });
+  assert.equal(patch.valid, true);
+  assert.equal(patch.workflow.stages[3].status, "done");
+  assert.equal(patch.workflow.stages[4].status, "ready");
+});
+
+test("failed or unsupported automated evidence never advances a stage", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "automated gates" }).workflow;
+  assert.equal(applyAutomatedWorkflowEvidence(workflow, {
+    type: "patch-validation", success: false, summary: "Patch invalid"
+  }).valid, false);
+  assert.equal(applyAutomatedWorkflowEvidence(workflow, {
+    type: "unknown", success: true, summary: "Something passed"
+  }).valid, false);
+});
