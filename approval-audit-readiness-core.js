@@ -89,12 +89,11 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     const appliedNames = new Set(applied.map(item => item.name));
     const missing = REQUIRED_MIGRATIONS.filter(name => !appliedNames.has(name));
     add("migration_provenance", missing.length === 0,
-      missing.length ? "D1 migration ledger is missing: " + missing.join(", ") : "D1 migration ledger records migrations 0007-0009");
+      missing.length ? "D1 migration ledger is missing: " + missing.join(", ") : "D1 migration ledger records all required migrations 0007-0010");
   } catch {
     add("migration_provenance", false, "D1 migration ledger is unavailable; schema shape alone does not prove migration application");
   }
 
-  const objectSet = new Set(objects.map(item => item.name));
   for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
     const exists = objects.some(item => item.type === "table" && item.name === table);
     if (!exists) {
