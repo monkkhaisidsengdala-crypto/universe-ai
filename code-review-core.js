@@ -12,6 +12,8 @@ const RULES = [
 ];
 const TEST_PATH = /(^|\/)(?:tests?|__tests__)(\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 const CONFIG_PATH = /^(?:\.github\/workflows\/|migrations\/)|^(?:wrangler\.toml|package\.json)$/i;
+const MAX_REVIEW_PATCH_LENGTH = 256 * 1024;
+const MAX_REVIEW_PATCH_FILES = 50;
 
 export function reviewUnifiedPatch(input) {
   const patch = String(input ?? "");
@@ -23,7 +25,8 @@ export function reviewUnifiedPatch(input) {
   const sections = patch.split(/^diff --git /m).slice(1);
   if (!sections.length && patch.trim()) errors.push("ไม่พบ diff --git header");
   let addedLines = 0;
-  if (sections.length > MAX_REVIEW_PATCH_FILES) errors.push("Patch มีไฟล์มากกว่า 50 ไฟล์");\n  for (const section of sections.slice(0, MAX_REVIEW_PATCH_FILES)) {
+  if (sections.length > MAX_REVIEW_PATCH_FILES) errors.push("Patch มีไฟล์มากกว่า 50 ไฟล์");
+  for (const section of sections.slice(0, MAX_REVIEW_PATCH_FILES)) {
     const header = section.split("\n", 1)[0].match(/^a\/(.+) b\/(.+)$/);
     if (!header) continue;
     const filePath = header[2];
