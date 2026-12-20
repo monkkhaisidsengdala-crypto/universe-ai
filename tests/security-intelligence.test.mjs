@@ -92,3 +92,20 @@ test("includes ranked test gap candidates and suggested scenarios", () => {
   assert.match(markdown, /CRITICAL 80\/100/);
   assert.match(markdown, /authorization allow\/deny/);
 });
+
+test("records actual automated test execution in report and markdown", () => {
+  const report = buildSecurityReport({
+    impact: { score: 5, level: "low", files: ["src/core.js"] },
+    review: { validInput: true, verdict: "review", counts: { high: 0, medium: 0, low: 0 } },
+    testExecution: {
+      status: "passed", selectedTests: ["tests/core.test.mjs"], selectedStatus: "passed",
+      selectedExitCode: 0, fullSuiteStatus: "passed", fullSuiteExitCode: 0,
+      durationMs: 3210, truncated: false
+    }
+  });
+  assert.equal(report.testExecution.status, "passed");
+  assert.equal(report.testExecution.fullSuiteStatus, "passed");
+  const markdown = renderSecurityReportMarkdown(report);
+  assert.match(markdown, /Automated test execution/);
+  assert.match(markdown, /Full suite: passed/);
+});
