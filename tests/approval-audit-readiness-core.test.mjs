@@ -29,6 +29,7 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
         return { all: async () => ({ results: values.map(name => ({name})) }) };
       }
       if (sql.includes("FROM d1_migrations")) {
+        if (missing.includes("table:d1_migrations")) throw new Error("migration ledger missing");
         return { all: async () => ({ results: ["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql"].filter(name => !missing.includes("migration:" + name)).map(name => ({name})) }) };
       }
       if (sql.includes("approval_audit_chain_head")) {
@@ -80,6 +81,13 @@ test("readiness fails closed when migration provenance is missing", async () => 
   const result = await checkApprovalAuditChainReadiness(makeDb({missing:["migration:0008_patch_bound_approvals.sql"]}));
   assert.equal(result.ready, false);
   assert.ok(result.checks.some(check => check.name === "migration_provenance" && !check.passed));
+});
+
+test("readiness fails closed when the D1 migration ledger table is absent", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({missing:["table:d1_migrations"]}));
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "migration_provenance" && !check.passed));
+  assert.equal(result.activationAllowed, false);
 });
 
 test("readiness fails closed when D1 is unreachable", async () => {
