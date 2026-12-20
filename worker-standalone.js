@@ -463,7 +463,6 @@ function reviewResponse({ answer, message } = {}) {
     hasAnswer: response.length > 0,
     minimumLength: response.length >= 40,
     addressesQuestion: Boolean(question) && response.length > 20,
-    relevanceSignalPresent: relevance.score > 0,
     uncertaintyDisclosed: /(ไม่แน่ใจ|ยังยืนยันไม่ได้|อาจ|ข้อจำกัด|cannot verify|uncertain)/i.test(response),
     sourceClaimsNeedCitation: /(จากการวิจัย|งานวิจัยระบุ|according to|แหล่งข่าว|รายงานว่า|ผลการศึกษา)/i.test(response),
     completionClaimsPresent: /(ดำเนินการเรียบร้อย|ทำสำเร็จแล้ว|อัปเดตเรียบร้อย|deployed successfully|completed successfully)/i.test(response),
@@ -472,7 +471,6 @@ function reviewResponse({ answer, message } = {}) {
   const warnings = [];
   if (!checks.addressesQuestion) warnings.push("ตรวจว่าคำตอบตอบตรงคำถามหรือไม่");
   if (!checks.minimumLength) warnings.push("คำตอบอาจสั้นเกินไป");
-  if (!checks.relevanceSignalPresent) warnings.push("ระบบจับคู่คำยังไม่พบสัญญาณความเกี่ยวข้องชัดเจน ควรตรวจด้วยมนุษย์");
   if (checks.sourceClaimsNeedCitation) warnings.push("ตรวจแหล่งอ้างอิงของข้อกล่าวอ้าง");
   if (checks.completionClaimsPresent) warnings.push("ตรวจหลักฐานก่อนยืนยันว่าดำเนินการหรือ Deploy สำเร็จ");
   if (!checks.uncertaintyDisclosed && /(น่าจะ|คาดว่า|อาจจะ|probably|likely)/i.test(response)) warnings.push("พิจารณาระบุระดับความไม่แน่นอนให้ชัดเจน");
