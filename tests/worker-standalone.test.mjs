@@ -895,6 +895,48 @@ test("knowledge version history returns bounded ordered snapshots", async () => 
 });
 
 
+test("knowledge approval records the first version only when the snapshot insert succeeds", async () => {
+  let batchStatements=[];
+  const db={
+    prepare(sql){return{sql,bind(...values){return{sql,values};}};},
+    async batch(items){
+      batchStatements=items;
+      assert.equal(items.length,2);
+      assert.match(items[0].sql,/UPDATE knowledge SET status/);
+      assert.match(items[1].sql,/INSERT INTO knowledge_versions/);
+      assert.match(items[1].sql,/COALESCE\(MAX\(version\),0\)\+1/);
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
+    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"pending-item",action:"approve"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(batchStatements.length,2);
+  assert.equal(body.status,"approved");
+  assert.equal(body.versionCreated,true);
+  assert.equal(body.versioningUnavailable,false);
+});
+
+test("knowledge approval does not claim a version when snapshot insert creates no row", async () => {
+  const db={
+    prepare(sql){return{sql,bind(...values){return{sql,values};}};},
+    async batch(){return [{meta:{changes:1}},{meta:{changes:0}}];}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
+    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"pending-item",action:"approve"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"approved");
+  assert.equal(body.versionCreated,false);
+  assert.equal(body.versioningUnavailable,false);
+  assert.match(body.message,/ยังยืนยันการบันทึกเวอร์ชันไม่ได้/);
+});
+
 test("knowledge approval remains available when version migration is not applied", async () => {
   let approved=false;
   const db={
