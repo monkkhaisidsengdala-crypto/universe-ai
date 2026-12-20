@@ -253,6 +253,8 @@ export function recordAdaptivePlanAnalysis(workflow, result, recordedAt = new Da
     independentReadyTaskIds: cleanTaskIds(result.independentReadyTaskIds),
     retryRecommended: result.retryRecommended === true,
     approvalRequired: true,
+    reviewStatus: "pending",
+    reviewedAt: null,
     stateChanged: false,
     recordedAt: clean(recordedAt, 40)
   };
@@ -266,6 +268,50 @@ export function recordAdaptivePlanAnalysis(workflow, result, recordedAt = new Da
     },
     event
   };
+}
+
+
+export function reviewAdaptivePlanAnalysis(workflow, historyIndex, decision, reviewedAt = new Date().toISOString()) {
+  const history = Array.isArray(workflow?.adaptivePlanHistory) ? workflow.adaptivePlanHistory : [];
+  if (!Number.isInteger(historyIndex) || historyIndex < 0 || historyIndex >= history.length) {
+    return { valid: false, reason: "ไม่พบรายการวิเคราะห์ที่ต้องการตรวจสอบ" };
+  }
+  if (decision !== "approve" && decision !== "reject") {
+    return { valid: false, reason: "คำสั่งตรวจสอบไม่ถูกต้อง" };
+  }
+  const entry = history[historyIndex];
+  if ((entry.reviewStatus || "pending") !== "pending") {
+    return { valid: false, reason: "รายการนี้ผ่านการตรวจสอบแล้ว" };
+  }
+  const updated = history.map((item, index) => index === historyIndex
+    ? { ...item, reviewStatus: decision === "approve" ? "approved" : "rejected", reviewedAt: clean(reviewedAt, 40) }
+    : item);
+  return {
+    valid: true,
+    workflow: { ...workflow, adaptivePlanHistory: updated, updatedAt: clean(reviewedAt, 40) }
+  };
+}
+
+export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workflow) {
+  const base = prioritizeDevelopmentTasks(items);
+  const history = Array.isArray(workflow?.adaptivePlanHistory) ? workflow.adaptivePlanHistory.slice(-MAX_ADAPTIVE_HISTORY) : [];
+  const approved = history.filter(item => item.reviewStatus === "approved" && ADAPTIVE_FAILURE_CATEGORIES.has(item.failureCategory));
+  return base.map(item => {
+    const key = item.title.toLocaleLowerCase().replace(/\\s+/g, " ").trim();
+    const repeats = approved.filter(entry =>
+      clean(entry.failedTaskTitle, 160).toLocaleLowerCase().replace(/\\s+/g, " ").trim() === key
+    ).length;
+    const boost = repeats >= 2 ? Math.min(25, 10 + (repeats - 2) * 5) : 0;
+    const score = item.priorityScore + boost;
+    return {
+      ...item,
+      priorityScore: score,
+      priority: score >= 90 ? "high" : score >= 60 ? "medium" : "normal",
+      historySignal: repeats >= 2
+        ? "มีรายงานปัญหาซ้ำที่ผ่านการอนุมัติ " + repeats + " ครั้ง · ควรตรวจสอบ ไม่ใช่ข้อสรุปสาเหตุ"
+        : ""
+    };
+  }).sort((a, b) => b.priorityScore - a.priorityScore);
 }
 
 export function summarizeAdaptivePlanHistory(workflow) {
@@ -286,6 +332,7 @@ export function summarizeAdaptivePlanHistory(workflow) {
       indirectImpactCount: cleanTaskIds(item.indirectImpactTaskIds).length,
       independentReadyCount: cleanTaskIds(item.independentReadyTaskIds).length,
       retryRecommended: item.retryRecommended === true,
+      reviewStatus: item.reviewStatus === "approved" || item.reviewStatus === "rejected" ? item.reviewStatus : "pending",
       recordedAt: clean(item.recordedAt, 40)
     }))
   };

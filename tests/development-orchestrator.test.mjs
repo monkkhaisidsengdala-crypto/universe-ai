@@ -262,3 +262,46 @@ test("rejects malformed adaptive analysis and caps history at twenty entries", (
   assert.equal(current.adaptivePlanHistory.length, 20);
   assert.equal(summarizeAdaptivePlanHistory(current).total, 20);
 });
+
+
+import { reviewAdaptivePlanAnalysis, prioritizeDevelopmentTasksWithAdaptiveHistory } from "../development-orchestrator-core.js";
+
+test("only explicitly approved repeated failure records influence task priority", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "reviewed learning" }).workflow;
+  const report = {
+    valid: true, failedTaskId: "task-api", failedTaskTitle: "Build API",
+    failureCategory: "dependency", directImpactTaskIds: [], indirectImpactTaskIds: [],
+    independentReadyTaskIds: [], retryRecommended: false
+  };
+  for (let index = 0; index < 3; index++) {
+    const saved = recordAdaptivePlanAnalysis(workflow, report, "2026-12-20T13:10:0" + index + "Z");
+    workflow = saved.workflow;
+  }
+  let ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API", "Improve mobile UI"], workflow);
+  assert.equal(ranked.find(item => item.title === "Build API").historySignal, "");
+  for (let index = 0; index < 3; index++) {
+    const approved = reviewAdaptivePlanAnalysis(workflow, index, "approve", "2026-12-20T13:11:00Z");
+    assert.equal(approved.valid, true);
+    workflow = approved.workflow;
+  }
+  ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(["Build API", "Improve mobile UI"], workflow);
+  const api = ranked.find(item => item.title === "Build API");
+  assert.match(api.historySignal, /อนุมัติ 3 ครั้ง/);
+  assert.ok(api.priorityScore > 30);
+});
+
+test("rejected and pending history cannot change priority and review is one-time", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "review safeguards" }).workflow;
+  const saved = recordAdaptivePlanAnalysis(workflow, {
+    valid: true, failedTaskId: "task-ui", failedTaskTitle: "Improve mobile UI",
+    failureCategory: "unknown", directImpactTaskIds: [], indirectImpactTaskIds: [],
+    independentReadyTaskIds: [], retryRecommended: false
+  });
+  workflow = saved.workflow;
+  const rejected = reviewAdaptivePlanAnalysis(workflow, 0, "reject");
+  assert.equal(rejected.valid, true);
+  workflow = rejected.workflow;
+  assert.equal(reviewAdaptivePlanAnalysis(workflow, 0, "approve").valid, false);
+  const ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(["Improve mobile UI"], workflow);
+  assert.equal(ranked[0].historySignal, "");
+});

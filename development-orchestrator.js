@@ -1,4 +1,4 @@
-import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory } from "./development-orchestrator-core.js";
+import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory, reviewAdaptivePlanAnalysis, prioritizeDevelopmentTasksWithAdaptiveHistory } from "./development-orchestrator-core.js";
 import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLesson, searchApprovedDevelopmentLessons, summarizeDevelopmentMemory } from "./development-memory-core.js";
 import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE_KEY } from "./task-orchestrator-bridge-core.js";
 
@@ -66,10 +66,10 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้") + " · " + formatTaskProgressSummary(readTaskProgress());
     renderMemory();
     priorityNode.replaceChildren();
-    const prioritized = prioritizeDevelopmentTasks(workflow.planSteps);
+    const prioritized = prioritizeDevelopmentTasksWithAdaptiveHistory(workflow.planSteps, workflow);
     prioritized.forEach((task, index) => {
       const line = document.createElement("p"); line.className = "small muted";
-      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason;
+      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason + (task.historySignal ? " · " + task.historySignal : "");
       priorityNode.append(line);
     });
     const gateHistory = summarizeGateHistory(workflow);
@@ -83,10 +83,28 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     const adaptiveSummary = document.createElement("p"); adaptiveSummary.className = "small muted";
     adaptiveSummary.textContent = "วิเคราะห์ความล้มเหลว " + adaptiveHistory.total + " ครั้ง · ชั่วคราว " + adaptiveHistory.categories.transient + " · dependency " + adaptiveHistory.categories.dependency + " · ตั้งค่า " + adaptiveHistory.categories.configuration + " · ไม่ทราบ " + adaptiveHistory.categories.unknown;
     historyNode.append(adaptiveSummary);
-    adaptiveHistory.recent.forEach(item => {
+    const adaptiveEntries = (workflow.adaptivePlanHistory || []).slice(-20);
+    adaptiveEntries.forEach((entry, index) => {
+      const card = document.createElement("div"); card.className = "orchestrator-stage";
       const line = document.createElement("p"); line.className = "small muted";
-      line.textContent = "Adaptive · " + item.failedTaskTitle + " · ผลกระทบตรง " + item.directImpactCount + " / ต่อเนื่อง " + item.indirectImpactCount + " · งานอิสระ " + item.independentReadyCount + (item.retryRecommended ? " · เสนอพิจารณา retry" : " · เสนอวิเคราะห์สาเหตุ");
-      historyNode.append(line);
+      const reviewStatus = entry.reviewStatus || "pending";
+      line.textContent = "Adaptive · " + clean(entry.failedTaskTitle, 160) + " · " + entry.failureCategory + " · " + (reviewStatus === "approved" ? "อนุมัติแล้ว" : reviewStatus === "rejected" ? "ปฏิเสธแล้ว" : "รอตรวจสอบ");
+      card.append(line);
+      if (reviewStatus === "pending") {
+        card.append(button("อนุมัติให้ใช้เป็นสัญญาณจัดลำดับ", () => {
+          const reviewed = reviewAdaptivePlanAnalysis(workflow, (workflow.adaptivePlanHistory || []).length - adaptiveEntries.length + index, "approve");
+          if (!reviewed.valid) { setStatus(reviewed.reason, "bad"); return; }
+          workflow = reviewed.workflow; if (!save()) return; render();
+          setStatus("อนุมัติประวัติแล้ว · จะมีผลเฉพาะการจัดลำดับงานที่ตรงชื่อกัน", "ok");
+        }));
+        card.append(button("ปฏิเสธการนำไปใช้", () => {
+          const reviewed = reviewAdaptivePlanAnalysis(workflow, (workflow.adaptivePlanHistory || []).length - adaptiveEntries.length + index, "reject");
+          if (!reviewed.valid) { setStatus(reviewed.reason, "bad"); return; }
+          workflow = reviewed.workflow; if (!save()) return; render();
+          setStatus("ปฏิเสธประวัติแล้ว · จะไม่ใช้จัดลำดับงาน", "wait");
+        }));
+      }
+      historyNode.append(card);
     });
     health.blockers.forEach(blocker => {
       const line = document.createElement("p"); line.className = "small";
