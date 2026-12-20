@@ -32,3 +32,26 @@ test("approval binding rejects mismatched file inventory and unsafe paths",async
  const rejected=await verifyApprovalPatchBinding({patch:unsafe,patchSha256:digest(unsafe),files:["../example.js"]});
  assert.equal(rejected.error,"APPROVAL_PATCH_PATH_INVALID");
 });
+
+
+test("approval binding rejects malformed unified diff structure",async()=>{
+ const cases=[
+  patch.replace("@@ -1,1 +1,1 @@", "@@ -1,2 +1,1 @@"),
+  patch.replace("--- a/src/example.js\\n",""),
+  patch.replace("+const value = 2;\\n",""),
+  patch.replace("+const value = 2;", "not-a-diff-line"),
+  patch.replace("@@ -1,1 +1,1 @@", "@@@ -1,1 +1,1 @@@")
+ ];
+ for(const malformed of cases) {
+  const result=await verifyApprovalPatchBinding({patch:malformed,patchSha256:digest(malformed),files:["src/example.js"]});
+  assert.equal(result.success,false,malformed);
+  assert.equal(result.error,"APPROVAL_PATCH_FORMAT_INVALID",malformed);
+ }
+});
+
+test("approval binding accepts multiple well-formed file hunks",async()=>{
+ const multi=patch+patch.replaceAll("src/example.js","src/second.js");
+ const result=await verifyApprovalPatchBinding({patch:multi,patchSha256:digest(multi),files:["src/second.js","src/example.js"]});
+ assert.equal(result.success,true);
+ assert.deepEqual(result.files,["src/example.js","src/second.js"]);
+});
