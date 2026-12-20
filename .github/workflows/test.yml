@@ -56,6 +56,7 @@ jobs:
           path: |
             ${{ runner.temp }}/universe-ai-security-review.json
             ${{ runner.temp }}/universe-ai-security-review.md
+            module-dependency-report.json
           if-no-files-found: ignore
           retention-days: 30
       - name: Resolve dependency tree without lifecycle scripts and audit advisories
