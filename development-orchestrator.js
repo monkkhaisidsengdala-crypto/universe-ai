@@ -1,4 +1,4 @@
-import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow } from "./development-orchestrator-core.js";
+import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence } from "./development-orchestrator-core.js";
 
 (() => {
   "use strict";
@@ -86,6 +86,27 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
     }));
     setStatus("ส่งแผนไป Task Manager แล้ว · ตรวจรายการก่อนเพิ่มงาน", "wait");
   });
+  function handleAutomatedEvidence(type, event) {
+    if (!workflow) return;
+    const detail = event.detail || {};
+    const result = applyAutomatedWorkflowEvidence(workflow, {
+      type,
+      success: detail.success === true,
+      summary: detail.summary || "",
+      reference: detail.reference || ""
+    });
+    if (!result.valid) {
+      if (detail.success === false) setStatus(result.reason, "bad");
+      return;
+    }
+    workflow = result.workflow;
+    selectedStage = null;
+    save(); render();
+    setStatus("ได้รับหลักฐานอัตโนมัติจาก " + type + " และอัปเดต Workflow แล้ว", "ok");
+  }
+  window.addEventListener("universe:patch-validated", event => handleAutomatedEvidence("patch-validation", event));
+  window.addEventListener("universe:code-reviewed", event => handleAutomatedEvidence("code-review", event));
+  window.addEventListener("universe:ci-result", event => handleAutomatedEvidence("regression-tests", event));
   window.addEventListener("universe:plan-ready", event => {
     const detail = event.detail || {};
     const steps = Array.isArray(detail.steps) ? detail.steps.map(item => String(item).trim()).filter(Boolean).slice(0, 12) : [];
