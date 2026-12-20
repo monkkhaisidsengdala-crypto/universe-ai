@@ -1009,6 +1009,45 @@ function buildSemanticFocusSteps(semanticFrame, previousStepId) {
   }));
 }
 
+export function assessCommitCiEvidence(evidence, { repository, commitSha } = {}) {
+  const unavailable = { status: "unavailable", verified: false, passed: false, reasons: ["ci_evidence_missing"] };
+  if (!evidence || typeof evidence !== "object") return unavailable;
+  const reasons = [];
+  if (evidence.evidenceType !== "universe-ai-github-actions-ci") reasons.push("evidence_type_invalid");
+  if (!repository || evidence.repository !== repository) reasons.push("repository_mismatch");
+  if (!commitSha || evidence.headSha !== commitSha) reasons.push("commit_sha_mismatch");
+  if (evidence.event !== "push") reasons.push("event_not_push");
+  if (evidence.runStatus !== "completed") reasons.push("workflow_not_completed");
+  if (evidence.runConclusion !== "success") reasons.push("workflow_not_successful");
+  const expected = Array.isArray(evidence.expectedNodeVersions) ? evidence.expectedNodeVersions : [];
+  if (![22, 24].every(version => expected.includes(version))) reasons.push("expected_node_matrix_incomplete");
+  const jobs = Array.isArray(evidence.matrixJobs) ? evidence.matrixJobs : [];
+  for (const version of [22, 24]) {
+    const name = "Node.js " + version + " quality and regression";
+    const matches = jobs.filter(job => job?.name === name);
+    if (matches.length !== 1) reasons.push("matrix_job_missing_or_duplicate_" + version);
+    else if (matches[0].status !== "completed" || matches[0].conclusion !== "success") {
+      reasons.push("matrix_job_not_successful_" + version);
+    }
+  }
+  const passed = reasons.length === 0;
+  return {
+    status: passed ? "passed" : "rejected",
+    verified: false,
+    passed,
+    repository: typeof evidence.repository === "string" ? evidence.repository.slice(0, 200) : null,
+    commitSha: typeof evidence.headSha === "string" ? evidence.headSha.slice(0, 64) : null,
+    workflowRunId: Number.isSafeInteger(evidence.workflowRunId) ? evidence.workflowRunId : null,
+    runUrl: typeof evidence.runUrl === "string" && /^https:\/\/github\.com\//.test(evidence.runUrl) ? evidence.runUrl.slice(0, 500) : null,
+    matrix: [22, 24].map(version => {
+      const job = jobs.find(item => item?.name === "Node.js " + version + " quality and regression");
+      return { nodeVersion: version, status: job?.status || "missing", conclusion: job?.conclusion || "unknown" };
+    }),
+    reasons: reasons.slice(0, 12),
+    note: "Exact-commit CI metadata check only; not a cryptographic attestation, security certification, or human approval."
+  };
+}
+
 export function evaluateReasoningPlan({ semanticContext = null, steps = [], validation = {} } = {}) {
   const context = semanticContext && typeof semanticContext === "object" ? semanticContext : {};
   const targets = Array.isArray(context.targets) ? context.targets.slice(0, 8) : [];

@@ -180,3 +180,43 @@ test("formats English self-evaluation and unavailable coverage", () => {
   assert.match(summary,/Output coverage: 75%/);
   assert.match(summary,/does not verify task completion/);
 });
+
+
+import { assessCommitCiEvidence } from "../worker-standalone.js";
+const passingCiEvidence = {
+  evidenceType:"universe-ai-github-actions-ci",
+  repository:"monkkhaisidsengdala-crypto/universe-ai",
+  headSha:"a".repeat(40), event:"push", runStatus:"completed", runConclusion:"success",
+  workflowRunId:123456, runUrl:"https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions/runs/123456",
+  expectedNodeVersions:[22,24],
+  matrixJobs:[22,24].map(version=>({
+    name:"Node.js "+version+" quality and regression",status:"completed",conclusion:"success"
+  }))
+};
+test("accepts complete successful CI evidence only for the exact repository and commit",()=>{
+  const result=assessCommitCiEvidence(passingCiEvidence,{
+    repository:"monkkhaisidsengdala-crypto/universe-ai",commitSha:"a".repeat(40)
+  });
+  assert.equal(result.status,"passed");
+  assert.equal(result.passed,true);
+  assert.equal(result.verified,false);
+});
+test("rejects CI evidence for another commit",()=>{
+  const result=assessCommitCiEvidence(passingCiEvidence,{
+    repository:"monkkhaisidsengdala-crypto/universe-ai",commitSha:"b".repeat(40)
+  });
+  assert.equal(result.status,"rejected");
+  assert.ok(result.reasons.includes("commit_sha_mismatch"));
+});
+test("rejects incomplete or failed Node matrix evidence",()=>{
+  const evidence={...passingCiEvidence,matrixJobs:passingCiEvidence.matrixJobs.map(job=>
+    job.name.includes("22")?{...job,conclusion:"failure"}:job)};
+  const result=assessCommitCiEvidence(evidence,{
+    repository:"monkkhaisidsengdala-crypto/universe-ai",commitSha:"a".repeat(40)
+  });
+  assert.equal(result.passed,false);
+  assert.ok(result.reasons.includes("matrix_job_not_successful_22"));
+});
+test("does not treat missing CI evidence as a pass",()=>{
+  assert.equal(assessCommitCiEvidence(null,{repository:"repo",commitSha:"a".repeat(40)}).status,"unavailable");
+});
