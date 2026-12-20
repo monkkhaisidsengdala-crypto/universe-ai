@@ -231,6 +231,25 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <tr><td>EXT-01</td><td>Authenticated proposal queue</td><td>ออกแบบ API, D1 persistence และ reviewer auth</td><td>D1 persistence, reviewer auth, rate limits, audit</td></tr>
 <tr><td>OPS-01</td><td>Live performance metrics</td><td>ทำแล้ว · แสดงค่าเฉลี่ย/P95</td><td>ดึงข้อมูล metrics API และแนวโน้มเมื่อมีตัวอย่างเพียงพอ</td></tr>
 </tbody></table></div></section>
+<section id="orchestrator" class="panel hidden">
+<h2 class="section-title">AI Development Orchestrator · ศูนย์ควบคุมวงจรพัฒนา</h2>
+<div class="task-manager-box">
+<div class="rowline"><b>Workflow Coordinator</b><span id="orchestratorStatus" class="status todo">พร้อมเริ่ม</span></div>
+<p class="small muted">เชื่อมแผนจาก AI Command Center กับ Task Manager และติดตามหลักฐานทีละขั้น ตั้งแต่แผนจนถึง Release โดยไม่แก้ Repository, ไม่ Commit และไม่ Deploy อัตโนมัติ</p>
+<label class="small" for="orchestratorGoal">เป้าหมายการพัฒนา</label>
+<textarea id="orchestratorGoal" rows="3" maxlength="1000" placeholder="ระบุเป้าหมาย หรือสร้างแผนจาก AI Command Center"></textarea>
+<div class="task-manager-controls" style="margin:10px 0">
+<button id="orchestratorCreate" class="btn primary" type="button">สร้าง Workflow</button>
+<button id="orchestratorAddTasks" class="btn" type="button" disabled>ส่งขั้นตอนเข้า Task Manager</button>
+</div>
+<div class="rowline"><b>ความคืบหน้า</b><b id="orchestratorProgress">0%</b></div>
+<div id="orchestratorSummary" class="small muted">ยังไม่มี Workflow</div>
+<div id="orchestratorStages" class="task-manager-list" aria-live="polite"></div>
+<label class="small" for="orchestratorEvidence">หลักฐาน / ผลตรวจของขั้นตอนที่เลือก</label>
+<textarea id="orchestratorEvidence" rows="3" maxlength="500" placeholder="เช่น CI run URL, ผลตรวจ Patch, ผู้อนุมัติ หรือหมายเหตุการทดสอบ"></textarea>
+<button id="orchestratorComplete" class="btn primary" type="button" disabled>บันทึกหลักฐานและไปขั้นตอนถัดไป</button>
+<p class="small muted">สถานะและหลักฐานเก็บใน Local Storage ของอุปกรณ์นี้เท่านั้น ยังไม่ซิงก์กับ D1 ผู้ใช้ต้องตรวจหลักฐานจริงก่อนบันทึก ขั้นอนุมัติและ Release ต้องทำโดยมนุษย์</p>
+</div></section>
 <div class="footer">Universe AI Developer Studio · Initial dashboard · ข้อมูลต้องซิงก์จาก API ก่อนใช้เป็น Live Operations Console</div>
 </main>
 <script>
@@ -496,4 +515,4 @@ document.getElementById('workspaceRead')?.addEventListener('click',()=>workspace
 <script type="module" src="./dependency-review.js"></script>
 <script type="module" src="./dependency-license.js"></script>
 <script type="module" src="./security-posture.js"></script>
-</body></html>
+<script type="module" src="./development-orchestrator.js"></script>\n</body></html>
