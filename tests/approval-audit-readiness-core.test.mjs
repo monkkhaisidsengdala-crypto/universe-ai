@@ -111,14 +111,17 @@ test("readiness fails closed when the global genesis head is absent", async () =
 });
 
 test("readiness fails closed when schema catalog result is malformed", async () => {
-  const db = {
-    prepare(sql) {
-      if (sql === "SELECT 1 AS ok") return {first:async()=>({ok:1})};
-      if (sql.includes("sqlite_master")) return {all:async()=>({results:null})};
-      throw new Error("unexpected query: " + sql);
-    }
-  };
-  const result = await checkApprovalAuditChainReadiness(db);
-  assert.equal(result.ready, false);
-  assert.ok(result.checks.some(check => check.name === "schema_catalog" && !check.passed));
+  for (const results of [null, [null], [{type:"table"}]]) {
+    const db = {
+      prepare(sql) {
+        if (sql === "SELECT 1 AS ok") return {first:async()=>({ok:1})};
+        if (sql.includes("sqlite_master")) return {all:async()=>({results})};
+        throw new Error("unexpected query: " + sql);
+      }
+    };
+    const result = await checkApprovalAuditChainReadiness(db);
+    assert.equal(result.ready, false);
+    assert.ok(result.checks.some(check => check.name === "schema_catalog" && !check.passed));
+    assert.equal(result.activationAllowed, false);
+  }
 });
