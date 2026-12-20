@@ -61,6 +61,7 @@ header{height:58px;display:flex;align-items:center;gap:12px;padding:0 18px;borde
 </main>
 <script>
 const API_URL="https://universe-ai-api.monkkhaisidsengdala.workers.dev/api/chat";
+const FEEDBACK_URL="https://universe-ai-api.monkkhaisidengdala.workers.dev/api/feedback";
 const $=id=>document.getElementById(id), chat=$('chat'), prompt=$('prompt');
 let conversations=[],currentId=null,attachments=[],speakAnswers=false,recognition=null;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
