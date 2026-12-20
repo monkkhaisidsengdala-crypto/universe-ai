@@ -19,7 +19,7 @@ function validateUnifiedDiff(patch) {
     return true;
   };
   for(let lineIndex=0;lineIndex<lines.length;lineIndex++) {
-    const line=lines[lineIndex];
+    const line=lines[lineIndex].endsWith("\r")?lines[lineIndex].slice(0,-1):lines[lineIndex];
     if(line===""&&lineIndex===lines.length-1)continue;
     if(line.startsWith("diff --git ")) {
       if(!finishHunk())return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
@@ -57,7 +57,8 @@ function validateUnifiedDiff(patch) {
         return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
       oldRemaining=hunk[2]===undefined?1:Number(hunk[2]);
       newRemaining=hunk[4]===undefined?1:Number(hunk[4]);
-      if(!Number.isSafeInteger(oldRemaining)||!Number.isSafeInteger(newRemaining))
+      if(!Number.isSafeInteger(Number(hunk[1]))||!Number.isSafeInteger(Number(hunk[3]))||
+         !Number.isSafeInteger(oldRemaining)||!Number.isSafeInteger(newRemaining))
         return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
       inHunk=true;
       current.hasHunk=true;
@@ -65,7 +66,8 @@ function validateUnifiedDiff(patch) {
       continue;
     }
     if(inHunk) {
-      if(line.startsWith("\\ No newline at end of file"))continue;
+      if(line==="\\ No newline at end of file")continue;
+      if(line.startsWith("\\ No newline at end of file"))return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
       if(line.startsWith(" ")) {oldRemaining--;newRemaining--;}
       else if(line.startsWith("-"))oldRemaining--;
       else if(line.startsWith("+"))newRemaining--;
