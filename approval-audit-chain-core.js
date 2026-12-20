@@ -1,5 +1,6 @@
 const HASH_PATTERN=/^[a-f0-9]{64}$/;
 const ZERO_HASH="0".repeat(64);
+export const MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES=10000;
 const EVENTS=new Set(["requested","approved","rejected"]);
 
 function canonicalAuditPayload(entry) {
@@ -29,6 +30,8 @@ export async function calculateApprovalAuditHash(entry) {
 
 export async function verifyApprovalAuditChain(entries,{expectedHead=null,expectedSequence=null}={}) {
   if(!Array.isArray(entries))return {success:false,valid:false,error:"INVALID_AUDIT_ENTRIES",checked:0};
+  if(entries.length>MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES)
+    return {success:false,valid:false,error:"AUDIT_CHAIN_VERIFY_LIMIT_EXCEEDED",checked:0,limit:MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES};
   let previousHash=ZERO_HASH,sequence=0;
   for(const entry of entries) {
     try {
