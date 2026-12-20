@@ -106,3 +106,55 @@ test("automated evidence can advance review and CI only in sequence", () => {
   assert.equal(workflow.stages[6].status, "ready");
   assert.equal(workflow.stages[7].status, "blocked");
 });
+
+
+import {
+  prioritizeDevelopmentTasks,
+  analyzeWorkflowBlockers,
+  recordWorkflowGateFailure
+} from "../development-orchestrator-core.js";
+
+test("prioritizes security and data tasks ahead of general UI work", () => {
+  const result = prioritizeDevelopmentTasks([
+    "ปรับ UI หน้าหลัก",
+    "เพิ่ม API endpoint",
+    "แก้ช่องโหว่ security",
+    "เพิ่ม migration ฐานข้อมูล"
+  ]);
+  assert.deepEqual(result.map(item => item.title), [
+    "แก้ช่องโหว่ security",
+    "เพิ่ม migration ฐานข้อมูล",
+    "เพิ่ม API endpoint",
+    "ปรับ UI หน้าหลัก"
+  ]);
+  assert.equal(result[0].priority, "high");
+});
+
+test("records failed automated gates as blockers without advancing stages", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "secure release" }).workflow;
+  const prepared = completeDevelopmentStage(workflow, "planning", "Plan ready").workflow;
+  const tasks = completeDevelopmentStage(prepared, "task-breakdown", "Tasks ready").workflow;
+  const implementation = completeDevelopmentStage(tasks, "implementation", "Proposal ready").workflow;
+  const failed = recordWorkflowGateFailure(implementation, {
+    type: "patch-validation",
+    summary: "Patch has an invalid hunk count",
+    reference: "https://github.com/example/run/1",
+    recordedAt: "2026-12-20T12:10:00Z"
+  });
+  assert.equal(failed.valid, true);
+  assert.equal(failed.workflow.stages[3].status, "ready");
+  const analysis = analyzeWorkflowBlockers(failed.workflow);
+  assert.equal(analysis.status, "blocked");
+  assert.equal(analysis.blockers[0].stage, "patch-validation");
+  assert.match(analysis.blockers[0].recommendation, /รันการตรวจเดิม/);
+});
+
+test("highlights human approval as a release blocker", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "release safely" }).workflow;
+  for (const stage of DEVELOPMENT_STAGES.slice(0, 6)) {
+    workflow = completeDevelopmentStage(workflow, stage.id, "verified " + stage.id).workflow;
+  }
+  const analysis = analyzeWorkflowBlockers(workflow);
+  assert.equal(analysis.status, "blocked");
+  assert.equal(analysis.blockers[0].type, "human-approval");
+});
