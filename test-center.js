@@ -83,7 +83,7 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
         jobs.append(el("p", "muted small", "อ่านรายละเอียด Job ไม่สำเร็จ: " + jobError.message));
       }
       const data = summarizeWorkflowRun(latest, jobList);
-      if (data.branch === "main" && data.status === "completed") {
+      if (data.name.toLowerCase().includes("universe ai tests") && data.branch === "main" && data.status === "completed") {
         window.dispatchEvent(new CustomEvent("universe:ci-result", {
           detail: {
             success: data.conclusion === "success",
