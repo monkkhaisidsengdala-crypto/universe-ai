@@ -12,10 +12,17 @@ test("summarizes task states and evidence-backed completion for current and lega
     { status: "blocked" },
     { status: "todo" }
   ]);
-  assert.deepEqual(summary, {
+  assert.deepEqual({
+    total: summary.total, todo: summary.todo, inProgress: summary.inProgress,
+    blocked: summary.blocked, done: summary.done,
+    evidenceBackedDone: summary.evidenceBackedDone, progressPercent: summary.progressPercent
+  }, {
     total: 7, todo: 1, inProgress: 1, blocked: 1, done: 4,
     evidenceBackedDone: 2, progressPercent: 57
   });
+  assert.equal(summary.dependencyAudit.valid, true);
+  assert.deepEqual(summary.readyTaskIds, []);
+  assert.deepEqual(summary.waitingTaskIds, []);
 });
 
 test("bounds input and safely formats an empty summary", () => {
