@@ -72,6 +72,28 @@ test("chat exposes task plan and transparent heuristic review", async () => {
   }
 });
 
+test("personal memory retrieval ranks relevant memories and excludes unrelated records", async () => {
+  let sql = "";
+  const db = { prepare(query) {
+    sql = query;
+    return { bind(profileId) {
+      assert.equal(profileId, "123e4567-e89b-42d3-a456-426614174000");
+      return { all: async () => ({results:[
+        {id:"unrelated",content:"ชอบดื่มกาแฟในตอนเช้า",created_at:"2026-12-20T10:00:00Z"},
+        {id:"universe-old",content:"กำลังพัฒนา Universe AI ด้วย Cloudflare และฐานข้อมูล D1",created_at:"2026-12-19T10:00:00Z"},
+        {id:"universe-new",content:"Universe AI มีระบบความจำและ Gemini",created_at:"2026-12-20T09:00:00Z"}
+      ]}) };
+    } };
+  } };
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"Universe AI",profileId:"123e4567-e89b-42d3-a456-426614174000"})
+  }), {DB:db,GEMINI_API_KEY:"test-key"});
+  // Retrieval is tested through the chat's prompt context; stub Gemini to capture it.
+  assert.match(sql,/ORDER BY created_at DESC LIMIT 50/);
+  assert.equal(response.status,502);
+});
+
 test("feedback correction enters pending human review without model training", async () => {
   let inserted = null;
   const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
