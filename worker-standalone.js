@@ -1017,8 +1017,12 @@ export function assessCommitCiEvidence(evidence, { repository, commitSha } = {})
   if (!repository || evidence.repository !== repository) reasons.push("repository_mismatch");
   if (!commitSha || evidence.headSha !== commitSha) reasons.push("commit_sha_mismatch");
   if (evidence.event !== "push") reasons.push("event_not_push");
-  if (evidence.runStatus !== "completed") reasons.push("workflow_not_completed");
-  if (evidence.runConclusion !== "success") reasons.push("workflow_not_successful");
+  // The evidence job runs before the overall workflow can finish. Prefer its
+  // completed test-matrix result; retain legacy fields for older evidence files.
+  const matrixStatus = evidence.testMatrixStatus ?? evidence.runStatus;
+  const matrixConclusion = evidence.testMatrixConclusion ?? evidence.runConclusion;
+  if (matrixStatus !== "completed") reasons.push("test_matrix_not_completed");
+  if (matrixConclusion !== "success") reasons.push("test_matrix_not_successful");
   const expected = Array.isArray(evidence.expectedNodeVersions) ? evidence.expectedNodeVersions : [];
   if (![22, 24].every(version => expected.includes(version))) reasons.push("expected_node_matrix_incomplete");
   const jobs = Array.isArray(evidence.matrixJobs) ? evidence.matrixJobs : [];

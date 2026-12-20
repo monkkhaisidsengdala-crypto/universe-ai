@@ -217,6 +217,24 @@ test("rejects incomplete or failed Node matrix evidence",()=>{
   assert.equal(result.passed,false);
   assert.ok(result.reasons.includes("matrix_job_not_successful_22"));
 });
+test("accepts finalized test-matrix evidence while the evidence job keeps the workflow running",()=>{
+  const evidence={...passingCiEvidence,runStatus:"in_progress",runConclusion:null,
+    testMatrixStatus:"completed",testMatrixConclusion:"success"};
+  const result=assessCommitCiEvidence(evidence,{
+    repository:"monkkhaisidsengdala-crypto/universe-ai",commitSha:"a".repeat(40)
+  });
+  assert.equal(result.status,"passed");
+  assert.equal(result.passed,true);
+});
+test("rejects a failed test matrix even when the workflow evidence job runs successfully",()=>{
+  const evidence={...passingCiEvidence,runStatus:"in_progress",runConclusion:null,
+    testMatrixStatus:"completed",testMatrixConclusion:"failure"};
+  const result=assessCommitCiEvidence(evidence,{
+    repository:"monkkhaisidsengdala-crypto/universe-ai",commitSha:"a".repeat(40)
+  });
+  assert.equal(result.passed,false);
+  assert.ok(result.reasons.includes("test_matrix_not_successful"));
+});
 test("does not treat missing CI evidence as a pass",()=>{
   assert.equal(assessCommitCiEvidence(null,{repository:"repo",commitSha:"a".repeat(40)}).status,"unavailable");
 });
