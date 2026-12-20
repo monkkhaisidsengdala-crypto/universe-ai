@@ -1565,6 +1565,18 @@ test("approval rejection audit retains exact patch metadata without executing ac
   assert.deepEqual(auditDetails.files,["src/rejected.js"]);
 });
 
+test("approval review requires a meaningful audit reason", async () => {
+  const db={prepare(){throw new Error("database_must_not_be_touched");}};
+  const response=await worker.fetch(new Request("https://example.test/api/approvals/review",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-reason",decision:"reject",reviewReason:"short"})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,400);
+  assert.equal(body.error,"INVALID_REVIEW_REASON");
+});
+
 test("approval review fails closed when stored patch file metadata is malformed", async () => {
   let batchCalls=0;
   const db={
