@@ -739,3 +739,56 @@ test("chat retrieves only approved knowledge and supplies its source to the mode
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("knowledge conflict scan excludes pending records and never auto-resolves approved conflicts", async () => {
+  let query = "";
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+    DB: {
+      prepare(sql) {
+        query = sql;
+        return { all: async () => ({ results: [
+          { id: "approved-a", title: "Universe AI memory", content: "Universe AI supports long term memory." },
+          { id: "approved-b", title: "Universe AI memory", content: "Universe AI does not support long term memory." }
+        ] }) };
+      }
+    }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.match(query, /status='approved'/);
+  assert.equal(body.scanned, 2);
+  assert.equal(body.conflictCount, 1);
+  assert.equal(body.conflicts[0].status, "possible_conflict");
+  assert.equal(body.conflicts[0].requiresHumanReview, true);
+  assert.equal(body.autoResolved, false);
+  assert.equal(body.requiresHumanReview, true);
+});
+
+test("knowledge conflict scan returns no conflict for same-polarity facts", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+    DB: {
+      prepare() {
+        return { all: async () => ({ results: [
+          { id: "same-a", title: "Universe AI memory", content: "Universe AI supports long term memory." },
+          { id: "same-b", title: "Universe AI memory", content: "Universe AI supports persistent memory." }
+        ] }) };
+      }
+    }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.conflictCount, 0);
+  assert.deepEqual(body.conflicts, []);
+  assert.equal(body.autoResolved, false);
+});
+
+test("knowledge conflict scan fails closed when D1 is unavailable", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+    DB: { prepare() { throw new Error("private database detail"); } }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 500);
+  assert.equal(body.error, "CONFLICT_SCAN_FAILED");
+  assert.equal(JSON.stringify(body).includes("private database detail"), false);
+});
