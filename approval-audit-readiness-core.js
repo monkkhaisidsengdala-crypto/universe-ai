@@ -20,6 +20,12 @@ const REQUIRED_TRIGGERS = [
   "approval_audit_chain_reject_delete"
 ];
 
+const REQUIRED_MIGRATIONS = [
+  "0007_approval_gateway.sql",
+  "0008_patch_bound_approvals.sql",
+  "0009_approval_audit_hash_chain.sql"
+];
+
 const REQUIRED_INDEXES = [
   "idx_approval_requests_status_created",
   "idx_approval_audit_request_created",
@@ -63,6 +69,17 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   } catch {
     add("schema_catalog", false, "Could not inspect SQLite schema catalog");
     return { success: true, ready: false, checks };
+  }
+
+  try {
+    const applied = await readRows(db,
+      "SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql')");
+    const appliedNames = new Set(applied.map(item => item.name));
+    const missing = REQUIRED_MIGRATIONS.filter(name => !appliedNames.has(name));
+    add("migration_provenance", missing.length === 0,
+      missing.length ? "D1 migration ledger is missing: " + missing.join(", ") : "D1 migration ledger records migrations 0007-0009");
+  } catch {
+    add("migration_provenance", false, "D1 migration ledger is unavailable; schema shape alone does not prove migration application");
   }
 
   const objectSet = new Set(objects.map(item => item.name));
