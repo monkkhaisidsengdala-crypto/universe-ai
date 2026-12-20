@@ -1,4 +1,4 @@
-/* Universe AI Worker 3.4.0 — standalone bundle. */
+/* Universe AI Worker 3.9.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -454,7 +454,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.8.0";
+const VERSION = "3.9.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -532,17 +532,27 @@ async function retrieveLongTermMemory(db, profileId, message) {
   if (!profileId) return [];
   const terms = [...new Set(
     analyzeQuery(message).searchTerms
-      .map(term => String(term).trim().slice(0, 48))
+      .map(term => String(term).trim().toLowerCase().slice(0, 48))
       .filter(term => term.length >= 2)
-  )].slice(0, 6);
+  )].slice(0, 12);
   if (!terms.length) return [];
-  const where = terms.map(() => "instr(lower(content), lower(?)) > 0").join(" OR ");
-  const params = [profileId, ...terms];
+
+  // Read a bounded candidate set for this profile, then rank in application code.
+  // This avoids broad OR matches being treated as equally relevant.
   const result = await db.prepare(
-    "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? AND (" +
-    where + ") ORDER BY created_at DESC LIMIT 6"
-  ).bind(...params).all();
-  return result.results || [];
+    "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
+  ).bind(profileId).all();
+  const candidates = (result.results || []).map(item => {
+    const content = String(item.content || "").toLowerCase();
+    const matchedTerms = terms.filter(term => content.includes(term));
+    return { ...item, relevanceScore: matchedTerms.reduce((score, term) => score + (term.length >= 5 ? 2 : 1), 0), matchedTerms };
+  }).filter(item => item.relevanceScore > 0);
+
+  return candidates
+    .sort((a, b) => b.relevanceScore - a.relevanceScore ||
+      String(b.created_at || "").localeCompare(String(a.created_at || "")))
+    .slice(0, 5)
+    .map(({ id, content, created_at, relevanceScore }) => ({ id, content, created_at, relevanceScore }));
 }
 
 async function handleMemoryList(request, env, requestId) {
