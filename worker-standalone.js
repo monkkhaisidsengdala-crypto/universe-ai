@@ -1,4 +1,4 @@
-/* Universe AI Worker 4.3.0 — standalone bundle. */
+/* Universe AI Worker 5.1.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -381,8 +381,10 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
 }
 
 function selectOutputTokenBudget({ taskType = "general", complexity = "standard" } = {}) {
-  if (complexity === "deep") return 2048;
-  return ["engineering", "research", "planning", "analysis"].includes(taskType) ? 1536 : 1024;
+  // Reduce the maximum generation window while retaining larger budgets for complex work.
+  // This is a latency-oriented ceiling, not a guarantee of faster model responses.
+  if (complexity === "deep") return 1792;
+  return ["engineering", "research", "planning", "analysis"].includes(taskType) ? 1280 : 768;
 }
 
 function buildAdaptiveStrategy({ taskType = "general", complexity = "standard", knowledgeCount = 0, personalMemoryCount = 0, historyCount = 0 } = {}) {
@@ -508,7 +510,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "5.0.0";
+const VERSION = "5.1.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -1137,7 +1139,7 @@ async function handleChat(request, env, requestId) {
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
-    generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"task_adaptive" },
+    generationBudget:{ maxOutputTokens:outputTokenBudget, strategy:"latency_aware_task_adaptive", previousBudgetPolicy:"5.0.0", policyNote:"Reduced output ceilings may improve latency; production impact must be measured and answer quality monitored." },
     performanceMetrics,
     performanceInsights,
     performanceHistoryStored,
