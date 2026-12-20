@@ -1,4 +1,5 @@
 import { reviewUnifiedPatch } from "./code-review-core.js";
+import { validateUnifiedPatch } from "./developer-patch-core.js";
 (() => {
   "use strict";
   const button = document.getElementById("runCodeReview");
@@ -14,6 +15,14 @@ import { reviewUnifiedPatch } from "./code-review-core.js";
     return element;
   };
   button.addEventListener("click", () => {
+    const patchCheck = validateUnifiedPatch(input.value);
+    if (!patchCheck.valid) {
+      summary.replaceChildren();
+      status.textContent = "Patch ไม่ผ่านการตรวจโครงสร้าง";
+      status.className = "status bad";
+      output.textContent = "กรุณาแก้ Patch Validator errors ก่อน Code Review:\\n" + patchCheck.errors.join("\\n");
+      return;
+    }
     const result = reviewUnifiedPatch(input.value);
     summary.replaceChildren();
     output.replaceChildren();
