@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: universe-ai-tests-${{ github.ref }}
@@ -35,6 +36,44 @@ jobs:
         run: npm run quality
       - name: Run automated regression tests
         run: npm test
+      - name: Find previous security evidence for this pull request
+        if: github.event_name == 'pull_request' && matrix.node-version == 22
+        id: prior-evidence
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            const runs = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "test.yml",
+              per_page: 50
+            });
+            const candidates = runs.data.workflow_runs
+              .filter(run => run.id !== context.runId && run.conclusion === "success" &&
+                run.pull_requests?.some(pr => pr.number === prNumber))
+              .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            for (const run of candidates) {
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner, repo: context.repo.repo, run_id: run.id
+              });
+              const match = artifacts.data.artifacts.find(item =>
+                item.name === `universe-ai-security-review-${prNumber}` && !item.expired);
+              if (match) {
+                core.setOutput("run_id", String(run.id));
+                core.info(`Found prior evidence from run ${run.id}`);
+                return;
+              }
+            }
+            core.info("No prior successful security evidence artifact found.");
+      - name: Download previous security evidence
+        if: github.event_name == 'pull_request' && matrix.node-version == 22 && steps.prior-evidence.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: universe-ai-security-review-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/universe-ai-prior-evidence
+          run-id: ${{ steps.prior-evidence.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Review pull request patch for high-risk patterns
         if: github.event_name == 'pull_request' && matrix.node-version == 22
         env:
@@ -44,6 +83,7 @@ jobs:
           GITHUB_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           SECURITY_REPORT_JSON: ${{ runner.temp }}/universe-ai-security-review.json
           SECURITY_REPORT_MARKDOWN: ${{ runner.temp }}/universe-ai-security-review.md
+          SECURITY_BASELINE_PATH: ${{ runner.temp }}/universe-ai-prior-evidence/universe-ai-security-review.json
         run: |
           git fetch origin "$BASE_REF:refs/remotes/origin/$BASE_REF" --depth=1
           git diff --no-ext-diff --unified=3 "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/universe-ai-pr.patch"
