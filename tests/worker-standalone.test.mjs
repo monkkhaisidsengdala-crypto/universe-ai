@@ -838,3 +838,37 @@ test("self-evaluation bounds oversized input and limits evidence candidates", as
   assert.equal(response.status, 200);
   assert.equal(body.evaluation.evidence.sources.length, 8);
 });
+
+
+test("knowledge duplicate scan flags near-identical approved records without merging", async () => {
+  const db={prepare(sql){assert.match(sql,/status='approved'/);return{all:async()=>({results:[
+    {id:"a",title:"Universe AI memory system",content:"The system stores approved knowledge records and retrieves them for relevant questions."},
+    {id:"b",title:"Universe AI memory system",content:"The system stores approved knowledge records and retrieves them for relevant questions."},
+    {id:"c",title:"Weather forecast",content:"Rain is expected tomorrow in the city."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.duplicateCount,1);
+  assert.equal(body.autoMerged,false);
+  assert.equal(body.duplicates[0].requiresHumanReview,true);
+  assert.deepEqual([body.duplicates[0].first.id,body.duplicates[0].second.id],["a","b"]);
+});
+
+test("knowledge duplicate scan does not flag shared titles with different content", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"a",title:"Universe AI version",content:"The API supports memory retrieval."},
+    {id:"b",title:"Universe AI version",content:"The API does not support image generation."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.duplicateCount,0);
+});
+
+test("knowledge duplicate scan fails closed when database is unavailable", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{});
+  const body=await response.json();
+  assert.equal(response.status,500);
+  assert.equal(body.error,"DATABASE_UNAVAILABLE");
+});
