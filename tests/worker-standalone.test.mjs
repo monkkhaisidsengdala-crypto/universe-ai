@@ -1,4 +1,5 @@
 import test from "node:test";
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import worker from "../worker-standalone.js";
 import { fetchGitHubReadSnapshot } from "../github-read-adapter.js";
@@ -1357,7 +1358,7 @@ test("approval gateway validates scopes, resource, reason and bounded expiry", a
   assert.equal(validateApprovalRequest({scope:"shell.exec",resource:"*",reason:"execute arbitrary shell"}).error,"APPROVAL_SCOPE_NOT_ALLOWED");
   assert.equal(validateApprovalRequest({scope:"github.repository.write",resource:"repo",reason:"short"}).error,"INVALID_APPROVAL_REASON");
   assert.equal(validateApprovalRequest({scope:"github.repository.write",resource:"repo",reason:"review a specific patch",expiresInHours:25}).error,"INVALID_APPROVAL_EXPIRY");
-  const valid=validateApprovalRequest({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply reviewed patch only",expiresInHours:2,patchSha256:"a".repeat(64),baseCommitSha:"b".repeat(40),branch:"agent/reviewed-change",files:["src/a.js"]});
+  const valid=validateApprovalRequest({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply reviewed patch only",expiresInHours:2,patch,patchSha256,baseCommitSha:"b".repeat(40),branch:"agent/reviewed-change",files:["src/a.js"]});
   assert.equal(valid.success,true);
   assert.equal(valid.request.expiresInHours,2);
 });
@@ -1369,6 +1370,14 @@ test("approval gateway is closed without a dedicated reviewer token", async () =
 });
 
 test("approval gateway records request and audit atomically and never executes actions", async () => {
+  const patch=`diff --git a/src/a.js b/src/a.js
+--- a/src/a.js
++++ b/src/a.js
+@@ -1,1 +1,1 @@
+-const value = 1;
++const value = 2;
+`;
+  const patchSha256=createHash("sha256").update(patch).digest("hex");
   const statements=[];
   const db={
     prepare(sql){return {bind(...values){return {sql,values};}}},
