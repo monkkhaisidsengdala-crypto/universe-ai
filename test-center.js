@@ -6,11 +6,14 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
   const summary = document.getElementById("testCenterSummary");
   const jobs = document.getElementById("testCenterJobs");
   const updated = document.getElementById("testCenterUpdated");
+  const overviewState = document.getElementById("overviewCiState");
+  const overviewLink = document.getElementById("overviewCiLink");
   if (!refresh || !state || !summary || !jobs || !updated) return;
   const endpoint = "https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai/actions/runs?branch=main&per_page=10";
   const setState = (label, kind) => {
     state.textContent = label;
     state.className = "status " + kind;
+    if (overviewState) overviewState.textContent = label;
   };
   const el = (tag, className, value) => {
     const node = document.createElement(tag);
@@ -54,6 +57,7 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
       const data = summarizeWorkflowRun(latest, jobList);
       const kind = data.status !== "completed" ? "wait" : data.conclusion === "success" ? "ok" : data.conclusion === "failure" ? "bad" : "todo";
       setState(workflowLabel(data), kind);
+      if (overviewLink && data.url) overviewLink.href = data.url;
       const top = document.createElement("div");
       top.className = "grid";
       const values = [
