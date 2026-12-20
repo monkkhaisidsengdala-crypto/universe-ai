@@ -76,6 +76,34 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, regre
   return report;
 }
 
+
+export function compareRegressionHistory(previous, current) {
+  if (!previous || !current || previous.schemaVersion !== 1 || current.schemaVersion !== 1) {
+    return { comparable: false, reason: "ต้องใช้รายงาน schemaVersion 1 ทั้งสองชุด" };
+  }
+  const oldClasses = new Set(previous.testRootCause?.likelyClasses || []);
+  const newClasses = new Set(current.testRootCause?.likelyClasses || []);
+  const oldGaps = new Set((previous.regression?.testGapAnalysis?.prioritized || []).map(item => item.file));
+  const newGaps = new Set((current.regression?.testGapAnalysis?.prioritized || []).map(item => item.file));
+  const oldTests = new Set(previous.regression?.selectedTests || []);
+  const newTests = new Set(current.regression?.selectedTests || []);
+  const oldFailures = new Set((previous.testRootCause?.failures || []).map(item => item.stage + ":" + item.classification));
+  const newFailures = new Set((current.testRootCause?.failures || []).map(item => item.stage + ":" + item.classification));
+  return {
+    comparable: true,
+    recurringFailurePatterns: [...newFailures].filter(item => oldFailures.has(item)).slice(0, 20),
+    newFailurePatterns: [...newFailures].filter(item => !oldFailures.has(item)).slice(0, 20),
+    resolvedFailurePatterns: [...oldFailures].filter(item => !newFailures.has(item)).slice(0, 20),
+    recurringErrorClasses: [...newClasses].filter(item => oldClasses.has(item)).slice(0, 10),
+    newErrorClasses: [...newClasses].filter(item => !oldClasses.has(item)).slice(0, 10),
+    resolvedErrorClasses: [...oldClasses].filter(item => !newClasses.has(item)).slice(0, 10),
+    persistentTestGaps: [...newGaps].filter(item => oldGaps.has(item)).slice(0, 30),
+    newTestGaps: [...newGaps].filter(item => !oldGaps.has(item)).slice(0, 30),
+    resolvedTestGaps: [...oldGaps].filter(item => !newGaps.has(item)).slice(0, 30),
+    recurringSelectedTests: [...newTests].filter(item => oldTests.has(item)).slice(0, 30)
+  };
+}
+
 export function compareSecurityReports(previous, current) {
   if (!previous || !current || previous.schemaVersion !== 1 || current.schemaVersion !== 1) {
     return { comparable: false, reason: "ต้องใช้รายงาน schemaVersion 1 ทั้งสองชุด" };
@@ -115,6 +143,7 @@ export function compareSecurityReports(previous, current) {
       current: current.testExecution?.status || "unknown",
       improved: previous.testExecution?.status === "failed" && current.testExecution?.status === "passed"
     },
+    regressionHistory: compareRegressionHistory(previous, current),
     testFailure: {
       previous: previous.testFailure?.status || "unknown",
       current: current.testFailure?.status || "unknown",
