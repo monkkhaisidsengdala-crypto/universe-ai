@@ -688,3 +688,54 @@ test("chat does not expose network exception details", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("chat retrieves only approved knowledge and supplies its source to the model", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentPrompt = "";
+  let knowledgeSql = "";
+  const db = {
+    prepare(sql) {
+      if (/FROM knowledge/.test(sql)) {
+        knowledgeSql = sql;
+        return { bind() { return { all: async () => ({ results: [{
+          id: "approved-context",
+          title: "Universe AI knowledge",
+          content: "Universe AI stores approved knowledge in Cloudflare D1.",
+          source: "verified-test-source",
+          category: "engineering",
+          confidence: 0.95,
+          created_at: "2026-12-20T10:00:00.000Z"
+        }] }) }; } };
+      }
+      return { bind() { return {
+        all: async () => ({ results: [] }),
+        first: async () => ({}),
+        run: async () => ({ success: true })
+      }; } };
+    }
+  };
+  globalThis.fetch = async (_url, options) => {
+    sentPrompt = JSON.parse(options.body).contents.at(-1).parts[0].text;
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Universe AI ใช้ฐานข้อมูล D1 สำหรับความรู้ที่อนุมัติแล้ว" }] } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Universe AI knowledge database" })
+    }), { DB: db, GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.match(knowledgeSql, /status='approved'/);
+    assert.match(sentPrompt, /Universe AI stores approved knowledge in Cloudflare D1/);
+    assert.match(sentPrompt, /verified-test-source/);
+    assert.equal(body.knowledgeUsed, 1);
+    assert.equal(body.evidenceSources[0].source, "verified-test-source");
+    assert.equal(body.evidenceAssessment.verified, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
