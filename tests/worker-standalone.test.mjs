@@ -893,3 +893,21 @@ test("knowledge version history returns bounded ordered snapshots", async () => 
   assert.equal(body.count,2);
   assert.equal(body.versions[0].version,2);
 });
+
+
+test("knowledge approval remains available when version migration is not applied", async () => {
+  let approved=false;
+  const db={
+    prepare(sql){return{bind(...values){return{run:async()=>{assert.match(sql,/UPDATE knowledge SET status/);assert.deepEqual(values,["approved","legacy-item","pending_review"]);approved=true;return{meta:{changes:1}};}}};}},
+    batch:async()=>{throw new Error("D1_ERROR: no such table: knowledge_versions");}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/review",{
+    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"legacy-item",action:"approve"})
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(approved,true);
+  assert.equal(body.versionCreated,false);
+  assert.equal(body.versioningUnavailable,true);
+});
