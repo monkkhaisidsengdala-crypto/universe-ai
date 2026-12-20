@@ -19,7 +19,10 @@ export function validateApprovalRequest(input={}) {
  const request={scope,resource,reason,expiresInHours};
  if(PATCH_SCOPES.has(scope)){
   const patchSha256=String(input.patchSha256??"").toLowerCase(),baseCommitSha=String(input.baseCommitSha??"").toLowerCase(),branch=String(input.branch??"").trim();
-  const files=Array.isArray(input.files)?[...new Set(input.files.map(x=>String(x).trim()))].sort():[];
+  const rawFiles=Array.isArray(input.files)?input.files:[];
+  if(rawFiles.some(file=>typeof file!=="string"))return {success:false,error:"INVALID_PATCH_FILES",message:"รายการไฟล์ต้องเป็นข้อความ"};
+  const files=rawFiles.map(file=>file.trim()).sort();
+  if(new Set(files).size!==files.length)return {success:false,error:"INVALID_PATCH_FILES",message:"รายการไฟล์ต้องไม่มีรายการซ้ำ"};
   if(!/^[a-f0-9]{64}$/.test(patchSha256))return {success:false,error:"INVALID_PATCH_DIGEST",message:"ต้องระบุ SHA-256 digest ของ Patch"};
   if(!/^[a-f0-9]{40}$/.test(baseCommitSha))return {success:false,error:"INVALID_BASE_COMMIT",message:"ต้องระบุ Base Commit SHA เต็ม 40 ตัวอักษร"};
    if(!isSafeApprovalBranch(branch))return {success:false,error:"INVALID_TARGET_BRANCH",message:"Branch ไม่ถูกต้อง"};
