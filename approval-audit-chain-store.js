@@ -42,6 +42,10 @@ export async function verifyApprovalAuditChainRows(rows,head) {
       if(!entry||typeof entry!=="object"||Array.isArray(entry)||entry.id!==row.audit_id||
          entry.sequence!==Number(row.sequence)||entry.previousHash!==row.previous_hash||
          entry.createdAt!==row.created_at)throw new Error("AUDIT_CHAIN_ROW_MISMATCH");
+      if(row.linked_audit_id!==entry.id||row.linked_request_id!==entry.requestId||
+         row.linked_event!==entry.event||row.linked_actor!==entry.actor||
+         row.linked_details_json!==entry.detailsJson||row.linked_created_at!==entry.createdAt)
+        throw new Error("AUDIT_CHAIN_LEGACY_LOG_MISMATCH");
       entries.push({...entry,entryHash:row.entry_hash});
     } catch(error) {
       return {success:false,valid:false,error:error instanceof Error?error.message:"AUDIT_CHAIN_ROW_INVALID",checked:entries.length};
