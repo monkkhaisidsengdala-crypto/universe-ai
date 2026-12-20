@@ -90,7 +90,7 @@ export function applyAutomatedWorkflowEvidence(workflow, { type, success, summar
   const url = clean(reference, 300);
   if (detail.length < 4) return { valid: false, reason: "หลักฐานสรุปสั้นเกินไป" };
   const proof = url ? detail + " · " + url : detail;
-  return completeDevelopmentStage(workflow, stageId, proof, completedAt);
+  const completed = completeDevelopmentStage(workflow, stageId, proof, completedAt);\n  if (!completed.valid) return completed;\n  return { ...completed, workflow: { ...completed.workflow, lastGateFailure: null } };
 }
 
 
