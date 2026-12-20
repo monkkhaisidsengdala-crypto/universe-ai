@@ -969,3 +969,24 @@ test("knowledge version rollback restores approved snapshot and creates a new hi
   assert.equal(body.newVersionCreated,true);
   assert.equal(body.historyPreserved,true);
 });
+
+
+test("knowledge version rollback rejects missing reviewer authorization", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:1,confirm:"ROLLBACK"})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,401);
+  assert.equal((await response.json()).error,"UNAUTHORIZED");
+});
+
+test("knowledge version rollback refuses writes when version history migration is absent", async () => {
+  let batchCalled=false;
+  const db={prepare(sql){return{bind(){return{sql};}};},async batch(){batchCalled=true;throw new Error("D1_ERROR: no such table: knowledge_versions");}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:1,confirm:"ROLLBACK"})}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(batchCalled,true);
+  assert.equal(response.status,500);
+  assert.equal((await response.json()).error,"VERSION_ROLLBACK_FAILED");
+});
+
+test("knowledge version rollback rejects invalid target versions", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:0,confirm:"ROLLBACK"})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,400);
+});
