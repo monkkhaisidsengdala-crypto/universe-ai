@@ -40,7 +40,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   if (!db || typeof db.prepare !== "function") {
     add("d1_binding", false, "D1 binding DB is unavailable");
     add("audit_chain_disabled", chainEnabled !== true, "Audit Chain must remain disabled during preflight");
-    return { success: true, ready: false, checks };
+    return { success: true, ready: false, activationAllowed: false, checks };
   }
 
   add("d1_binding", true, "D1 binding DB is available");
@@ -106,8 +106,8 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   return {
     success: true,
     ready,
-    activationAllowed: ready,
+    activationAllowed: false,
     checks,
-    note: "Schema readiness is not proof of migration provenance, backup completion, Cloudflare configuration, or production approval."
+    note: "Schema readiness is not activation authorization. Activation remains blocked pending verified migration provenance, retrievable backup evidence, Cloudflare target identity, full chain integrity verification, exact-commit CI, and independent human approval."
   };
 }
