@@ -7,7 +7,7 @@ test("skill catalogue endpoint exposes safe metadata only", async () => {
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.success, true);
-  assert.equal(body.version, "5.5.0");
+  assert.equal(body.version, "5.6.0");
   assert.equal(body.skillEngineVersion, "1.0.0");
   assert.ok(body.count >= 5);
   assert.equal(body.executableCodeLoaded, false);
