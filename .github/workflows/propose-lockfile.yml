@@ -27,6 +27,8 @@ jobs:
           node-version: 22
       - name: Resolve dependency tree without lifecycle scripts
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Audit generated lockfile
+        run: npm audit --package-lock-only --audit-level=high
       - name: Create review-only pull request
         uses: peter-evans/create-pull-request@v7
         with:
@@ -46,5 +48,3 @@ jobs:
             - Review resolved versions and npm audit findings.
             - Confirm the lockfile matches the intended deployment toolchain.
             - Merge only after CI and security review pass.
-      - name: Audit generated lockfile
-        run: npm audit --package-lock-only --audit-level=high
