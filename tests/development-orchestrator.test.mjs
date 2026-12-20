@@ -207,13 +207,15 @@ test("detects recurring gate failure patterns in bounded history", () => {
       recordedAt: "2026-12-20T12:30:0" + i + "Z"
     });
     workflow = failed.workflow;
-    const recovered = applyAutomatedWorkflowEvidence(workflow, {
-      type: "patch-validation", success: true, summary: "Validation passed",
-      completedAt: "2026-12-20T12:31:0" + i + "Z"
-    });
-    workflow = recovered.workflow;
   }
+  const recovered = applyAutomatedWorkflowEvidence(workflow, {
+    type: "patch-validation", success: true, summary: "Validation passed",
+    completedAt: "2026-12-20T12:31:00Z"
+  });
+  workflow = recovered.workflow;
   const history = summarizeGateHistory(workflow);
   assert.ok(history.recurringPatterns.some(value => value.includes("patch-validation:invalid hunk count")));
+  assert.equal(history.open, 0);
+  assert.equal(history.resolved, 2);
   assert.ok(history.totalEvents <= 20);
 });
