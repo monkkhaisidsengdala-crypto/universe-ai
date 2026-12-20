@@ -1,5 +1,5 @@
-const MAX_PATCH_LENGTH = 24000;
-const MAX_PATCH_FILES = 8;
+const MAX_PATCH_LENGTH = 256 * 1024;
+const MAX_PATCH_FILES = 50;
 
 const PATH_RULES = [
   { id: "database-migration", pattern: /^(?:migrations\/|schema\/)/i, points: 30, label: "Database schema or migration", checks: ["ตรวจ migration บนฐานข้อมูลทดสอบ", "เตรียมแผน rollback และตรวจ backward compatibility"] },
