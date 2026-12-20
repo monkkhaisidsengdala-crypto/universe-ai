@@ -1,4 +1,5 @@
 import { buildDeveloperPrompt, validateDeveloperFilePath } from "./developer-agent-core.js";
+import { buildEngineeringBrainReport, renderEngineeringBrainContext } from "./engineering-brain-core.js";
 
 (() => {
   'use strict';
@@ -23,6 +24,31 @@ import { buildDeveloperPrompt, validateDeveloperFilePath } from "./developer-age
     plan.disabled = value;
     if (value) setStatus('AI กำลังวิเคราะห์…', 'busy');
   }
+  async function collectEngineeringContext(filePath, source, goalText) {
+    const response = await fetch("https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai/git/trees/main?recursive=1", { cache: "no-store" });
+    if (!response.ok) throw new Error("โหลด repository inventory ไม่สำเร็จ HTTP " + response.status);
+    const data = await response.json();
+    const files = (data.tree || []).filter(x => x.type === "blob" && /\.(?:mjs|cjs|js)$/.test(x.path)).map(x => x.path).slice(0, 2000);
+    const known = new Set(files), dependencies = [];
+    const pattern = /(?:\bimport\s+(?:[^"'\n;]*?\s+from\s*)?|\bexport\s+[^"'\n;]*?\s+from\s*|\b(?:require|import)\s*\()(["'])(\.\.?\/[^"'\n]+)\1/g;
+    let match;
+    while ((match = pattern.exec(source)) && dependencies.length < 8) {
+      const parts = filePath.split("/").slice(0, -1);
+      for (const part of match[2].split("/")) { if (!part || part === ".") continue; if (part === "..") parts.pop(); else parts.push(part); }
+      const base = parts.join("/");
+      const candidates = [base, ...[".js", ".mjs", ".cjs"].map(e => base.endsWith(e) ? base : base + e), ...[".js", ".mjs", ".cjs"].map(e => base + "/index" + e)];
+      const found = candidates.find(p => known.has(p));
+      if (found && found !== filePath && !dependencies.includes(found)) dependencies.push(found);
+    }
+    const related = await Promise.all(dependencies.map(async path => {
+      try {
+        const res = await fetch("https://raw.githubusercontent.com/monkkhaisidsengdala-crypto/universe-ai/main/" + path, { cache: "no-store" });
+        return res.ok ? { path, content: (await res.text()).slice(0, 6000) } : null;
+      } catch { return null; }
+    }));
+    return buildEngineeringBrainReport({ filePath, source, repositoryFiles: files, relatedSources: related.filter(Boolean), goal: goalText });
+  }
+
   async function post(path, payload) {
     const response = await fetch(API + path, {
       method: 'POST',
@@ -49,10 +75,11 @@ import { buildDeveloperPrompt, validateDeveloperFilePath } from "./developer-age
     setBusy(true);
     output.textContent = 'กำลังส่ง source ที่เลือกให้ AI วิเคราะห์…';
     try {
-      const data = await post('/api/chat', { message: prompt, history: [] });
+      const brain = await collectEngineeringContext(pathInput.value.trim(), editor.value, goal.value);
+      const data = await post('/api/chat', { message: prompt + "\n\n" + renderEngineeringBrainContext(brain), history: [] });
       const answer = data.answer || data.reply || data.response;
       if (!answer) throw new Error('AI ไม่ได้ส่งผลวิเคราะห์กลับมา');
-      output.textContent = answer + '\n\n---\nสถานะ: ข้อเสนอจาก AI เท่านั้น · ไม่ได้แก้ไข repository · ไม่ได้รัน tests';
+      output.textContent = answer + '\n\n---\nEngineering Brain: วิเคราะห์ไฟล์ ' + brain.analyzedFiles.length + ' ไฟล์ · ผลกระทบ ' + brain.impactLevel + ' · ไม่ได้รัน tests\nสถานะ: ข้อเสนอจาก AI เท่านั้น · ไม่ได้แก้ไข repository · ไม่ได้รัน tests';
       setStatus('วิเคราะห์เสร็จแล้ว · ยังไม่แก้ไฟล์', 'success');
     } catch (error) {
       output.textContent = 'วิเคราะห์ไม่สำเร็จ: ' + (error.message || 'เกิดข้อผิดพลาด');
