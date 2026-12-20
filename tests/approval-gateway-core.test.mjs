@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validateStoredApprovalMetadata} from "../approval-gateway-core.js";
+import {validateApprovalRequest,validateStoredApprovalMetadata} from "../approval-gateway-core.js";
 
 const validPatchMetadata={
   scope:"github.repository.write",
@@ -69,5 +69,46 @@ test("stored patch metadata rejects Git administrative paths",()=>{
   ]) {
     const result=validateStoredApprovalMetadata({...validPatchMetadata,files_json:JSON.stringify(files)});
     assert.equal(result.success,false,JSON.stringify(files));
+  }
+});
+
+const validRequest={
+  scope:"github.repository.write",
+  resource:"universe-ai repository patch",
+  reason:"Apply reviewed and tested source changes",
+  patchSha256:"a".repeat(64),
+  baseCommitSha:"b".repeat(40),
+  branch:"main",
+  files:["src/a.js","src/b.js"]
+};
+
+test("approval requests reject duplicate paths instead of silently normalizing them",()=>{
+  const result=validateApprovalRequest({...validRequest,files:["src/a.js","src/a.js"]});
+  assert.equal(result.success,false);
+  assert.equal(result.error,"INVALID_PATCH_FILES");
+});
+
+test("approval requests reject non-string path values",()=>{
+  for(const value of [null,7,{},["src/a.js"]]) {
+    const result=validateApprovalRequest({...validRequest,files:["src/a.js",value]});
+    assert.equal(result.success,false);
+    assert.equal(result.error,"INVALID_PATCH_FILES");
+  }
+});
+
+test("approval requests accept and canonically sort unique safe paths",()=>{
+  const result=validateApprovalRequest({...validRequest,files:["src/z.js","src/a.js"]});
+  assert.equal(result.success,true);
+  assert.deepEqual(result.request.files,["src/a.js","src/z.js"]);
+});
+
+test("approval requests reject Git-invalid refs and administrative paths",()=>{
+  for(const branch of ["-main","main.lock","main@{1}","main//release"]) {
+    const result=validateApprovalRequest({...validRequest,branch});
+    assert.equal(result.success,false,branch);
+  }
+  for(const file of [".git/config","src/.git/hooks/x","src\\\\x.js"]) {
+    const result=validateApprovalRequest({...validRequest,files:[file]});
+    assert.equal(result.success,false,file);
   }
 });
