@@ -404,6 +404,47 @@ function buildAdaptiveStrategy({ taskType = "general", complexity = "standard", 
   };
 }
 
+function scoreContextRelevance(query, candidate) {
+  const normalizedQuery = normalize(query);
+  const normalizedCandidate = normalize(candidate);
+  if (!normalizedQuery || !normalizedCandidate) {
+    return { score: 0, coverage: 0, confidence: 0, matchedTerms: [] };
+  }
+  const terms = [...new Set(analyzeQuery(query).searchTerms
+    .map(term => normalize(term))
+    .filter(term => term.length >= 2 && term !== normalizedQuery))].slice(0, 12);
+  const matchedTerms = terms.filter(term => normalizedCandidate.includes(term));
+  const coverage = terms.length ? matchedTerms.length / terms.length : 0;
+  const phraseMatch = normalizedCandidate.includes(normalizedQuery);
+  const score = matchedTerms.reduce((sum, term) => sum + (term.length >= 5 ? 2 : 1), 0) + (phraseMatch ? 3 : 0);
+  const confidence = score ? Math.min(0.99, 0.35 + coverage * 0.5 + (phraseMatch ? 0.14 : 0)) : 0;
+  return { score, coverage: Number(coverage.toFixed(2)), confidence: Number(confidence.toFixed(2)), matchedTerms };
+}
+
+function buildContextIntelligence({ knowledge = [], personalMemories = [], history = [] } = {}) {
+  const knowledgeScores = knowledge.map(item => Number(item.contextConfidence || 0)).filter(Number.isFinite);
+  const memoryScores = personalMemories.map(item => Number(item.contextConfidence || 0)).filter(Number.isFinite);
+  const average = [...knowledgeScores, ...memoryScores];
+  return {
+    version: "1.0.0",
+    sources: {
+      approvedKnowledge: knowledge.length > 0,
+      personalMemory: personalMemories.length > 0,
+      conversationHistory: history.length > 0
+    },
+    counts: {
+      approvedKnowledge: knowledge.length,
+      personalMemory: personalMemories.length,
+      conversationHistory: history.length
+    },
+    averageRelevanceConfidence: average.length
+      ? Number((average.reduce((sum, value) => sum + value, 0) / average.length).toFixed(2))
+      : 0,
+    confidenceMeaning: "เป็นคะแนนความเกี่ยวข้องจากการจับคู่ข้อความ ไม่ใช่ความน่าจะเป็นว่าข้อมูลเป็นความจริง",
+    modelTraining: false
+  };
+}
+
 function reviewResponse({ answer, message } = {}) {
   const response = clean(answer, 12000);
   const question = clean(message, 12000);
@@ -454,7 +495,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.9.0";
+const VERSION = "4.0.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -501,7 +542,17 @@ async function retrieveKnowledge(db, message) {
     return result.results || [];
   };
 
-  const primary = await search(terms);
+  const rankKnowledge = items => items
+    .map(item => {
+      const relevance = scoreContextRelevance(message, String(item.title || "") + " " + String(item.content || ""));
+      return { ...item, relevanceScore: relevance.score, contextConfidence: relevance.confidence, contextCoverage: relevance.coverage };
+    })
+    .filter(item => item.relevanceScore > 0)
+    .sort((a, b) => b.relevanceScore - a.relevanceScore ||
+      Number(b.confidence || 0) - Number(a.confidence || 0))
+    .slice(0, 5);
+
+  const primary = rankKnowledge(await search(terms));
   if (primary.length) return primary;
 
   // Fallback for mixed Thai/English questions: search short Latin identifiers.
@@ -509,7 +560,7 @@ async function retrieveKnowledge(db, message) {
     (String(message).toLowerCase().match(/[a-z0-9]{2,}/g) || [])
       .map(term => term.slice(0, 64))
   )].slice(0, 8);
-  return await search(identifiers);
+  return rankKnowledge(await search(identifiers));
 }
 
 
@@ -543,16 +594,16 @@ async function retrieveLongTermMemory(db, profileId, message) {
     "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
   ).bind(profileId).all();
   const candidates = (result.results || []).map(item => {
-    const content = String(item.content || "").toLowerCase();
-    const matchedTerms = terms.filter(term => content.includes(term));
-    return { ...item, relevanceScore: matchedTerms.reduce((score, term) => score + (term.length >= 5 ? 2 : 1), 0), matchedTerms };
+    const relevance = scoreContextRelevance(message, item.content || "");
+    return { ...item, relevanceScore: relevance.score, contextConfidence: relevance.confidence, contextCoverage: relevance.coverage };
   }).filter(item => item.relevanceScore > 0);
 
   return candidates
     .sort((a, b) => b.relevanceScore - a.relevanceScore ||
       String(b.created_at || "").localeCompare(String(a.created_at || "")))
     .slice(0, 5)
-    .map(({ id, content, created_at, relevanceScore }) => ({ id, content, created_at, relevanceScore }));
+    .map(({ id, content, created_at, relevanceScore, contextConfidence, contextCoverage }) =>
+      ({ id, content, created_at, relevanceScore, contextConfidence, contextCoverage }));
 }
 
 async function handleMemoryList(request, env, requestId) {
@@ -601,6 +652,7 @@ async function handleCorePlan(request, env, requestId) {
   }
 
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:knowledgeContext.length,historyCount:cognition.history.length});
+  const contextIntelligence = buildContextIntelligence({knowledge:knowledgeContext,history:cognition.history});
 
   return json({
     success:true,
@@ -668,6 +720,7 @@ async function handleChat(request, env, requestId) {
   if (!cognition.success) return json({ success:false, error:"COGNITION_INPUT_INVALID", message:cognition.error }, 400, requestId);
 
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:memories.length,personalMemoryCount:personalMemories.length,historyCount:cognition.history.length});
+  const contextIntelligence = buildContextIntelligence({knowledge:memories,personalMemories,history:cognition.history});
   const skillInstructions = cognition.skillContext.instructions.join("\n");
   const personalMemoryBlock = personalMemories.length
     ? "\n\nความทรงจำระยะยาวที่ผู้ใช้บันทึกไว้โดยสมัครใจ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
