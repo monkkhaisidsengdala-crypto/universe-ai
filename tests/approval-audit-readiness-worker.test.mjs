@@ -43,13 +43,13 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
 }
 
 test("GET readiness endpoint requires an authorized reviewer", async () => {
-  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-token" });
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789" });
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "UNAUTHORIZED");
 });
 
 test("GET readiness endpoint returns ready without enabling the chain", async () => {
-  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-token" } }), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-token" });
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-review-token-0123456789-abcdef0123456789" } }), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789" });
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.ready, true);
@@ -58,8 +58,8 @@ test("GET readiness endpoint returns ready without enabling the chain", async ()
 });
 
 test("GET readiness endpoint returns 503 when the activation flag is enabled", async () => {
-  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-token" } }), {
-    DB: database(), APPROVAL_REVIEW_TOKEN: "test-token", APPROVAL_AUDIT_CHAIN_ENABLED: "true"
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-review-token-0123456789-abcdef0123456789" } }), {
+    DB: database(), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789", APPROVAL_AUDIT_CHAIN_ENABLED: "true"
   });
   const body = await response.json();
   assert.equal(response.status, 503);
@@ -68,8 +68,8 @@ test("GET readiness endpoint returns 503 when the activation flag is enabled", a
 });
 
 test("GET readiness endpoint fails closed when genesis has duplicate heads", async () => {
-  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-token" } }), {
-    DB: database({ headCount: 2 }), APPROVAL_REVIEW_TOKEN: "test-token"
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-review-token-0123456789-abcdef0123456789" } }), {
+    DB: database({ headCount: 2 }), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789"
   });
   const body = await response.json();
   assert.equal(response.status, 503);
@@ -78,8 +78,8 @@ test("GET readiness endpoint fails closed when genesis has duplicate heads", asy
 });
 
 test("GET readiness endpoint fails closed when genesis already has chain entries", async () => {
-  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-token" } }), {
-    DB: database({ entryCount: 1 }), APPROVAL_REVIEW_TOKEN: "test-token"
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-review-token-0123456789-abcdef0123456789" } }), {
+    DB: database({ entryCount: 1 }), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789"
   });
   const body = await response.json();
   assert.equal(response.status, 503);
