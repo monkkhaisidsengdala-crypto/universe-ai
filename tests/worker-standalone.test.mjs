@@ -1549,3 +1549,28 @@ test("approval gateway rejects unsafe patch paths before approval metadata is ac
   assert.equal(valid.success,true);
   assert.deepEqual(valid.request.files,["src/safe.js"]);
 });
+
+test("approval gateway rejects missing and incorrect reviewer credentials on every protected route", async () => {
+  const token="r".repeat(40);
+  const cases=[
+    {method:"GET",path:"/api/approvals"},
+    {method:"POST",path:"/api/approvals",body:{}},
+    {method:"POST",path:"/api/approvals/review",body:{operation:"review"}}
+  ];
+  for (const item of cases) {
+    const makeRequest=authorization=>new Request("https://example.test"+item.path,{
+      method:item.method,
+      headers:{
+        ...(item.body?{"Content-Type":"application/json"}:{}),
+        ...(authorization?{Authorization:authorization}:{})
+      },
+      ...(item.body?{body:JSON.stringify(item.body)}:{})
+    });
+    const missing=await worker.fetch(makeRequest(null),{DB:mockDb(),APPROVAL_REVIEW_TOKEN:token});
+    assert.equal(missing.status,401,item.path+" missing token");
+    assert.equal((await missing.json()).error,"UNAUTHORIZED",item.path+" missing token");
+    const incorrect=await worker.fetch(makeRequest("Bearer "+"x".repeat(token.length)),{DB:mockDb(),APPROVAL_REVIEW_TOKEN:token});
+    assert.equal(incorrect.status,401,item.path+" incorrect token");
+    assert.equal((await incorrect.json()).error,"UNAUTHORIZED",item.path+" incorrect token");
+  }
+});
