@@ -1033,7 +1033,7 @@ async function handlePerformanceMetrics(request,env,requestId) {
   try {
     const result=await env.DB.prepare('SELECT created_at,total_ms,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,dominant_phase,prompt_chars,history_messages,task_type,task_complexity,output_token_budget,prompt_token_count,candidates_token_count,total_token_count FROM performance_metrics ORDER BY created_at DESC LIMIT ?').bind(limit).all();
     return json({success:true,version:VERSION,performanceHistory:summarizePerformanceHistory(result.results||[]),storage:{table:'performance_metrics',retentionDays:30,requestedLimit:limit},privacy:{storesPrompt:false,storesAnswer:false,storesProfileId:false}},200,requestId);
-  } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql before using historical metrics.',detail:safeError(error)},503,requestId); }
+  } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql and migrations/0004_performance_diagnostics.sql before using performance diagnostics.',detail:safeError(error)},503,requestId); }
 }
 
 async function handleChat(request, env, requestId) {
