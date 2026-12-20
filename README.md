@@ -163,3 +163,11 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 - Submitted plugins remain `pending_review`. The registry does not download, install, dynamically import, or execute third-party code.
 - A catalog entry is not an active integration. Runtime adapters, scoped authorization, sandboxing, and live health checks are required before claiming a connector is operational.
 - `skill-package-engine.js` validates portable skill instruction packages as untrusted proposals; skills cannot grant tool permissions or execute scripts. See `docs/PLUGIN_DEVELOPMENT.md`.
+
+
+## Skill APIs (Worker 5.5.0)
+
+- `GET /api/skills` returns the built-in skill catalogue metadata without exposing internal instructions.
+- `POST /api/skills/match` accepts `{ "message": "...", "limit": 3 }` and returns up to five matching skill metadata records.
+- Matching is currently deterministic keyword-trigger matching, not semantic classification.
+- These APIs do not execute skill scripts or load third-party code. External skill packages remain pending review through the separate skill intake module.

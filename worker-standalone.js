@@ -1,4 +1,4 @@
-/* Universe AI Worker 5.4.0 — standalone bundle. */
+/* Universe AI Worker 5.5.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -523,7 +523,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "5.4.0";
+const VERSION = "5.5.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -1418,6 +1418,18 @@ export default {
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
+      if (url.pathname === "/api/skills" && request.method === "GET") {
+        return json({success:true,version:VERSION,skillEngineVersion:"1.0.0",skills:listSkills(),count:SKILLS.length,executableCodeLoaded:false},200,requestId);
+      }
+      if (url.pathname === "/api/skills/match" && request.method === "POST") {
+        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const message = String(body.message ?? "").trim();
+        if (!message) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
+        if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
+        const limit = Math.max(1,Math.min(Number(body.limit) || 3,5));
+        const selected = selectSkills(message,limit).map(({id,name,description})=>({id,name,description}));
+        return json({success:true,version:VERSION,skills:selected,count:selected.length,matching:"keyword_trigger_heuristic",executableCodeLoaded:false},200,requestId);
+      }
       if (url.pathname === "/api/performance/metrics" && request.method === "GET") return handlePerformanceMetrics(request,env,requestId);
       if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
