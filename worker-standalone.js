@@ -1,6 +1,7 @@
 import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "./task-progress-core.js";
 import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestrator.js";
 import { fetchGitHubReadSnapshot, compareGitHubCommits } from "./github-read-adapter.js";
+import { validateApprovalRequest } from "./approval-gateway-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1478,6 +1479,53 @@ async function handleTaskProgress(request, env, requestId) {
   }
 }
 
+
+
+function authorizedApprovalReviewer(request,env) {
+  const configured=String(env.APPROVAL_REVIEW_TOKEN||"");
+  return configured.length>=24 && String(request.headers.get("Authorization")||"")==="Bearer "+configured;
+}
+
+async function handleApprovals(request,env,requestId) {
+  if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},503,requestId);
+  if(!authorizedApprovalReviewer(request,env))return json({success:false,error:env.APPROVAL_REVIEW_TOKEN?"UNAUTHORIZED":"APPROVAL_TOKEN_NOT_CONFIGURED",message:"ต้องตั้งค่า APPROVAL_REVIEW_TOKEN อย่างปลอดภัยก่อนใช้งาน"},env.APPROVAL_REVIEW_TOKEN?401:503,requestId);
+  try {
+    if(request.method==="GET") {
+      const url=new URL(request.url),audit=url.searchParams.get("view")==="audit";
+      if(audit) {
+        const result=await env.DB.prepare("SELECT id,request_id,event,actor,details_json,created_at FROM approval_audit_log ORDER BY created_at DESC LIMIT 100").all();
+        return json({success:true,count:result.results?.length||0,events:result.results||[],limit:100},200,requestId);
+      }
+      const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
+      return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
+    }
+    let body;try{body=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,requestId);}
+    if(body.operation==="review") {
+      const id=text(body.id,80),decision=text(body.decision,20),reason=text(body.reviewReason,1000);
+      if(!id||!["approve","reject"].includes(decision))return json({success:false,error:"INVALID_APPROVAL_DECISION"},400,requestId);
+      const status=decision==="approve"?"approved":"rejected",now=Date.now(),nonce=crypto.randomUUID();
+      const update=env.DB.prepare("UPDATE approval_requests SET status=?,reviewed_at=?,review_nonce=? WHERE id=? AND status='pending' AND expires_at>?").bind(status,now,nonce,id,now);
+      const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) SELECT ?,id,?,?,? FROM approval_requests WHERE id=? AND status=? AND review_nonce=?").bind(crypto.randomUUID(),status,"authorized_reviewer",JSON.stringify({reviewReason:reason}),id,status,nonce);
+      const results=await env.DB.batch([update,audit]);
+      const changes=Number(results?.[0]?.meta?.changes??results?.[0]?.changes??0);
+      const auditChanges=Number(results?.[1]?.meta?.changes??results?.[1]?.changes??0);
+      if(!changes)return json({success:false,error:"APPROVAL_NOT_PENDING_OR_EXPIRED"},409,requestId);
+      if(!auditChanges)throw new Error("approval_audit_not_written");
+      return json({success:true,id,status,reviewedAt:now,auditRecorded:true,executionEnabled:false,actionExecuted:false},200,requestId);
+    }
+    const parsed=validateApprovalRequest(body);
+    if(!parsed.success)return json({success:false,error:parsed.error,message:parsed.message},400,requestId);
+    const item=parsed.request,now=Date.now(),id=crypto.randomUUID(),expiresAt=now+item.expiresInHours*60*60*1000;
+    const insert=env.DB.prepare("INSERT INTO approval_requests (id,scope,resource,reason,status,created_at,expires_at) VALUES (?,?,?,?,?,?,?)").bind(id,item.scope,item.resource,item.reason,"pending",now,expiresAt);
+    const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,"requested","authorized_reviewer",JSON.stringify({scope:item.scope,resource:item.resource,expiresAt}));
+    await env.DB.batch([insert,audit]);
+    return json({success:true,request:{id,...item,status:"pending",createdAt:now,expiresAt},requiresHumanApproval:true,executionEnabled:false,actionExecuted:false},201,requestId);
+  } catch(error) {
+    console.error("approval_gateway_failed",requestId,safeError(error));
+    return json({success:false,error:"APPROVAL_GATEWAY_FAILED",message:"ไม่สามารถดำเนินการคำขออนุมัติได้ กรุณาตรวจสอบ migration 0007 และลองใหม่"},503,requestId);
+  }
+}
+
 async function handleMemoryList(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   const url = new URL(request.url);
@@ -2265,6 +2313,8 @@ export default {
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
       if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
+      if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
+      if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
       if (url.pathname === "/api/core/assess" && request.method === "POST") {

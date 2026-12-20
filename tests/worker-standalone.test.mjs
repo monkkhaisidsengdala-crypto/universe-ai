@@ -1350,3 +1350,40 @@ test("GitHub compare API rejects invalid SHAs and reports read-only comparison",
     assert.equal(body.mutationsPerformed,false);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+
+test("approval gateway validates scopes, resource, reason and bounded expiry", async () => {
+  const {validateApprovalRequest}=await import("../approval-gateway-core.js");
+  assert.equal(validateApprovalRequest({scope:"shell.exec",resource:"*",reason:"execute arbitrary shell"}).error,"APPROVAL_SCOPE_NOT_ALLOWED");
+  assert.equal(validateApprovalRequest({scope:"github.repository.write",resource:"repo",reason:"short"}).error,"INVALID_APPROVAL_REASON");
+  assert.equal(validateApprovalRequest({scope:"github.repository.write",resource:"repo",reason:"review a specific patch",expiresInHours:25}).error,"INVALID_APPROVAL_EXPIRY");
+  const valid=validateApprovalRequest({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply reviewed patch only",expiresInHours:2});
+  assert.equal(valid.success,true);
+  assert.equal(valid.request.expiresInHours,2);
+});
+
+test("approval gateway is closed without a dedicated reviewer token", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/approvals"),{DB:mockDb()});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"APPROVAL_TOKEN_NOT_CONFIGURED");
+});
+
+test("approval gateway records request and audit atomically and never executes actions", async () => {
+  const statements=[];
+  const db={
+    prepare(sql){return {bind(...values){return {sql,values};}}},
+    async batch(items){statements.push(...items);return items.map(()=>({meta:{changes:1}}));}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({scope:"github.repository.write",resource:"monkkhaisidsengdala-crypto/universe-ai",reason:"Apply a reviewed and tested patch",expiresInHours:4})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,201);
+  assert.equal(body.request.status,"pending");
+  assert.equal(body.executionEnabled,false);
+  assert.equal(body.actionExecuted,false);
+  assert.equal(statements.length,2);
+  assert.match(statements[0].sql,/INSERT INTO approval_requests/);
+  assert.match(statements[1].sql,/INSERT INTO approval_audit_log/);
+});

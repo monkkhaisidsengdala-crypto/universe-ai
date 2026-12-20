@@ -212,3 +212,13 @@ Gemini upstream failures return stable public error codes and generic user-facin
 - Returns ahead/behind/commit counts and changed-file metadata (at most 100 file entries); patch text is never returned by this endpoint.
 - Both commit identities are checked against the comparison response. Requests have an eight-second timeout and optional server-side `GITHUB_TOKEN`.
 - Identical SHAs return an empty comparison without a GitHub request. The adapter cannot write files, create branches, merge, access secrets, or deploy.
+
+
+## Human approval gateway (v1)
+
+- `GET/POST /api/approvals` and `POST /api/approvals/review` require a dedicated server-side `APPROVAL_REVIEW_TOKEN` of at least 24 characters.
+- Only four explicit scopes are accepted; arbitrary shell, URL, code, or unlisted capabilities are rejected.
+- Requests require a named resource and rationale, expire within 1–24 hours, and begin in `pending`.
+- Request and audit rows are written in one D1 batch. Decisions use a conditional pending/unexpired update and a matching audit insert in one batch.
+- This gateway records approval decisions only. It does not execute GitHub writes, merge pull requests, modify Cloudflare, or deploy.
+- Apply `migrations/0007_approval_gateway.sql` to the D1 database and configure `APPROVAL_REVIEW_TOKEN` before using these routes. No migration or secret configuration is performed by this code change.
