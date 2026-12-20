@@ -752,6 +752,7 @@ export function buildAutonomousDecision({
   message,
   knowledgeCount = 0,
   historyCount = 0,
+  history = [],
   externalModelAvailable = false,
   requestsExternalAction = false
 } = {}) {
@@ -763,9 +764,9 @@ export function buildAutonomousDecision({
     ? Math.max(0, Math.min(100, Math.floor(Number(knowledgeCount)))) : 0;
   const safeHistoryCount = Number.isFinite(Number(historyCount))
     ? Math.max(0, Math.min(8, Math.floor(Number(historyCount)))) : 0;
-  const semanticUnderstanding = buildSemanticUnderstanding(task);
-  const taskType = classifyTask(task);
-  const workflow = buildReasoningWorkflow(task);
+  const semanticUnderstanding = buildSemanticUnderstanding(task, history);
+  const taskType = semanticUnderstanding.taskType || classifyTask(task);
+  const workflow = buildReasoningWorkflow(task, { taskType });
   const riskRules = [
     ["destructive_change", /ลบ(ข้อมูล|ไฟล์|ฐานข้อมูล|บัญชี)|delete|drop table|destroy|wipe/i],
     ["production_change", /deploy|production|เผยแพร่|ขึ้นระบบจริง|release to production/i],
@@ -809,6 +810,9 @@ export function buildAutonomousDecision({
     context: {
       approvedKnowledgeCount: safeKnowledgeCount,
       historyMessagesUsed: safeHistoryCount,
+      continuationDetected: semanticUnderstanding.signals?.referencesPreviousContext === true,
+      activeGoalInherited: semanticUnderstanding.context?.goalInherited === true,
+      activeGoal: semanticUnderstanding.context?.activeGoal ?? null,
       evidenceAvailable,
       evidenceGap
     },
@@ -918,8 +922,10 @@ function reviewReasoningPlan(workflow) {
 }
 
 // 4.4.0: deterministic multi-step reasoning plans with dependency validation.
-function buildReasoningWorkflow(message) {
-  const taskType = classifyTask(message);
+function buildReasoningWorkflow(message, options = {}) {
+  const allowedTaskTypes = new Set(["engineering","research","knowledge","planning","analysis","general"]);
+  const requestedTaskType = String(options?.taskType ?? "");
+  const taskType = allowedTaskTypes.has(requestedTaskType) ? requestedTaskType : classifyTask(message);
   const templates = {
     engineering: [
       ["inspect", "ตรวจโครงสร้างและข้อจำกัด", []],

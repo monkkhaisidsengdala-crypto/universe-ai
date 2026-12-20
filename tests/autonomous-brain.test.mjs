@@ -59,3 +59,26 @@ test("labels the engine as bounded deterministic reasoning, not a language model
   assert.equal(result.autonomyLevel, "bounded_deterministic");
   assert.ok(result.limitations.some(item => item.includes("ไม่ใช่โมเดลภาษาที่เข้าใจความหมายทั่วไป")));
 });
+
+test("uses inherited engineering goal to select the engineering workflow",()=>{
+  const history=[
+    {role:"user",content:"ช่วยพัฒนา GitHub Actions API และ Cloudflare Worker"},
+    {role:"assistant",content:"เพิ่ม semantic context แล้ว"},
+    {role:"user",content:"ต่อ"},
+    {role:"assistant",content:"ติดตาม active goal แล้ว"}
+  ];
+  const result=buildAutonomousDecision({message:"ต่อ",history,historyCount:4});
+  assert.equal(result.taskType,"engineering");
+  assert.equal(result.workflow.taskType,"engineering");
+  assert.equal(result.context.continuationDetected,true);
+  assert.equal(result.context.activeGoalInherited,true);
+  assert.match(result.context.activeGoal,/GitHub Actions API/);
+  assert.equal(result.risk.externalActionExecuted,false);
+});
+test("does not inherit an old engineering goal into a new explicit explanation",()=>{
+  const history=[{role:"user",content:"ช่วยพัฒนา API"},{role:"assistant",content:"ได้ครับ"}];
+  const result=buildAutonomousDecision({message:"อธิบายคำว่า latency",history});
+  assert.equal(result.context.activeGoalInherited,false);
+  assert.equal(result.context.activeGoal,null);
+  assert.equal(result.taskType,"general");
+});
