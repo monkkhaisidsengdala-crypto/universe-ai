@@ -1695,3 +1695,37 @@ test("approval review binds its state transition and audit to the exact metadata
   assert.ok(statements[1].values.includes(snapshot.scope));
   assert.deepEqual(statements[1].values.slice(-4),[snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
 });
+
+
+test("approval audit read parses details and flags malformed or unsupported events",async()=>{
+  const rows=[
+    {id:"audit-1",request_id:"request-1",event:"approved",actor:"authorized_reviewer",details_json:JSON.stringify({scope:"github.repository.write",reviewReason:"Reviewed carefully"}),created_at:"2026-12-20 10:00:00"},
+    {id:"audit-2",request_id:"request-2",event:"deleted",actor:"authorized_reviewer",details_json:"{}",created_at:"2026-12-20 10:01:00"},
+    {id:"audit-3",request_id:"request-3",event:"rejected",actor:"authorized_reviewer",details_json:"{broken",created_at:"2026-12-20 10:02:00"}
+  ];
+  const db={prepare(sql){assert.match(sql,/FROM approval_audit_log/);return {all:async()=>({results:rows})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/approvals?view=audit",{
+    headers:{Authorization:"Bearer "+"x".repeat(32)}
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.success,false);
+  assert.equal(body.auditIntegrity,"invalid");
+  assert.equal(body.invalidCount,2);
+  assert.deepEqual(body.events.map(event=>event.auditIntegrity),["valid","invalid","invalid"]);
+  assert.deepEqual(body.events[0].details_json,{scope:"github.repository.write",reviewReason:"Reviewed carefully"});
+  assert.equal(body.events[2].details_json,null);
+});
+
+test("approval audit read reports a valid empty audit log",async()=>{
+  const db={prepare(){return {all:async()=>({results:[]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/approvals?view=audit",{
+    headers:{Authorization:"Bearer "+"x".repeat(32)}
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.success,true);
+  assert.equal(body.auditIntegrity,"valid");
+  assert.equal(body.invalidCount,0);
+  assert.deepEqual(body.events,[]);
+});
