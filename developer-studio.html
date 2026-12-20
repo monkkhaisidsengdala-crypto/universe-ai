@@ -64,7 +64,30 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <div class="card"><h3>Evidence & Reflection</h3><span class="status wait">ต้องทดสอบ end-to-end</span><p class="muted small">ประเมินความน่าเชื่อถือ ความสดใหม่ และข้อเสนอเรียนรู้ที่ต้องอนุมัติ</p></div>
 </div><p class="muted small">แต่ละโมดูลจะมีหน้ารายละเอียด การตั้งค่า ผลทดสอบ และประวัติเวอร์ชันในเว็บไซต์เมื่อเชื่อม API ครบ</p></section>
 <section id="workspace" class="panel hidden"><h2 class="section-title">Code Workspace</h2><div class="card"><span class="status todo">ยังไม่เปิดแก้ไขไฟล์</span><h3 style="margin-top:12px">พื้นที่จัดการซอร์สโค้ด</h3><p class="muted small">เป้าหมาย: เลือก repository/branch, ดูไฟล์, ค้นหา, แก้ไข, เปรียบเทียบ diff, บันทึก commit และเปิด Pull Request</p><p class="muted small">ขั้นตอนถัดไป: ทำ Developer authentication และกำหนดสิทธิ์ read/write ก่อนเชื่อม GitHub API</p><a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai" target="_blank" rel="noopener">เปิด repository ปัจจุบัน ↗</a></div></section>
-<section id="commands" class="panel hidden"><h2 class="section-title">Command Lab</h2><div class="card"><span class="status todo">ยังไม่รองรับการรันคำสั่ง</span><h3 style="margin-top:12px">ทดลองคำสั่งสำหรับงานพัฒนา</h3><p class="muted small">เป้าหมาย: ชุดคำสั่งที่อนุญาตเท่านั้น, command history, output logs, timeout และการยืนยันก่อนคำสั่งที่เปลี่ยนแปลงข้อมูล</p><p class="muted small">จะไม่เปิด terminal ที่รันคำสั่งอิสระบน Production Worker หรือเปิดเผย secrets</p></div></section>
+<section id="commands" class="panel hidden">
+<h2 class="section-title">Command Lab · Developer Console</h2>
+<div class="notice"><b>Developer mode:</b> คอนโซลคำสั่งแบบ Allowlist สำหรับตรวจสอบและวางแผนพัฒนา ไม่ใช่ Shell/Terminal และไม่ประมวลผล JavaScript หรือคำสั่งระบบอิสระ</div>
+<div class="card" style="margin-top:12px">
+<div class="rowline"><b>คำสั่งพัฒนา Universe AI</b><span class="status ok" id="commandState">พร้อมใช้งาน</span></div>
+<div style="display:flex;gap:8px;margin:14px 0;flex-wrap:wrap">
+<button type="button" class="btn" data-command="help">help</button><button type="button" class="btn" data-command="system.check">system.check</button><button type="button" class="btn" data-command="dev.tasks">dev.tasks</button><button type="button" class="btn" data-command="repo.open">repo.open</button>
+</div>
+<label for="developerCommand" class="small muted">พิมพ์คำสั่ง</label>
+<div style="display:flex;gap:8px;margin-top:6px"><input id="developerCommand" type="text" autocomplete="off" spellcheck="false" placeholder="เช่น system.status หรือ dev.plan เพิ่มระบบทดสอบ" style="min-width:0;flex:1;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text)"><button type="button" class="btn" id="runDeveloperCommand">Run</button></div>
+<div class="small muted" style="margin-top:8px">กด Enter เพื่อรันคำสั่ง · คำสั่งที่รองรับแสดงใน help</div>
+</div>
+<div class="card" style="margin-top:12px"><div class="rowline"><b>ผลลัพธ์คำสั่ง</b><button type="button" class="btn" id="clearCommandOutput">ล้างหน้าจอ</button></div><pre id="commandOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;min-height:150px;max-height:420px;overflow:auto;padding:12px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:13px/1.6 ui-monospace,monospace">Universe AI Developer Console
+พิมพ์ help เพื่อดูคำสั่งที่ใช้งานได้
+</pre></div>
+<div class="card" style="margin-top:12px"><b>คำสั่งที่มีให้ใช้</b><div class="tasks" style="margin-top:10px">
+<div class="task"><b>help</b><p class="muted small">แสดงรายการคำสั่งและตัวอย่าง</p></div>
+<div class="task"><b>system.status / system.check</b><p class="muted small">ตรวจ Worker health และ API latency</p></div>
+<div class="task"><b>system.metrics</b><p class="muted small">อ่าน Performance metrics, P95 และจำนวนตัวอย่าง</p></div>
+<div class="task"><b>dev.tasks</b><p class="muted small">แสดงงานพัฒนาหลักและสถานะปัจจุบัน</p></div>
+<div class="task"><b>dev.plan [รายละเอียดงาน]</b><p class="muted small">สร้างแผนงานเป็นขั้นตอนจากคำขอที่ระบุ</p></div><div class="task"><b>dev.next / dev.acceptance [งาน] / dev.prompt [งาน]</b><p class="muted small">แนะนำงานถัดไป สร้างเกณฑ์รับมอบ และเขียน Developer Brief</p></div>
+<div class="task"><b>repo.open / site.open</b><p class="muted small">เปิด Repository หรือเว็บไซต์ Universe AI</p></div>
+</div></div>
+</section>
 <section id="sandbox" class="panel hidden"><h2 class="section-title">Sandbox & Automated Tests</h2><div class="card"><span class="status todo">ยังไม่มี runtime sandbox</span><h3 style="margin-top:12px">พื้นที่ทดลองแยกจาก Production</h3><p class="muted small">เป้าหมาย: isolated runtime, CPU/memory/time limits, network policy, dependency scanning, test reports และ artifact retention</p><p class="muted small">เริ่มจากเชื่อม CI ที่มีอยู่ แล้วค่อยเพิ่ม runtime แยกเมื่อมีผู้ให้บริการและขอบเขตความปลอดภัยชัดเจน</p></div></section>
 <section id="skills" class="panel hidden"><h2 class="section-title">Skills & Plugins</h2><div class="grid">
 <div class="card"><h3>Skill Registry</h3><span class="status wait">มี catalogue / heuristic matching</span><p class="muted small">รายการ Skills และกฎการจับคู่ ปัจจุบันยังไม่ใช่ semantic matching</p></div>
@@ -115,4 +138,90 @@ Promise.allSettled([loadLiveStatus(),loadPerformance()]).then(results=>{
  if(results.some(item=>item.status==='rejected')){const state=document.getElementById('liveState');if(state&&state.textContent==='กำลังเชื่อมต่อ API…'){state.textContent='เชื่อมต่อ API ไม่ครบ';state.className='status wait'};setText('liveUpdated','ตรวจ API แล้วบางส่วนไม่พร้อม · '+new Date().toLocaleString())}
 });
 </script>
-</body></html>
+<script>
+(()=>{
+const API='https://universe-ai-api.monkkhaisidengdala.workers.dev';
+const input=document.getElementById('developerCommand');
+const output=document.getElementById('commandOutput');
+const state=document.getElementById('commandState');
+if(!input||!output)return;
+const tasks=[
+'Command Lab allowlisted developer console',
+'Live Worker health and Performance metrics integration',
+'Developer task tracker with verifiable acceptance criteria',
+'Code Workspace read-only repository browser',
+'Proposal intake and reviewer queue',
+'Isolated sandbox and automated test reports',
+'GitHub CI and release status integration'
+];
+const write=(text)=>{output.textContent+='\n\n> '+text+'\n';output.scrollTop=output.scrollHeight};
+const setBusy=(busy)=>{state.textContent=busy?'กำลังทำงาน…':'พร้อมใช้งาน';state.className='status '+(busy?'wait':'ok')};
+const help=()=>[
+'Universe AI Developer Console — allowlisted commands',
+'',
+'help                         แสดงคำสั่งทั้งหมด',
+'system.status                ตรวจ Worker health',
+'system.check                 ตรวจ Worker + Performance API',
+'system.metrics               อ่าน Performance metrics',
+'dev.tasks                    แสดงรายการงานพัฒนา',
+'dev.plan [รายละเอียดงาน]     สร้างแผนงานพัฒนา',\n'dev.next                      แนะนำงานถัดไป',\n'dev.acceptance [งาน]          สร้างเกณฑ์รับมอบงาน',\n'dev.prompt [งาน]              สร้าง Developer Brief',
+'repo.open                    เปิด GitHub repository',
+'site.open                    เปิดเว็บไซต์ Universe AI',
+'',
+'ไม่รองรับ shell, eval, arbitrary code, secret access หรือคำสั่ง deploy'
+].join('\n');
+async function health(){
+ const started=performance.now();
+ const response=await fetch(API+'/',{cache:'no-store'});
+ if(!response.ok)throw new Error('Worker HTTP '+response.status);
+ const data=await response.json();
+ return {data,latency:Math.round(performance.now()-started)};
+}
+async function metrics(){
+ const response=await fetch(API+'/api/performance/metrics?limit=100',{cache:'no-store'});
+ if(!response.ok)throw new Error('Metrics HTTP '+response.status);
+ const data=await response.json();
+ if(!data.success)throw new Error(data.error||'Metrics API unavailable');
+ return data.performanceHistory||{};
+}
+function format(value){return value===null||value===undefined?'ไม่พร้อม':Math.round(Number(value)).toLocaleString()+' ms'}
+async function run(raw){
+ const value=raw.trim();
+ if(!value)return;
+ write(value);setBusy(true);
+ try{
+  const [name,...args]=value.split(/\s+/),arg=args.join(' ');
+  switch(name.toLowerCase()){
+   case 'help': output.textContent+='\n'+help();break;
+   case 'system.status':{
+    const h=await health();output.textContent+='\nWorker: '+(h.data.status||'unknown')+'\nVersion: '+(h.data.version||'unknown')+'\nDatabase: '+(h.data.database||'unknown')+'\nAPI latency: '+h.latency+' ms';break;
+   }
+   case 'system.check':{
+    const results=await Promise.allSettled([health(),metrics()]);
+    if(results[0].status==='fulfilled'){const h=results[0].value;output.textContent+='\n[Worker] '+(h.data.status||'unknown')+' · v'+(h.data.version||'?')+' · '+h.latency+' ms';}
+    else output.textContent+='\n[Worker] ERROR: '+results[0].reason.message;
+    if(results[1].status==='fulfilled'){const p=results[1].value;output.textContent+='\n[Metrics] samples: '+(p.sampleCount??0)+' · total avg: '+format(p.averagesMs?.total)+' · P95: '+format(p.percentilesMs?.p95)+' · trend: '+(p.trend||'unknown');}
+    else output.textContent+='\n[Metrics] ERROR: '+results[1].reason.message;
+    break;
+   }
+   case 'system.metrics':{
+    const p=await metrics();output.textContent+='\nSamples: '+(p.sampleCount??0)+'\nAverage total: '+format(p.averagesMs?.total)+'\nAverage Gemini: '+format(p.averagesMs?.gemini)+'\nAverage database: '+format(p.averagesMs?.database)+'\nP50: '+format(p.percentilesMs?.p50)+'\nP95: '+format(p.percentilesMs?.p95)+'\nTrend: '+(p.trend||'insufficient_history');break;
+   }
+   case 'dev.tasks':output.textContent+='\nDevelopment backlog:\n'+tasks.map((t,i)=>(i+1)+'. '+t).join('\n');break;
+   case 'dev.plan':{
+    if(!arg){output.textContent+='\nกรุณาระบุงาน เช่น dev.plan เพิ่มระบบทดสอบ API';break}
+    output.textContent+='\nแผนเริ่มต้น: '+arg+'\n1. กำหนดขอบเขตและ acceptance criteria\n2. ตรวจโครงสร้างไฟล์และ API ที่เกี่ยวข้อง\n3. ออกแบบการเปลี่ยนแปลงแบบแยกส่วน\n4. เขียนโค้ดและ regression tests\n5. รัน CI และตรวจ Preview\n6. ตรวจผลจริงก่อน Merge/Deploy\n\nสถานะ: เป็นแผนร่าง ยังไม่มีการแก้โค้ด';break;
+   }
+   case 'repo.open':window.open('https://github.com/monkkhaisidsengdala-crypto/universe-ai','_blank','noopener');output.textContent+='\nเปิด GitHub repository แล้ว';break;
+   case 'site.open':window.open('https://universe-ai.pages.dev/','_blank','noopener');output.textContent+='\nเปิดเว็บไซต์ Universe AI แล้ว';break;
+   default:output.textContent+='\nไม่รู้จักคำสั่ง: '+name+'\nพิมพ์ help เพื่อดูคำสั่งที่รองรับ';
+  }
+ }catch(error){output.textContent+='\nERROR: '+(error?.message||'ไม่สามารถดำเนินการได้');}
+ finally{setBusy(false);output.scrollTop=output.scrollHeight;}
+}
+document.getElementById('runDeveloperCommand')?.addEventListener('click',()=>{const value=input.value;input.value='';run(value)});
+input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();document.getElementById('runDeveloperCommand').click()}else if(event.key==='ArrowUp'){event.preventDefault();if(historyIndex>0){historyIndex--;input.value=commandHistory[historyIndex]||''}}else if(event.key==='ArrowDown'){event.preventDefault();if(historyIndex<commandHistory.length-1){historyIndex++;input.value=commandHistory[historyIndex]||''}else{historyIndex=commandHistory.length;input.value=''}}});
+document.querySelectorAll('[data-command]').forEach(button=>button.addEventListener('click',()=>run(button.dataset.command)));
+document.getElementById('clearCommandOutput')?.addEventListener('click',()=>{output.textContent='Console cleared. Type help to continue.'});
+})();
+</script>\n</body></html>
