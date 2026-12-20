@@ -35,7 +35,7 @@ test("summarizes actual selected and full-suite outcomes", () => {
 
 test("does not claim success when tests were not executed", () => {
   const plan = buildTestExecutionPlan({}, []);
-  const report = summarizeTestExecution(plan, null, { status: null }, 0);
+  const report = summarizeTestExecution(plan, null, null, 0);
   assert.equal(report.status, "incomplete");
   assert.equal(report.selectedStatus, "not-applicable");
 });
