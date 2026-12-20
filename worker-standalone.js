@@ -961,7 +961,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Structured Diagnostics"]
   },200,requestId);
 }
 
