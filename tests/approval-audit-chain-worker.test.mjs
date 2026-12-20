@@ -61,7 +61,7 @@ test("approval review appends the decision audit and chain entry atomically when
   assert.match(statements[1].sql,/INSERT INTO approval_audit_log .*created_at/);
   assert.match(statements[2].sql,/approval_audit_chain_entries/);
   assert.equal(statements[1].values[0],statements[2].values[1]);
-  assert.equal(statements[1].values[5],statements[2].values[5]);
+  assert.equal(statements[1].values[4],statements[2].values[5]);
 });
 
 test("approval chain activation fails closed when the D1 migration is unavailable",async()=>{
@@ -84,7 +84,10 @@ test("approval chain activation fails closed when the D1 migration is unavailabl
 
 test("approval audit read verifies the complete chain when activation is enabled",async()=>{
   const prepared=await prepareApprovalAuditChainAppend({
-    prepare(sql){return {first:async()=>({sequence:0,head_hash:APPROVAL_AUDIT_CHAIN_GENESIS})};}
+    prepare(sql){
+      if(sql.startsWith("SELECT sequence"))return {first:async()=>({sequence:0,head_hash:APPROVAL_AUDIT_CHAIN_GENESIS})};
+      return {bind(...values){return {sql,values};}};
+    }
   },{
     id:"audit-1",requestId:"request-1",event:"requested",actor:"authorized_reviewer",
     detailsJson:JSON.stringify({scope:"cloudflare.deploy"}),createdAt:"2026-12-20T12:00:00.000Z"
