@@ -16,10 +16,10 @@ export function analyzePatchImpact(input) {
   const patch = String(input ?? "");
   const errors = [];
   if (!patch.trim()) errors.push("ไม่พบเนื้อหา Patch");
-  if (patch.length > MAX_PATCH_LENGTH) errors.push("Patch ยาวเกิน 24,000 ตัวอักษร");
+  if (patch.length > MAX_PATCH_LENGTH) errors.push("Patch ยาวเกิน 256 KiB");
   const sections = patch.split(/^diff --git /m).slice(1);
   if (!sections.length && patch.trim()) errors.push("ไม่พบ diff --git header");
-  if (sections.length > MAX_PATCH_FILES) errors.push("Patch มีไฟล์มากกว่า 8 ไฟล์");
+  if (sections.length > MAX_PATCH_FILES) errors.push("Patch มีไฟล์มากกว่า 50 ไฟล์");
   const files = [];
   const categories = new Map();
   let addedLines = 0, deletedLines = 0;
