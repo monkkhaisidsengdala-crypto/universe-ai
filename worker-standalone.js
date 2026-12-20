@@ -1620,13 +1620,20 @@ function summarizeCommitCiEvidence(result, language = "th") {
       ? "การเชื่อมต่อ GitHub ล้มเหลวหรือหมดเวลา" : "GitHub request failed or timed out."
   };
   const errorHint = errors[result.error] || "";
+  const stageLabel = result.stage === "runs" ? (language === "th" ? "รายการ Workflow" : "workflow runs")
+    : result.stage === "jobs" ? (language === "th" ? "รายการ Jobs" : "job results") : "";
+  const diagnostic = [
+    stageLabel ? (language === "th" ? "ขั้นตอน: " + stageLabel : "Stage: " + stageLabel) : "",
+    Number.isFinite(result.upstreamStatus) ? "HTTP " + result.upstreamStatus : ""
+  ].filter(Boolean).join(" · ");
   const retry = Number.isFinite(result.retryAfterSeconds)
     ? (language === "th" ? " · ลองใหม่หลัง " + result.retryAfterSeconds + " วินาที" : " · Retry after " + result.retryAfterSeconds + " seconds")
     : result.retryable ? (language === "th" ? " · สามารถลองใหม่ภายหลัง" : " · Retry later") : "";
   if (errorHint) {
     return (language === "th"
       ? "ตรวจสอบหลักฐาน CI ของ Commit " + sha.slice(0,12) + " ไม่สำเร็จ: " + errorHint + " · สถานะ: " + status
-      : "Could not retrieve CI evidence for commit " + sha.slice(0,12) + ": " + errorHint + " · Status: " + status) + retry;
+      : "Could not retrieve CI evidence for commit " + sha.slice(0,12) + ": " + errorHint + " · Status: " + status) +
+      (diagnostic ? " · " + diagnostic : "") + retry;
   }
   return language === "th"
     ? "หลักฐาน CI ของ Commit " + sha.slice(0,12) + ": " + status +

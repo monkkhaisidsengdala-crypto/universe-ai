@@ -1187,6 +1187,8 @@ test("chat explains GitHub rate limits in Thai and English summaries", async () 
     assert.equal(response.status,200);
     assert.equal(body.commitCiEvidence.error,"GITHUB_RATE_LIMITED");
     assert.match(body.commitCiEvidenceSummary,/จำกัดจำนวนคำขอ/);
+    assert.match(body.commitCiEvidenceSummary,/ขั้นตอน: รายการ Workflow/);
+    assert.match(body.commitCiEvidenceSummary,/HTTP 403/);
     assert.match(body.commitCiEvidenceSummary,/45 วินาที/);
   } finally { globalThis.fetch=originalFetch; }
 });
