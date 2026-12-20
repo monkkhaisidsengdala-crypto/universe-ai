@@ -483,9 +483,15 @@ async function handleChat(request, env, requestId) {
 
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
   let memories = [];
+  let knowledgeStatus = env.DB ? "ok" : "unavailable";
+  let knowledgeError = null;
   if (env.DB) {
     try { memories = await retrieveKnowledge(env.DB, message); }
-    catch (error) { console.error("knowledge_retrieval_failed", requestId, safeError(error)); }
+    catch (error) {
+      knowledgeStatus = "error";
+      knowledgeError = safeError(error);
+      console.error("knowledge_retrieval_failed", requestId, knowledgeError);
+    }
   }
 
   const cognition = prepareCognition({ message, memories, history });
@@ -559,6 +565,7 @@ async function handleChat(request, env, requestId) {
   return json({
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
+    knowledgeStatus, knowledgeError,
     taskType:cognition.taskType, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     review
   }, 200, requestId);
