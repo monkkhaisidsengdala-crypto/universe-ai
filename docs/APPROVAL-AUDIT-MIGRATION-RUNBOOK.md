@@ -28,6 +28,7 @@ Migration 0008 uses `ALTER TABLE ADD COLUMN` without `IF NOT EXISTS`; do not rea
 1. Confirm the intended Cloudflare account and D1 database in the Cloudflare dashboard.
 2. Compare the D1 database name and ID with `wrangler.jsonc` (`universe-ai-memory`, ID `73771612-9ff5-45c7-9b2b-36957d77d545`). Treat a mismatch as a hard stop; do not edit the config to force a match without an approved change.
 3. Confirm the deployed Worker name and environment. The repository config names `universe-ai-api`; this is not proof that it is deployed.
+4. Confirm the D1 binding uses the default `d1_migrations` bookkeeping table (the current `wrangler.jsonc` does not override `migrations_table`). If the configured table differs, stop: update the readiness inspector and tests to the explicitly configured table before proceeding.
 4. Verify the production secret/configuration state without printing secret values. Confirm the audit-chain flag is absent or explicitly false.
 5. Record operator, UTC timestamp, account, database name/ID, Worker environment, current deployment version/commit, and evidence links.
 
