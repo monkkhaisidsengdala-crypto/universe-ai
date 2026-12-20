@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {DatabaseSync} from "node:sqlite";
 
 const migrationUrl=new URL("../migrations/0009_approval_audit_hash_chain.sql",import.meta.url);
 
@@ -42,4 +43,57 @@ test("approval audit chain head can only advance through a valid appended entry"
   assert.match(sql,/previous_hash\s*=\s*OLD\.head_hash/i);
   assert.match(sql,/BEFORE DELETE ON approval_audit_chain_head/i);
   assert.match(sql,/approval_audit_chain_head_immutable/i);
+});
+
+
+test("approval audit chain migrations enforce append-only behavior in SQLite",async()=>{
+  const migration0009=await readFile(migrationUrl,"utf8");
+  const migration0010=await readFile(new URL("../migrations/0010_protect_approval_audit_chain_head.sql",import.meta.url),"utf8");
+  const db=new DatabaseSync(":memory:");
+  try {
+    db.exec(migration0009);
+    db.exec(migration0010);
+    const genesis=db.prepare("SELECT sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").get();
+    assert.equal(genesis.sequence,0);
+    const entry={
+      id:"audit-entry-1",
+      requestId:"request-1",
+      event:"requested",
+      actor:"reviewer",
+      detailsJson:"{}",
+      createdAt:"2026-12-20T00:00:00.000Z",
+      sequence:1,
+      previousHash:genesis.head_hash
+    };
+    const entryHash="a".repeat(64);
+    db.prepare("INSERT INTO approval_audit_chain_entries (sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at) VALUES (?,?,?,?,?,?)")
+      .run(1,entry.id,entry.previousHash,entryHash,JSON.stringify(entry),entry.createdAt);
+    const advanced=db.prepare("SELECT sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").get();
+    assert.equal(advanced.sequence,1);
+    assert.equal(advanced.head_hash,entryHash);
+
+    assert.throws(
+      ()=>db.prepare("UPDATE approval_audit_chain_head SET sequence=9, head_hash=? WHERE id='global'").run("b".repeat(64)),
+      /approval_audit_chain_head_advance_requires_entry/
+    );
+    assert.throws(
+      ()=>db.prepare("DELETE FROM approval_audit_chain_head WHERE id='global'").run(),
+      /approval_audit_chain_head_immutable/
+    );
+    assert.throws(
+      ()=>db.prepare("UPDATE approval_audit_chain_entries SET entry_hash=? WHERE sequence=1").run("c".repeat(64)),
+      /approval_audit_chain_entries_are_append_only/
+    );
+    assert.throws(
+      ()=>db.prepare("DELETE FROM approval_audit_chain_entries WHERE sequence=1").run(),
+      /approval_audit_chain_entries_are_append_only/
+    );
+    assert.throws(
+      ()=>db.prepare("INSERT INTO approval_audit_chain_entries (sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at) VALUES (?,?,?,?,?,?)")
+        .run(3,"audit-entry-3",entryHash,"d".repeat(64),"{}",entry.createdAt),
+      /approval_audit_chain_head_conflict/
+    );
+  } finally {
+    db.close();
+  }
 });
