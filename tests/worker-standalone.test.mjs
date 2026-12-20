@@ -906,6 +906,7 @@ test("knowledge approval records the first version only when the snapshot insert
       assert.match(items[1].sql,/INSERT INTO knowledge_versions/);
       assert.match(items[1].sql,/COALESCE\(MAX\(version\),0\)\+1/);
       assert.match(items[1].sql,/NOT EXISTS \(SELECT 1 FROM knowledge_versions WHERE knowledge_id=knowledge\.id\)/);
+      assert.match(items[1].sql,/changes\\(\\) > 0/);
       return [{meta:{changes:1}},{meta:{changes:1}}];
     }
   };
@@ -1005,6 +1006,7 @@ test("knowledge version rollback restores approved snapshot and creates a new hi
     assert.match(items[1].sql,/FROM knowledge WHERE id=\? AND status='approved'/);
     assert.deepEqual(items[0].values.slice(-3),["knowledge-1","knowledge-1",2]);
     assert.deepEqual(items[1].values.slice(1),["knowledge-1","knowledge-1","knowledge-1",2]);
+    assert.match(items[1].sql,/changes\\(\\) > 0/);
     return [{meta:{changes:1}},{meta:{changes:1}}];
   }};
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:2,confirm:"ROLLBACK"})}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
