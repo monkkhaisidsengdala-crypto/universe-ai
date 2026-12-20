@@ -4,6 +4,7 @@ import { exportTaskBackup, importTaskBackup, mergeTaskBackup, MAX_TASK_BACKUP_BY
 import { archiveTasks, restoreArchivedTask, purgeArchivedTask } from './task-history-core.js';
 import { planNextTasks } from './task-priority-planner-core.js';
 import { validateGoalPlan } from './goal-plan-validator-core.js';
+import { analyzeAdaptivePlan } from './adaptive-plan-core.js';
 
 (() => {
   'use strict';
@@ -145,6 +146,59 @@ import { validateGoalPlan } from './goal-plan-validator-core.js';
     });
   }
 
+  function renderAdaptiveAnalysis(task, row) {
+    const details = document.createElement('details');
+    details.className = 'task-manager-adaptive';
+    const summary = document.createElement('summary');
+    summary.textContent = 'วิเคราะห์แผนเมื่อพบงานล้มเหลว';
+    details.append(summary);
+    const note = document.createElement('p');
+    note.className = 'small muted';
+    note.textContent = 'ระบุประเภทปัญหาและรายละเอียดเพื่อประเมินผลกระทบเท่านั้น ระบบจะไม่เปลี่ยนสถานะหรือ dependency';
+    const category = document.createElement('select');
+    category.setAttribute('aria-label', 'ประเภทความล้มเหลว');
+    [['unknown','ยังไม่ทราบสาเหตุ'],['transient','ปัญหาชั่วคราว'],['dependency','ปัญหา dependency'],['configuration','การตั้งค่า']].forEach(([value,label]) => {
+      const option=document.createElement('option'); option.value=value; option.textContent=label; category.append(option);
+    });
+    const reason = document.createElement('textarea');
+    reason.rows = 2;
+    reason.maxLength = 240;
+    reason.placeholder = 'รายละเอียดหรือข้อความผิดพลาด (ไม่เกิน 240 ตัวอักษร)';
+    reason.setAttribute('aria-label', 'รายละเอียดความล้มเหลว');
+    const analyze = document.createElement('button');
+    analyze.type = 'button'; analyze.className = 'btn'; analyze.textContent = 'วิเคราะห์ผลกระทบ';
+    const output = document.createElement('div');
+    output.className = 'small';
+    analyze.addEventListener('click', () => {
+      const result = analyzeAdaptivePlan({ tasks, failedTaskId: task.id, failureCategory: category.value, reason: reason.value });
+      output.replaceChildren();
+      if (!result.valid) {
+        const error=document.createElement('p'); error.className='status wait'; error.textContent=result.reason; output.append(error); return;
+      }
+      const makeGroup = (heading, ids) => {
+        const section=document.createElement('section');
+        const title=document.createElement('strong'); title.textContent=heading+' ('+ids.length+')'; section.append(title);
+        if (ids.length) {
+          const ul=document.createElement('ul');
+          ids.forEach(id => { const item=tasks.find(entry=>entry.id===id); if(!item)return; const li=document.createElement('li'); li.textContent=item.title; ul.append(li); });
+          section.append(ul);
+        } else {
+          const empty=document.createElement('p'); empty.className='muted'; empty.textContent='ไม่มี'; section.append(empty);
+        }
+        output.append(section);
+      };
+      const heading=document.createElement('p');
+      heading.textContent='ผลวิเคราะห์: '+(result.retryRecommended?'พิจารณาตรวจสอบแล้วลองใหม่':'ควรวิเคราะห์สาเหตุก่อนลองใหม่')+' · ต้องได้รับการอนุมัติก่อนดำเนินการ';
+      output.append(heading);
+      makeGroup('งานที่ได้รับผลกระทบโดยตรง', result.directImpactTaskIds);
+      makeGroup('งานที่ได้รับผลกระทบต่อเนื่อง', result.indirectImpactTaskIds);
+      makeGroup('งานอิสระที่ยังพิจารณาทำต่อได้', result.independentReadyTaskIds);
+      window.dispatchEvent(new CustomEvent('universe:adaptive-plan', { detail: result }));
+    });
+    details.append(note, category, reason, analyze, output);
+    row.append(details);
+  }
+
   function render() {
     const done = tasks.filter(task => task.status === 'done').length;
     const active = tasks.filter(task => task.status === 'in_progress').length;
@@ -247,6 +301,7 @@ import { validateGoalPlan } from './goal-plan-validator-core.js';
       });
       actions.append(priority, select, rollback, remove);
       row.append(content, actions);
+      renderAdaptiveAnalysis(task, row);
       list.append(row);
     });
   }
