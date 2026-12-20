@@ -1,6 +1,6 @@
 const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 
-export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, metadata = {} } = {}) {
+export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, testFailure = null, metadata = {} } = {}) {
   if (!impact || !review) throw new TypeError("impact and review results are required");
   const timestamp = metadata.timestamp || new Date().toISOString();
   const report = {
@@ -52,6 +52,7 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, regre
       truncated: Boolean(testExecution.truncated),
       confidence: "ci-execution-result"
     } : null,
+    testFailure: testFailure ? { schemaVersion: 1, status: String(testFailure.status || "unknown"), failedStages: Array.isArray(testFailure.failedStages) ? testFailure.failedStages.slice(0, 5) : [], selectedTests: Array.isArray(testFailure.selectedTests) ? testFailure.selectedTests.slice(0, 30) : [], affectedFiles: Array.isArray(testFailure.affectedFiles) ? testFailure.affectedFiles.slice(0, 50) : [], likelyAreas: Array.isArray(testFailure.likelyAreas) ? testFailure.likelyAreas.slice(0, 10) : [], recommendations: Array.isArray(testFailure.recommendations) ? testFailure.recommendations.slice(0, 12) : [] } : null,
     regression: regression ? {
       changedFiles: Array.isArray(regression.changedFiles) ? regression.changedFiles.slice(0, 50) : [],
       discoveredTestFiles: Number(regression.discoveredTestFiles) || 0,
@@ -156,6 +157,15 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       `- Full suite: ${report.testExecution.fullSuiteStatus}`,
       `- Duration: ${report.testExecution.durationMs} ms`,
       ...(report.testExecution.selectedTests.length ? report.testExecution.selectedTests.map(file => `- Executed: ${file}`) : [])
+    ] : []),
+    ...(report.testFailure ? [
+      "",
+      "## Test failure triage",
+      `- Triage status: ${report.testFailure.status}`,
+      `- Failed stages: ${report.testFailure.failedStages.join(", ") || "none"}`,
+      `- Likely areas: ${report.testFailure.likelyAreas.join(", ") || "not identified"}`,
+      ...(report.testFailure.affectedFiles.length ? report.testFailure.affectedFiles.map(file => `- Related file: ${file}`) : []),
+      ...report.testFailure.recommendations.map(item => `- Triage: ${item}`)
     ] : []),
     "## Limitations",
     "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
