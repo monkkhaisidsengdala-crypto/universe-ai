@@ -532,7 +532,7 @@ async function handleChat(request, env, requestId) {
 
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
   const profileId = validProfileId(body.profileId);
-  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\\s*[:：-]?\\s*(.+)$/is);
+  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\s*[:：-]?\s*(.+)$/is);
   let memorySaved = false;
   let personalMemories = [];
   let memoryStatus = env.DB && profileId ? "ok" : "disabled";
@@ -565,8 +565,8 @@ async function handleChat(request, env, requestId) {
 
   const skillInstructions = cognition.skillContext.instructions.join("\n");
   const personalMemoryBlock = personalMemories.length
-    ? "\\n\\nความทรงจำระยะยาวที่ผู้ใช้บันทึกไว้โดยสมัครใจ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\\n" +
-      personalMemories.map(m => "- " + text(m.content,1000)).join("\\n")
+    ? "\n\nความทรงจำระยะยาวที่ผู้ใช้บันทึกไว้โดยสมัครใจ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
+      personalMemories.map(m => "- " + text(m.content,1000)).join("\n")
     : "";
   const memoryBlock = memories.length
     ? "\n\nความรู้จากฐานข้อมูลที่ผ่านการอนุมัติ (ใช้เมื่อเกี่ยวข้องเท่านั้น):\n" +
@@ -589,6 +589,7 @@ async function handleChat(request, env, requestId) {
   const prompt = [
     "คำถามปัจจุบันของผู้ใช้:\n" + message,
     memoryBlock,
+    personalMemoryBlock,
     "\nประเภทงาน: " + cognition.taskType,
     "\nแผนตรวจสอบ: " + cognition.plan.join(" → "),
     skillInstructions ? "\nแนวทางทักษะที่เกี่ยวข้อง:\n" + skillInstructions : "",
