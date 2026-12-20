@@ -52,3 +52,11 @@ Cloudflare Pages can deploy the repository from GitHub. The site is static and u
 - Keep `GEMINI_API_KEY` in Cloudflare Worker Secrets.
 - Keep the D1 binding name `DB` unchanged unless the Worker code is updated too.
 - Feedback is stored for evaluation; it does not train or fine-tune Gemini automatically.
+
+## Cognitive architecture
+
+- `cognitive-core.js`: task classification, bounded context assembly, five-stage planning, response review checklist, and pending-review reflection events.
+- `docs/COGNITIVE-ARCHITECTURE.md`: architecture, safety boundaries, and production integration sequence.
+- `tests/cognitive-core.test.mjs`: tests for planning, bounded history, task classification, and review safeguards.
+
+The cognitive core coordinates the model, memory, and skills; it does not create consciousness or modify Gemini model weights. It is committed to GitHub but is not yet connected to the separately deployed production Worker. The exact Worker source must be added and integrated before these capabilities affect live responses.
