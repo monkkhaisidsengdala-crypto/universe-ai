@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { reviewUnifiedPatch } from "../code-review-core.js";
 import { analyzePatchImpact } from "../patch-impact-core.js";
+import { buildSecurityReport, compareSecurityReports, renderSecurityReportMarkdown } from "../security-intelligence-core.js";
 
 const patchPath = process.argv[2];
 if (!patchPath) {
@@ -16,6 +17,31 @@ try {
 }
 const result = reviewUnifiedPatch(patch);
 const impact = analyzePatchImpact(patch);
+const report = buildSecurityReport({
+  impact,
+  review: result,
+  metadata: {
+    commit: process.env.GITHUB_SHA || "local",
+    pullRequest: process.env.GITHUB_PR_NUMBER || null,
+    baseRef: process.env.GITHUB_BASE_REF || "unknown",
+    headRef: process.env.GITHUB_HEAD_REF || "unknown"
+  }
+});
+let comparison = null;
+const baselinePath = process.env.SECURITY_BASELINE_PATH;
+if (baselinePath) {
+  try {
+    comparison = compareSecurityReports(JSON.parse(readFileSync(baselinePath, "utf8")), report);
+    if (!comparison.comparable) console.warn("Baseline comparison skipped:", comparison.reason);
+  } catch (error) {
+    console.warn("Baseline report could not be read:", error.message);
+  }
+}
+const reportJsonPath = process.env.SECURITY_REPORT_JSON || "security-review-report.json";
+const reportMarkdownPath = process.env.SECURITY_REPORT_MARKDOWN || "security-review-report.md";
+writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\\n", { mode: 0o600 });
+writeFileSync(reportMarkdownPath, renderSecurityReportMarkdown(report, comparison), { mode: 0o600 });
+console.log(`Security report artifacts written: ${reportJsonPath}, ${reportMarkdownPath}`);
 console.log(`Impact estimate: ${impact.level.toUpperCase()} (${impact.score}/100) · files=${impact.files.length} · +${impact.addedLines}/-${impact.deletedLines}`);
 for (const category of impact.categories) {
   console.log(`[IMPACT] ${category.label}: ${category.files.join(", ")}`);
