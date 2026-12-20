@@ -363,10 +363,17 @@ export function buildSemanticUnderstanding(message, history = []) {
   if(/ภาษาไทย|thai|ภาษาอังกฤษ|english/i.test(normalized))constraints.push("language_constraint");
   const historyEntries=Array.isArray(history)?history.slice(-8):[];
   const historyCount=historyEntries.length;
-  const previousUserMessage=[...historyEntries].reverse().find(item=>item&&item.role!=="assistant"&&String(item.content??item.message??"").trim());
-  const previousUserTaskType=previousUserMessage?classifyTask(String(previousUserMessage.content??previousUserMessage.message??"").slice(0,12000)):"general";
+  const continuationPattern=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!s]*$/i;
+  const goalAnchor=[...historyEntries].reverse().find(item=>{
+    if(!item||item.role==="assistant")return false;
+    const content=String(item.content??item.message??"").trim();
+    return content.length>2&&!continuationPattern.test(content);
+  });
+  const previousUserTask=goalAnchor?String(goalAnchor.content??goalAnchor.message??"").slice(0,12000):"";
+  const previousUserTaskType=previousUserTask?classifyTask(previousUserTask):"general";
   const currentTaskType=classifyTask(raw);
   const taskTypeInherited=referencesPreviousContext&&currentTaskType==="general"&&previousUserTaskType!=="general";
+  const goalInherited=referencesPreviousContext&&currentTaskType==="general"&&Boolean(previousUserTask);
   const taskType=taskTypeInherited?previousUserTaskType:currentTaskType;
   return {
     success:true,version:"1.1.0",language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
@@ -375,7 +382,7 @@ export function buildSemanticUnderstanding(message, history = []) {
       asksQuestion:/[?？]|ไหม|หรือไม่|อย่างไร|ทำไม|อะไร|เมื่อไร|where|when|why|how|what/i.test(normalized),
       asksForAction:/ช่วย|กรุณา|โปรด|ดำเนินการ|ทำให้|สร้าง|แก้ไข|implement|please/i.test(normalized),
       referencesPreviousContext,historyAvailable:historyCount>0},
-    constraints,context:{historyMessagesAvailable:historyCount,hasPreviousUserMessage:Boolean(previousUserMessage),previousUserTaskType,taskTypeInherited},
+    constraints,context:{historyMessagesAvailable:historyCount,hasPreviousUserMessage:Boolean(goalAnchor),previousUserTaskType,taskTypeInherited,goalInherited,activeGoal:goalInherited?previousUserTask.slice(0,240):null},
     confidence:{score:matchedIntents.length?0.72:0.45,method:"transparent_rule_coverage",isCalibrated:false},
     limitations:["จับเจตนาด้วยรูปแบบคำและกฎ ไม่ใช่ embedding หรือความเข้าใจแบบมนุษย์","คำหลายความหมายและบริบทซับซ้อนอาจจำแนกผิด","คะแนนความเชื่อมั่นเป็น heuristic ที่ยังไม่ได้ calibration"]
   };

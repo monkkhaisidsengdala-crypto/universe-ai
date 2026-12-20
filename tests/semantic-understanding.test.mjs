@@ -29,3 +29,23 @@ test("does not infer a task type when prior user context is general",()=>{
   assert.equal(r.taskType,"general");
   assert.equal(r.context.taskTypeInherited,false);
 });
+
+test("tracks the active goal across repeated short continuation turns",()=>{
+  const history=[
+    {role:"user",content:"ช่วยพัฒนา GitHub Actions API และ Worker ให้ Universe AI ตรวจผล CI ได้"},
+    {role:"assistant",content:"เพิ่ม semantic engine แล้ว"},
+    {role:"user",content:"ต่อ"},
+    {role:"assistant",content:"แก้ตัวจำแนกคำปฏิเสธแล้ว"}
+  ];
+  const r=buildSemanticUnderstanding("ต่อ",history);
+  assert.equal(r.taskType,"engineering");
+  assert.equal(r.context.goalInherited,true);
+  assert.match(r.context.activeGoal,/GitHub Actions API/);
+  assert.equal(r.context.previousUserTaskType,"engineering");
+});
+test("does not expose or inherit an active goal for a new explicit task",()=>{
+  const history=[{role:"user",content:"พัฒนา API สำหรับระบบทดสอบ"},{role:"assistant",content:"ได้ครับ"}];
+  const r=buildSemanticUnderstanding("อธิบายความหมายของคำว่า latency",history);
+  assert.equal(r.context.goalInherited,false);
+  assert.equal(r.context.activeGoal,null);
+});
