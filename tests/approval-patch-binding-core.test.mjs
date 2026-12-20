@@ -65,3 +65,13 @@ test("approval binding rejects duplicate file blocks and unsupported Git metadat
   assert.equal(result.error,"APPROVAL_PATCH_FORMAT_INVALID",malformed);
  }
 });
+
+test("approval binding handles CRLF and rejects malformed no-newline markers",async()=>{
+ const crlf=patch.replaceAll("\n","\r\n");
+ const accepted=await verifyApprovalPatchBinding({patch:crlf,patchSha256:digest(crlf),files:["src/example.js"]});
+ assert.equal(accepted.success,true);
+ const malformed=patch.replace("+const value = 2;","+const value = 2;\n\\ No newline at end of file extra");
+ const rejected=await verifyApprovalPatchBinding({patch:malformed,patchSha256:digest(malformed),files:["src/example.js"]});
+ assert.equal(rejected.success,false);
+ assert.equal(rejected.error,"APPROVAL_PATCH_FORMAT_INVALID");
+});
