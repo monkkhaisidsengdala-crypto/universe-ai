@@ -27,8 +27,8 @@ export async function prepareApprovalAuditChainAppend(db,record) {
   const entry={sequence:sequence+1,previousHash,...record};
   const entryHash=await calculateApprovalAuditHash(entry);
   const canonicalJson=JSON.stringify(entry);
-  const statement=db.prepare("INSERT INTO approval_audit_chain_entries (sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at) VALUES (?,?,?,?,?,?)")
-    .bind(entry.sequence,entry.id,entry.previousHash,entryHash,canonicalJson,entry.createdAt);
+  const statement=db.prepare("INSERT INTO approval_audit_chain_entries (sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM approval_audit_log WHERE id=?)")
+    .bind(entry.sequence,entry.id,entry.previousHash,entryHash,canonicalJson,entry.createdAt,entry.id);
   return {statement,entry:{...entry,entryHash,canonicalJson}};
 }
 
