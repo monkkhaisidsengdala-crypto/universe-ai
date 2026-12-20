@@ -45,6 +45,7 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
 test("GET readiness endpoint requires an authorized reviewer", async () => {
   const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789" });
   assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal((await response.json()).error, "UNAUTHORIZED");
 });
 
@@ -66,6 +67,7 @@ test("GET readiness endpoint returns ready without enabling the chain", async ()
   const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-review-token-0123456789-abcdef0123456789" } }), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789" });
   const body = await response.json();
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(body.ready, true);
   assert.equal(body.activationAllowed, false);
   assert.ok(body.checks.every(check => check.passed));
