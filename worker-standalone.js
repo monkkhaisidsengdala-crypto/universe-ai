@@ -1529,16 +1529,23 @@ async function handleApprovals(request,env,requestId) {
       const id=text(body.id,80),decision=text(body.decision,20),reason=text(body.reviewReason,1000);
       if(!id||!["approve","reject"].includes(decision))return json({success:false,error:"INVALID_APPROVAL_DECISION"},400,requestId);
       const status=decision==="approve"?"approved":"rejected",now=Date.now(),nonce=crypto.randomUUID();
-      if(decision==="approve") {
-        const pending=await env.DB.prepare("SELECT scope,base_commit_sha,target_branch FROM approval_requests WHERE id=? AND status='pending' AND expires_at>?").bind(id,now).first();
-        if(!pending)return json({success:false,error:"APPROVAL_NOT_PENDING_OR_EXPIRED"},409,requestId);
-        if(["github.repository.write","github.pull_request.create"].includes(String(pending.scope||""))) {
-          const branchCheck=await verifyGitHubBranchBase(pending.target_branch,pending.base_commit_sha,{token:env.GITHUB_TOKEN||env.GITHUB_READ_TOKEN||""});
-          if(!branchCheck.success)return json({success:false,error:branchCheck.error,message:"Branch หรือ Base Commit เปลี่ยนแปลงหรือไม่สามารถตรวจสอบได้ จึงไม่อนุมัติคำขอ"},409,requestId);
-        }
+      const pending=await env.DB.prepare("SELECT scope,base_commit_sha,target_branch,patch_sha256,files_json FROM approval_requests WHERE id=? AND status='pending' AND expires_at>?").bind(id,now).first();
+      if(!pending)return json({success:false,error:"APPROVAL_NOT_PENDING_OR_EXPIRED"},409,requestId);
+      if(decision==="approve"&&["github.repository.write","github.pull_request.create"].includes(String(pending.scope||""))) {
+        const branchCheck=await verifyGitHubBranchBase(pending.target_branch,pending.base_commit_sha,{token:env.GITHUB_TOKEN||env.GITHUB_READ_TOKEN||""});
+        if(!branchCheck.success)return json({success:false,error:branchCheck.error,message:"Branch หรือ Base Commit เปลี่ยนแปลงหรือไม่สามารถตรวจสอบได้ จึงไม่อนุมัติคำขอ"},409,requestId);
       }
+      const reviewedFiles=pending.files_json?JSON.parse(pending.files_json):[];
+      const auditDetails={
+        reviewReason:reason,
+        scope:pending.scope,
+        patchSha256:pending.patch_sha256||null,
+        baseCommitSha:pending.base_commit_sha||null,
+        branch:pending.target_branch||null,
+        files:reviewedFiles
+      };
       const update=env.DB.prepare("UPDATE approval_requests SET status=?,reviewed_at=?,review_nonce=? WHERE id=? AND status='pending' AND expires_at>?").bind(status,now,nonce,id,now);
-      const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) SELECT ?,id,?,?,? FROM approval_requests WHERE id=? AND status=? AND review_nonce=?").bind(crypto.randomUUID(),status,"authorized_reviewer",JSON.stringify({reviewReason:reason}),id,status,nonce);
+      const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) SELECT ?,id,?,?,? FROM approval_requests WHERE id=? AND status=? AND review_nonce=?").bind(crypto.randomUUID(),status,"authorized_reviewer",JSON.stringify(auditDetails),id,status,nonce);
       const results=await env.DB.batch([update,audit]);
       const changes=Number(results?.[0]?.meta?.changes??results?.[0]?.changes??0);
       const auditChanges=Number(results?.[1]?.meta?.changes??results?.[1]?.changes??0);
