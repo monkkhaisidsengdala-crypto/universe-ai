@@ -37,8 +37,8 @@ test("approval binding rejects mismatched file inventory and unsafe paths",async
 test("approval binding rejects malformed unified diff structure",async()=>{
  const cases=[
   patch.replace("@@ -1,1 +1,1 @@", "@@ -1,2 +1,1 @@"),
-  patch.replace("--- a/src/example.js\\n",""),
-  patch.replace("+const value = 2;\\n",""),
+  patch.replace("--- a/src/example.js\n",""),
+  patch.replace("+const value = 2;\n",""),
   patch.replace("+const value = 2;", "not-a-diff-line"),
   patch.replace("@@ -1,1 +1,1 @@", "@@@ -1,1 +1,1 @@@")
  ];
