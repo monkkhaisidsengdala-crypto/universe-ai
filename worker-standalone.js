@@ -664,6 +664,7 @@ async function handleCorePlan(request, env, requestId) {
     searchTerms:cognition.task.searchTerms,
     reasoningPlan:cognition.plan,
     adaptiveStrategy,
+    contextIntelligence,
     skillsUsed:cognition.skillContext.selected.map(skill=>skill.id),
     qualityChecklist:cognition.qualityChecklist,
     historyMessagesUsed:cognition.history.length,
@@ -751,6 +752,7 @@ async function handleChat(request, env, requestId) {
     "\nประเภทงาน: " + cognition.taskType + " | ระดับการวิเคราะห์: " + cognition.complexity,
     "\nแผนดำเนินงาน: " + cognition.plan.join(" → "),
     "\nกลยุทธ์ปรับตามบริบท: " + adaptiveStrategy.mode + " | ขั้นตอน: " + adaptiveStrategy.nextSteps.join(" → "),
+    "\nContext Intelligence: " + JSON.stringify(contextIntelligence) + " | คะแนนความเกี่ยวข้องไม่ใช่การรับรองความจริง",
     "\nมาตรการป้องกัน: " + adaptiveStrategy.safeguards.join(" | "),
     "\nรายการตรวจคุณภาพ: " + cognition.qualityChecklist.join(" | "),
     skillInstructions ? "\nแนวทางทักษะที่เกี่ยวข้อง:\n" + skillInstructions : "",
@@ -801,7 +803,7 @@ async function handleChat(request, env, requestId) {
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
-    reasoningPlan:cognition.plan, adaptiveStrategy, skillsUsed:cognition.skillContext.selected.map(s => s.id),
+    reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     review
   }, 200, requestId);
 }
