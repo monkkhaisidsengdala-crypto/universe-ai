@@ -1535,7 +1535,7 @@ async function handleApprovals(request,env,requestId) {
         let chainIntegrity="disabled",chainSequence=null,chainError=null;
         if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true") {
           const head=await env.DB.prepare("SELECT sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").first();
-          const chainRows=await env.DB.prepare("SELECT sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at FROM approval_audit_chain_entries ORDER BY sequence ASC LIMIT 10000").all();
+          const chainRows=await env.DB.prepare("SELECT e.sequence,e.audit_id,e.previous_hash,e.entry_hash,e.canonical_json,e.created_at,a.id AS linked_audit_id,a.request_id AS linked_request_id,a.event AS linked_event,a.actor AS linked_actor,a.details_json AS linked_details_json,a.created_at AS linked_created_at FROM approval_audit_chain_entries e LEFT JOIN approval_audit_log a ON a.id=e.audit_id ORDER BY e.sequence ASC LIMIT 10000").all();
           const chain=await verifyApprovalAuditChainRows(chainRows.results||[],head);
           chainIntegrity=chain.valid?"valid":"invalid";
           chainSequence=chain.checked;
