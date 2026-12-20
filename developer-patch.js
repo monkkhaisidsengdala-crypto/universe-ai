@@ -3,10 +3,27 @@ import { validateUnifiedPatch } from "./developer-patch-core.js";
   "use strict";
   const input = document.getElementById("patchInput");
   const validate = document.getElementById("validatePatch");
+  const importAiPatch = document.getElementById("importAiPatch");
+  const aiOutput = document.getElementById("developerAgentOutput");
   const clear = document.getElementById("clearPatch");
   const output = document.getElementById("patchValidationOutput");
   const status = document.getElementById("patchValidationStatus");
   if (!input || !validate || !clear || !output || !status) return;
+  importAiPatch?.addEventListener("click", () => {
+    const answer = aiOutput?.textContent || "";
+    const fenced = answer.match(/```(?:diff|patch)?\\s*\\n([\\s\\S]*?)\\n```/i);
+    const candidate = fenced ? fenced[1] : answer.slice(answer.indexOf("diff --git "));
+    if (!candidate || !candidate.includes("diff --git ")) {
+      output.textContent = "ไม่พบ unified diff ในผล AI · ให้สั่ง AI ระบุ Patch ใน code fence ```diff";
+      status.textContent = "ไม่พบ Patch";
+      status.className = "status wait";
+      return;
+    }
+    input.value = candidate.trim();
+    output.textContent = "นำ Patch จากผล AI มาใส่แล้ว · ยังไม่ได้ตรวจสอบ · กรุณากดตรวจสอบ Patch";
+    status.textContent = "รอตรวจ Patch จาก AI";
+    status.className = "status wait";
+  });
   validate.addEventListener("click", () => {
     const result = validateUnifiedPatch(input.value);
     const lines = [
