@@ -451,7 +451,20 @@ async function retrieveKnowledge(db, message) {
     "WHERE status='approved' AND (" + where + ") " +
     "ORDER BY confidence DESC LIMIT 8"
   ).bind(...params).all();
-  return result.results || [];
+  if (result.results?.length) return result.results;
+
+  // Fallback: search individual English identifiers in mixed Thai/English questions.
+  const identifiers = [...new Set(message.toLowerCase().match(/[a-z0-9]{2,}/g) || [])].slice(0, 12);
+  if (!identifiers.length) return [];
+  const fallbackWhere = identifiers.map(() => "(LOWER(title) LIKE ? OR LOWER(content) LIKE ?)").join(" OR ");
+  const fallbackParams = [];
+  for (const term of identifiers) fallbackParams.push("%" + term + "%", "%" + term + "%");
+  const fallback = await db.prepare(
+    "SELECT id,title,content,source,category,confidence FROM knowledge " +
+    "WHERE status='approved' AND (" + fallbackWhere + ") " +
+    "ORDER BY confidence DESC LIMIT 8"
+  ).bind(...fallbackParams).all();
+  return fallback.results || [];
 }
 
 async function handleChat(request, env, requestId) {
