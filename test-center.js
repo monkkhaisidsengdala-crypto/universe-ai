@@ -83,6 +83,15 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
         jobs.append(el("p", "muted small", "อ่านรายละเอียด Job ไม่สำเร็จ: " + jobError.message));
       }
       const data = summarizeWorkflowRun(latest, jobList);
+      if (data.branch === "main" && data.status === "completed") {
+        window.dispatchEvent(new CustomEvent("universe:ci-result", {
+          detail: {
+            success: data.conclusion === "success",
+            summary: "GitHub Actions " + (data.conclusion || "unknown") + " · main · " + (data.sha || "commit ไม่ระบุ"),
+            reference: data.url
+          }
+        }));
+      }
       const kind = data.status !== "completed" ? "wait" : data.conclusion === "success" ? "ok" : data.conclusion === "failure" ? "bad" : "todo";
       setState(workflowLabel(data), kind);
       if (overviewLink && data.url) overviewLink.href = data.url;
