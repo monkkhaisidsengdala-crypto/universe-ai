@@ -1407,6 +1407,8 @@ test("safe code review endpoint validates patch and never executes repository ac
   assert.equal(body.executionEnabled,false);
   assert.equal(body.repositoryMutationPerformed,false);
   assert.equal(body.review.execution.patchApplied,false);
+  assert.match(body.review.proposal.patchSha256,/^[a-f0-9]{64}$/);
+  assert.deepEqual(body.review.proposal.files,["src/example.js"]);
 });
 test("safe code review endpoint rejects oversized source inventory", async () => {
   const response=await worker.fetch(new Request("https://example.test/api/code-agent/review",{

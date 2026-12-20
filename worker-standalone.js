@@ -1497,7 +1497,7 @@ async function handleSafeCodeReview(request,requestId) {
     total+=item.content.length;
     if(total>250000)return json({success:false,error:"SOURCE_INVENTORY_TOO_LARGE"},413,requestId);
   }
-  const result=reviewSafeCodeProposal({patch,sources});
+  const result=await reviewSafeCodeProposal({patch,sources});
   return json({success:result.valid,version:VERSION,review:result,executionEnabled:false,repositoryMutationPerformed:false},result.valid?200:422,requestId);
 }
 
