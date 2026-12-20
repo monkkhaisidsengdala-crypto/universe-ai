@@ -1,4 +1,4 @@
-import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory, reviewAdaptivePlanAnalysis, prioritizeDevelopmentTasksWithAdaptiveHistory, recordAdaptiveRecoveryAssessment, reviewAdaptiveRecoveryAssessment } from "./development-orchestrator-core.js";
+import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory, reviewAdaptivePlanAnalysis, prioritizeDevelopmentTasksWithAdaptiveHistory, buildDevelopmentDecisionReport, recordAdaptiveRecoveryAssessment, reviewAdaptiveRecoveryAssessment } from "./development-orchestrator-core.js";
 import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLesson, searchApprovedDevelopmentLessons, summarizeDevelopmentMemory } from "./development-memory-core.js";
 import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE_KEY } from "./task-orchestrator-bridge-core.js";
 
@@ -66,10 +66,13 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้") + " · " + formatTaskProgressSummary(readTaskProgress());
     renderMemory();
     priorityNode.replaceChildren();
-    const prioritized = prioritizeDevelopmentTasksWithAdaptiveHistory(workflow.planSteps, workflow, memory);
-    prioritized.forEach((task, index) => {
+    const decisionReport = buildDevelopmentDecisionReport(workflow.planSteps, workflow, memory);
+    const decisionSummary = document.createElement("p"); decisionSummary.className = "small muted";
+    decisionSummary.textContent = "สมองตัดสินใจ: เร่งด่วน " + decisionReport.summary.prioritize + " · ตรวจสอบก่อน " + decisionReport.summary.verifyFirst + " · ทบทวนก่อนทำ " + decisionReport.summary.reviewBeforeAction + " · ปกติ " + decisionReport.summary.normal + " · ไม่มีการสั่งงานอัตโนมัติ";
+    priorityNode.append(decisionSummary);
+    decisionReport.items.forEach((task, index) => {
       const line = document.createElement("p"); line.className = "small muted";
-      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · " + task.reason + (task.historySignal ? " · " + task.historySignal : "") + (task.learningSignal ? " · " + task.learningSignal : "") + (task.learningRiskSignal ? " · ความเสี่ยง " + task.learningRisk.toUpperCase() + " · " + task.learningRiskSignal : "");
+      line.textContent = (index + 1) + ". [" + task.priority.toUpperCase() + "] " + task.title + " · คำแนะนำ: " + task.recommendation + " · " + task.decisionReasons.join(" | ") + " · สัญญาณ: " + task.signalStrength;
       priorityNode.append(line);
     });
     const gateHistory = summarizeGateHistory(workflow);

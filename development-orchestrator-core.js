@@ -338,6 +338,37 @@ export function prioritizeDevelopmentTasksWithAdaptiveHistory(items = [], workfl
   }).sort((a, b) => b.priorityScore - a.priorityScore);
 }
 
+
+export function buildDevelopmentDecisionReport(items = [], workflow, memory) {
+  const ranked = prioritizeDevelopmentTasksWithAdaptiveHistory(items, workflow, memory);
+  const decisions = ranked.map(task => {
+    const reasons = [task.reason + " · คะแนนพื้นฐาน " + task.priorityScore];
+    if (task.historySignal) reasons.push(task.historySignal);
+    if (task.learningSignal) reasons.push(task.learningSignal);
+    if (task.learningRiskSignal) reasons.push(task.learningRiskSignal);
+    const decision = task.learningRisk === "high" ? "review-before-action"
+      : task.priority === "high" ? "prioritize"
+        : task.learningRisk === "medium" ? "verify-first" : "normal";
+    const recommendation = decision === "review-before-action"
+      ? "ทบทวนหลักฐานล่าสุดและแผนแก้ไขก่อนเริ่มงาน"
+      : decision === "verify-first" ? "ตรวจสอบสถานะปัจจุบันก่อนจัดสรรงาน"
+        : decision === "prioritize" ? "จัดไว้ในลำดับต้นตามกฎความสำคัญ"
+          : "ดำเนินตามลำดับปกติและตรวจหลักฐานตามขั้นตอน";
+    return { ...task, decision, recommendation,
+      decisionReasons: reasons.slice(0, 5).map(reason => clean(reason, 240)),
+      signalStrength: reasons.length >= 3 ? "multiple-reviewed-signals" : reasons.length === 2 ? "single-reviewed-signal" : "priority-rule-only"
+    };
+  });
+  return { items: decisions, summary: {
+    total: decisions.length,
+    prioritize: decisions.filter(item => item.decision === "prioritize").length,
+    verifyFirst: decisions.filter(item => item.decision === "verify-first").length,
+    reviewBeforeAction: decisions.filter(item => item.decision === "review-before-action").length,
+    normal: decisions.filter(item => item.decision === "normal").length,
+    automaticActions: 0, humanApprovalRequired: true
+  }};
+}
+
 const ADAPTIVE_RECOVERY_OUTCOMES = new Set(["recovered", "persistent", "uncertain"]);
 
 export function recordAdaptiveRecoveryAssessment(workflow, historyIndex, {

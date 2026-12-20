@@ -410,3 +410,47 @@ test("unapproved recovery outcomes never create risk warnings", () => {
   assert.equal(ranked[0].learningRisk, "normal");
   assert.equal(ranked[0].learningRiskSignal, "");
 });
+
+
+import { buildDevelopmentDecisionReport } from "../development-orchestrator-core.js";
+
+test("cognitive decision report combines approved evidence and stays advisory", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "decision report" }).workflow;
+  for (let index = 0; index < 2; index++) {
+    workflow = recordAdaptivePlanAnalysis(workflow, {
+      valid: true, failedTaskId: "task-api", failedTaskTitle: "Build API",
+      failureCategory: "dependency", directImpactTaskIds: [], indirectImpactTaskIds: [],
+      independentReadyTaskIds: [], retryRecommended: false
+    }).workflow;
+  }
+  workflow = reviewAdaptivePlanAnalysis(workflow, 0, "approve").workflow;
+  workflow = reviewAdaptivePlanAnalysis(workflow, 1, "approve").workflow;
+  const memory = { lessons: [
+    { id: "lesson-p", title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "approved", tags: ["persistent"] },
+    { id: "lesson-p", title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "approved", tags: ["persistent"] },
+    { id: "lesson-u", title: "ผลทบทวน: Build API", stage: "adaptive-recovery", status: "pending", tags: ["persistent"] }
+  ] };
+  const report = buildDevelopmentDecisionReport(["Build API", "Improve mobile UI"], workflow, memory);
+  const api = report.items.find(item => item.title === "Build API");
+  assert.equal(api.decision, "review-before-action");
+  assert.match(api.recommendation, /ทบทวนหลักฐาน/);
+  assert.ok(api.decisionReasons.length <= 5);
+  assert.equal(report.summary.reviewBeforeAction, 1);
+  assert.equal(report.summary.automaticActions, 0);
+  assert.equal(report.summary.humanApprovalRequired, true);
+  assert.equal(report.items.find(item => item.title === "Improve mobile UI").decision, "normal");
+});
+
+test("decision report ignores unapproved lessons and bounds its reason output", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "decision safeguards" }).workflow;
+  const report = buildDevelopmentDecisionReport(["Improve mobile UI"], workflow, {
+    lessons: Array.from({ length: 80 }, (_, index) => ({
+      id: "pending-" + index, title: "ผลทบทวน: Improve mobile UI",
+      stage: "adaptive-recovery", status: "pending", tags: ["persistent"]
+    }))
+  });
+  assert.equal(report.items[0].decision, "normal");
+  assert.equal(report.items[0].learningRisk, "normal");
+  assert.equal(report.items[0].decisionReasons.length, 1);
+  assert.equal(report.summary.total, 1);
+});
