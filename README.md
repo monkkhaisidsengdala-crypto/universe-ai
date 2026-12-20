@@ -110,3 +110,11 @@ The 4.4.0 workflow is plan-only. External actions require explicit authorization
 - `POST /api/core/plan` exposes planning priorities and structural review diagnostics.
 - Constraint coverage and plan review are heuristics, not semantic verification, proof of correctness, or guarantees that a task was completed.
 - No schema migration is required. No external action is executed, no feedback is auto-approved, and Gemini model weights are not changed.
+
+## Performance and Developer Practices (4.6.0)
+
+- Independent D1 reads for personal memories and approved knowledge now run concurrently after an optional memory write, reducing serial wait time on the chat request path.
+- Each retrieval branch has independent error handling, so one failed read does not suppress the other result.
+- Removed a duplicated Context Intelligence instruction from the Gemini prompt to reduce repeated prompt tokens.
+- This is a structural optimization; actual latency and token savings must be measured in production before claiming a numeric improvement.
+- The implementation follows Cloudflare Workers guidance: use service bindings, avoid request-scoped global state, bound work, and move non-critical work off the response path only when safe.
