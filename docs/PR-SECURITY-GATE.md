@@ -36,3 +36,7 @@ The comparison helper accepts a prior schema-version-1 report and computes score
 ## Regression test intelligence
 
 The static analyzer selects test files that directly or transitively import changed modules, and reports changed files without a directly importing test. The percentage is only a direct-import heuristic, not measured code coverage. It does not execute only the selected tests: CI continues to run the full regression suite. Treat the selection as a review aid and confirm behavioral coverage manually.
+
+## Test gap prioritization
+
+The regression analyzer ranks modules without a direct test import using path-name signals and the number of known dependents, then suggests test dimensions (for example authorization, invalid inputs, persistence failures, or prompt boundaries). It also inventories repository JavaScript modules without direct test imports. These are review candidates, not proof that a module is untested: integration tests, indirect test harnesses, runtime-loaded modules, or non-JavaScript tests may cover them. Scores are heuristic priorities, not measured defect probability or code coverage.
