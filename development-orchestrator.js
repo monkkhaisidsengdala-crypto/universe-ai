@@ -1,8 +1,10 @@
 import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory } from "./development-orchestrator-core.js";
+import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLesson, searchApprovedDevelopmentLessons, summarizeDevelopmentMemory } from "./development-memory-core.js";
 
 (() => {
   "use strict";
   const KEY = "universe-ai-development-workflow-v1";
+  const MEMORY_KEY = "universe-ai-development-memory-v1";
   const goal = document.getElementById("orchestratorGoal");
   const evidence = document.getElementById("orchestratorEvidence");
   const status = document.getElementById("orchestratorStatus");
@@ -14,8 +16,16 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
   const summaryNode = document.getElementById("orchestratorSummary");
   const priorityNode = document.getElementById("orchestratorPriorities");
   const historyNode = document.getElementById("orchestratorHistory");
+  const memoryTitle = document.getElementById("developmentMemoryTitle");
+  const memoryLesson = document.getElementById("developmentMemoryLesson");
+  const memoryStage = document.getElementById("developmentMemoryStage");
+  const memoryPropose = document.getElementById("developmentMemoryPropose");
+  const memoryPending = document.getElementById("developmentMemoryPending");
+  const memorySuggestions = document.getElementById("developmentMemorySuggestions");
+  const memorySummary = document.getElementById("developmentMemorySummary");
   if (!goal || !evidence || !status || !progress || !stagesNode || !createButton || !completeButton || !addTasksButton || !summaryNode || !priorityNode || !historyNode) return;
   let workflow = load();
+  let memory = loadMemory();
   let selectedStage = null;
   function load() {
     try {
@@ -23,6 +33,8 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
       return value && Array.isArray(value.stages) && value.stages.length === 8 ? value : null;
     } catch { return null; }
   }
+  function loadMemory() { try { return createDevelopmentMemory(JSON.parse(localStorage.getItem(MEMORY_KEY) || "null")); } catch { return createDevelopmentMemory(); } }
+  function saveMemory() { try { localStorage.setItem(MEMORY_KEY, JSON.stringify(memory)); return true; } catch { setStatus("บันทึก Development Memory ไม่สำเร็จ · Local Storage อาจเต็ม", "bad"); return false; } }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(workflow)); return true; }
     catch { setStatus("บันทึก Workflow ไม่สำเร็จ · พื้นที่ Local Storage อาจเต็ม", "bad"); return false; }
@@ -47,6 +59,7 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
     const summary = summarizeDevelopmentWorkflow(workflow);
     const health = analyzeWorkflowBlockers(workflow);
     summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้");
+    renderMemory();
     priorityNode.replaceChildren();
     const prioritized = prioritizeDevelopmentTasks(workflow.planSteps);
     prioritized.forEach((task, index) => {
@@ -86,6 +99,28 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
     }
     completeButton.disabled = !selectedStage || !summary.nextStage;
   }
+  function renderMemory() {
+    if (!memoryPending || !memorySuggestions || !memorySummary) return;
+    const c=summarizeDevelopmentMemory(memory);
+    memorySummary.textContent="ทั้งหมด "+c.total+" · รออนุมัติ "+c.pending+" · อนุมัติแล้ว "+c.approved+" · ปฏิเสธ "+c.rejected;
+    memoryPending.replaceChildren();
+    memory.lessons.filter(x=>x.status==="pending").slice().reverse().forEach(entry=>{
+      const card=document.createElement("div");card.className="orchestrator-stage";
+      const title=document.createElement("p");title.textContent=entry.title+" · "+entry.stage;card.append(title);
+      const detail=document.createElement("p");detail.className="small muted";detail.textContent=entry.lesson;card.append(detail);
+      card.append(button("อนุมัติบทเรียน",()=>{const r=reviewDevelopmentLesson(memory,entry.id,"approve");if(!r.valid){setStatus(r.reason,"bad");return;}memory=r.memory;saveMemory();renderMemory();setStatus("อนุมัติแล้ว · นำไปค้นแนะนำใน Workflow ได้","ok");}));
+      card.append(button("ปฏิเสธ",()=>{const r=reviewDevelopmentLesson(memory,entry.id,"reject");if(!r.valid){setStatus(r.reason,"bad");return;}memory=r.memory;saveMemory();renderMemory();setStatus("ปฏิเสธบทเรียนแล้ว","wait");}));
+      memoryPending.append(card);
+    });
+    memorySuggestions.replaceChildren();
+    const matches=searchApprovedDevelopmentLessons(memory,workflow?.goal||goal.value,5);
+    if(!matches.length){const p=document.createElement("p");p.className="small muted";p.textContent="ยังไม่มีบทเรียนที่อนุมัติและตรงกับเป้าหมายนี้";memorySuggestions.append(p);}
+    matches.forEach(x=>{const p=document.createElement("p");p.className="small";p.textContent=x.title+" · "+x.lesson;memorySuggestions.append(p);});
+  }
+  memoryPropose?.addEventListener("click",()=>{
+    const r=proposeDevelopmentLesson(memory,{id:"lesson-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),title:memoryTitle.value,lesson:memoryLesson.value,stage:memoryStage.value,tags:[memoryStage.value]});
+    if(!r.valid){setStatus(r.reason,"bad");return;}memory=r.memory;if(!saveMemory())return;memoryTitle.value="";memoryLesson.value="";renderMemory();setStatus("เพิ่มบทเรียนในรายการรออนุมัติแล้ว · ยังไม่ถูกนำไปใช้จนกว่าจะอนุมัติ","wait");
+  });
   createButton.addEventListener("click", () => {
     const result = createDevelopmentWorkflow({ goal: goal.value });
     if (!result.valid) { setStatus(result.reason, "bad"); return; }
@@ -146,4 +181,5 @@ import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopme
     setStatus("รับแผนจาก AI Command Center แล้ว · กดสร้างหรือทบทวน Workflow", "wait");
   });
   render();
+  renderMemory();
 })();

@@ -249,7 +249,14 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 </div>
 <div class="rowline"><b>ความคืบหน้า</b><b id="orchestratorProgress">0%</b></div>
 <div id="orchestratorSummary" class="small muted">ยังไม่มี Workflow</div>
-<div class="orchestrator-priorities"><b class="small">ลำดับงานและจุดติดขัด</b><div id="orchestratorPriorities" aria-live="polite" class="small muted">ยังไม่มีรายการงานให้จัดลำดับ</div>\n<div class="orchestrator-priorities"><b class="small">ประวัติการตรวจและการแก้ปัญหา</b><div id="orchestratorHistory" aria-live="polite" class="small muted">ยังไม่มีประวัติการตรวจ</div></div></div>
+<div class="orchestrator-priorities"><b class="small">ลำดับงานและจุดติดขัด</b><div id="orchestratorPriorities" aria-live="polite" class="small muted">ยังไม่มีรายการงานให้จัดลำดับ</div></div>
+<div class="orchestrator-priorities"><b class="small">ประวัติการตรวจและการแก้ปัญหา</b><div id="orchestratorHistory" aria-live="polite" class="small muted">ยังไม่มีประวัติการตรวจ</div></div>
+<div class="orchestrator-priorities"><b class="small">Persistent Development Memory · คลังบทเรียน</b><div id="developmentMemorySummary" class="small muted">กำลังโหลดคลังบทเรียน</div>
+<label class="small" for="developmentMemoryTitle">หัวข้อบทเรียน</label><input id="developmentMemoryTitle" maxlength="120" placeholder="เช่น ป้องกัน CI network failure">
+<label class="small" for="developmentMemoryLesson">บทเรียน / วิธีป้องกัน</label><textarea id="developmentMemoryLesson" rows="3" maxlength="1200" placeholder="อธิบายสิ่งที่พบ วิธีแก้ และวิธีป้องกันไม่ให้เกิดซ้ำ"></textarea>
+<label class="small" for="developmentMemoryStage">หมวดงาน</label><select id="developmentMemoryStage"><option value="general">ทั่วไป</option><option value="patch-validation">Patch Validation</option><option value="code-review">Code Review</option><option value="regression-tests">Regression / CI</option><option value="security">Security</option><option value="database">Database</option><option value="api">API / Backend</option></select>
+<button id="developmentMemoryPropose" class="btn" type="button">บันทึกเป็นบทเรียนรออนุมัติ</button><div class="small"><b>รายการรออนุมัติ</b><div id="developmentMemoryPending" aria-live="polite"></div></div><div class="small"><b>บทเรียนที่อนุมัติและตรงกับเป้าหมาย</b><div id="developmentMemorySuggestions" aria-live="polite"></div></div>
+<p class="small muted">เก็บใน Local Storage ของอุปกรณ์นี้เท่านั้น บทเรียนต้องได้รับอนุมัติก่อนจึงจะถูกค้นมาแนะนำ ไม่มีการฝึกน้ำหนักโมเดล AI</p></div>
 <div id="orchestratorStages" class="task-manager-list" aria-live="polite"></div>
 <label class="small" for="orchestratorEvidence">หลักฐาน / ผลตรวจของขั้นตอนที่เลือก</label>
 <textarea id="orchestratorEvidence" rows="3" maxlength="500" placeholder="เช่น CI run URL, ผลตรวจ Patch, ผู้อนุมัติ หรือหมายเหตุการทดสอบ"></textarea>
