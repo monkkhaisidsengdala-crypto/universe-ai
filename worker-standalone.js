@@ -1,3 +1,4 @@
+import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "./task-progress-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1407,6 +1408,74 @@ async function retrieveLongTermMemory(db, profileId, message) {
       ({ id, content, created_at, relevanceScore, contextConfidence, contextCoverage }));
 }
 
+
+async function handleTaskProgress(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},503,requestId);
+  const url = new URL(request.url);
+  const profileId = validProfileId(url.searchParams.get("profileId"));
+  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  const table = "task_progress_snapshots";
+  try {
+    if (request.method === "GET") {
+      const result = await env.DB.prepare(
+        "SELECT tasks_json, version, updated_at FROM " + table + " WHERE profile_id = ? LIMIT 1"
+      ).bind(profileId).all();
+      const row = result.results?.[0];
+      if (!row) return json({success:true,exists:false,version:0,tasks:[],summary:summarizeProgress([])},200,requestId);
+      let tasks;
+      try { tasks = JSON.parse(row.tasks_json); } catch { return json({success:false,error:"TASK_PROGRESS_DATA_INVALID"},500,requestId); }
+      if (!Array.isArray(tasks)) return json({success:false,error:"TASK_PROGRESS_DATA_INVALID"},500,requestId);
+      return json({success:true,exists:true,version:Number(row.version)||1,updatedAt:row.updated_at,tasks,summary:summarizeProgress(tasks)},200,requestId);
+    }
+    let body;
+    try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+    const operation = String(body.operation || "");
+    const currentResult = await env.DB.prepare(
+      "SELECT tasks_json, version FROM " + table + " WHERE profile_id = ? LIMIT 1"
+    ).bind(profileId).all();
+    const currentRow = currentResult.results?.[0] || null;
+    let tasks = [];
+    let version = 0;
+    if (currentRow) {
+      try { tasks = JSON.parse(currentRow.tasks_json); } catch { return json({success:false,error:"TASK_PROGRESS_DATA_INVALID"},500,requestId); }
+      version = Number(currentRow.version)||1;
+      if (!Array.isArray(tasks)) return json({success:false,error:"TASK_PROGRESS_DATA_INVALID"},500,requestId);
+    }
+    if (body.expectedVersion !== undefined && Number(body.expectedVersion) !== version) {
+      return json({success:false,error:"TASK_PROGRESS_VERSION_CONFLICT",version},409,requestId);
+    }
+    let result;
+    if (operation === "initialize") {
+      if (currentRow) return json({success:false,error:"TASK_PROGRESS_ALREADY_EXISTS",version},409,requestId);
+      result = createProgressTasks(body.tasks, {createdAt:new Date().toISOString()});
+    } else if (operation === "transition") {
+      if (!currentRow) return json({success:false,error:"TASK_PROGRESS_NOT_FOUND"},404,requestId);
+      result = transitionProgressTask(tasks,String(body.taskId||""),String(body.status||""),{
+        evidence:body.evidence,reason:body.reason,at:new Date().toISOString()
+      });
+    } else if (operation === "rollback") {
+      if (!currentRow) return json({success:false,error:"TASK_PROGRESS_NOT_FOUND"},404,requestId);
+      result = rollbackProgressTask(tasks,String(body.taskId||""),{
+        confirm:body.confirm===true,reason:body.reason,at:new Date().toISOString()
+      });
+    } else {
+      return json({success:false,error:"TASK_PROGRESS_OPERATION_INVALID"},400,requestId);
+    }
+    if (!result.valid) return json({success:false,error:"TASK_PROGRESS_VALIDATION_FAILED",message:result.reason,version},422,requestId);
+    const nextTasks = result.tasks;
+    const nextVersion = version + 1;
+    const updatedAt = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO " + table + " (profile_id,tasks_json,version,updated_at) VALUES (?,?,?,?) " +
+      "ON CONFLICT(profile_id) DO UPDATE SET tasks_json=excluded.tasks_json, version=excluded.version, updated_at=excluded.updated_at"
+    ).bind(profileId,JSON.stringify(nextTasks),nextVersion,updatedAt).run();
+    return json({success:true,version:nextVersion,tasks:nextTasks,summary:summarizeProgress(nextTasks),...(result.restoredStatus?{restoredStatus:result.restoredStatus}:{})},200,requestId);
+  } catch(error) {
+    console.error("task_progress_failed",requestId,safeError(error));
+    return json({success:false,error:"TASK_PROGRESS_FAILED",message:"ไม่สามารถบันทึกความคืบหน้าได้ กรุณาลองใหม่"},500,requestId);
+  }
+}
+
 async function handleMemoryList(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   const url = new URL(request.url);
@@ -2173,6 +2242,7 @@ export default {
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
+      if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
       if (url.pathname === "/api/core/assess" && request.method === "POST") {

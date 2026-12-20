@@ -1212,3 +1212,62 @@ test("internal brain inherits the active engineering goal for a continuation", a
   assert.ok(body.reasoningWorkflow.semanticContext.targets.includes("api"));
   assert.ok(body.reasoningWorkflow.semanticContext.actions.includes("modify"));
 });
+
+test("task progress API persists versioned task state and requires evidence to complete", async () => {
+  const rows = new Map();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            all: async () => {
+              const row = rows.get(values[0]);
+              return {results: row ? [{...row}] : []};
+            },
+            run: async () => {
+              rows.set(values[0], {tasks_json:values[1],version:values[2],updated_at:values[3]});
+              return {success:true};
+            }
+          };
+        }
+      };
+    }
+  };
+  const profileId="123e4567-e89b-42d3-a456-426614174000";
+  const send = (method,body) => worker.fetch(new Request("https://example.test/api/tasks/progress?profileId="+profileId,{
+    method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})
+  }),{DB:db});
+  let response=await send("POST",{operation:"initialize",tasks:[{id:"a",title:"Build API"}]});
+  let body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,1);
+  response=await send("POST",{operation:"transition",taskId:"a",status:"done",expectedVersion:1});
+  body=await response.json();
+  assert.equal(response.status,422);
+  assert.equal(body.error,"TASK_PROGRESS_VALIDATION_FAILED");
+  response=await send("POST",{operation:"transition",taskId:"a",status:"done",evidence:"CI run #506 passed",expectedVersion:1});
+  body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,2);
+  assert.equal(body.summary.progressPercent,100);
+  response=await send("GET");
+  body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.tasks[0].status,"done");
+  assert.equal(body.version,2);
+});
+
+test("task progress API rejects stale writes and invalid profile identifiers", async () => {
+  const profileId="123e4567-e89b-42d3-a456-426614174000";
+  const db={prepare(){return {bind(){return {all:async()=>({results:[]}),run:async()=>({success:true})}}}}};
+  const stale=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId="+profileId,{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({operation:"initialize",tasks:[{id:"a",title:"A"}],expectedVersion:3})
+  }),{DB:db});
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).error,"TASK_PROGRESS_VERSION_CONFLICT");
+  const invalid=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=bad"),{DB:db});
+  assert.equal(invalid.status,400);
+  assert.equal((await invalid.json()).error,"INVALID_PROFILE_ID");
+});
+
