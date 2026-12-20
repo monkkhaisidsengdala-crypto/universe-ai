@@ -1084,8 +1084,9 @@ test("chat attaches live exact-commit CI evidence only when the message asks abo
     assert.equal(body.commitCiEvidence.assessment.status,"passed");
     assert.match(body.commitCiEvidenceSummary,/ผ่าน/);
     assert.equal(urls.filter(u=>u.includes("api.github.com")).length,2);
-    assert.equal(signals.length,2);
-    assert.ok(signals.every(signal=>signal instanceof AbortSignal));
+    // Two GitHub requests carry the deadline; the third request is Gemini.
+    assert.equal(signals.length,3);
+    assert.ok(signals.slice(0,2).every(signal=>signal instanceof AbortSignal));
   } finally { globalThis.fetch=originalFetch; }
 });
 test("chat does not call GitHub for messages without explicit commit SHA",async()=>{
