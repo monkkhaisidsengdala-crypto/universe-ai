@@ -21,7 +21,7 @@ const impact = analyzePatchImpact(patch);
 const moduleReportPath = process.env.MODULE_REPORT_JSON || "module-dependency-report.json";
 const moduleRun = spawnSync(process.execPath, ["scripts/analyze-module-dependencies.mjs"], {
   encoding: "utf8",
-  env: { ...process.env, CHANGED_FILES: impact.files.join("\\n"), MODULE_REPORT_JSON: moduleReportPath }
+  env: { ...process.env, CHANGED_FILES: impact.files.join("\n"), MODULE_REPORT_JSON: moduleReportPath }
 });
 if (moduleRun.status !== 0) {
   console.error("Module dependency analysis failed:", (moduleRun.stderr || moduleRun.stdout || "").slice(0, 2000));
@@ -57,7 +57,7 @@ if (baselinePath) {
 }
 const reportJsonPath = process.env.SECURITY_REPORT_JSON || "security-review-report.json";
 const reportMarkdownPath = process.env.SECURITY_REPORT_MARKDOWN || "security-review-report.md";
-writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\\n", { mode: 0o600 });
+writeFileSync(reportJsonPath, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
 writeFileSync(reportMarkdownPath, renderSecurityReportMarkdown(report, comparison), { mode: 0o600 });
 console.log(`Security report artifacts written: ${reportJsonPath}, ${reportMarkdownPath}`);
 console.log(`Impact estimate: ${impact.level.toUpperCase()} (${impact.score}/100) · files=${impact.files.length} · +${impact.addedLines}/-${impact.deletedLines}`);
@@ -73,7 +73,7 @@ for (const recommendation of impact.recommendations) {
   console.log(`[CHECK] ${recommendation}`);
 }
 if (!impact.validInput) {
-  console.error(impact.errors.join("\\n"));
+  console.error(impact.errors.join("\n"));
   process.exit(1);
 }
 console.log("Static PR patch review (heuristic, read-only)");
@@ -84,7 +84,7 @@ for (const finding of result.findings) {
   console.log(`  ${finding.advice}`);
 }
 if (!result.validInput) {
-  console.error(result.errors.join("\\n"));
+  console.error(result.errors.join("\n"));
   process.exit(1);
 }
 if (result.counts.high > 0) {
