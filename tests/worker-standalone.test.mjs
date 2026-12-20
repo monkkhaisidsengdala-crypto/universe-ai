@@ -792,3 +792,49 @@ test("knowledge conflict scan fails closed when D1 is unavailable", async () => 
   assert.equal(body.error, "CONFLICT_SCAN_FAILED");
   assert.equal(JSON.stringify(body).includes("private database detail"), false);
 });
+
+
+test("self-evaluation returns a bounded transparent rubric without claiming verification", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: "Universe AI uses Cloudflare D1 knowledge database",
+      answer: "Universe AI uses Cloudflare D1 knowledge database to store approved knowledge records and retrieve relevant information.",
+      evidence: [{ title: "Universe AI database", content: "Universe AI uses Cloudflare D1 knowledge database to store approved knowledge records.", source: "official-docs", created_at: new Date().toISOString() }]
+    })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.evaluation.maxScore, 100);
+  assert.ok(body.evaluation.score >= 0 && body.evaluation.score <= 100);
+  assert.equal(body.evaluation.verified, false);
+  assert.equal(body.evaluation.requiresHumanReview, true);
+  assert.equal(body.evaluation.modelTraining, false);
+  assert.equal(body.evaluation.method, "deterministic_heuristic_rubric");
+  assert.equal(body.evaluation.dimensions.reduce((sum, item) => sum + item.max, 0), 100);
+});
+
+test("self-evaluation rejects missing question or answer", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "question only" })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "QUESTION_AND_ANSWER_REQUIRED");
+});
+
+test("self-evaluation bounds oversized input and limits evidence candidates", async () => {
+  const tooLong = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "q", answer: "a".repeat(12001) })
+  }), {});
+  assert.equal(tooLong.status, 413);
+  const response = await worker.fetch(new Request("https://example.test/api/quality/evaluate", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "database", answer: "The database stores records and supports retrieval with evidence.", evidence: Array.from({length:20}, (_,i)=>({title:"database "+i,content:"database records",source:"test"})) })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.evaluation.evidence.sources.length, 8);
+});
