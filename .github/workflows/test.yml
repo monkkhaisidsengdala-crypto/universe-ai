@@ -68,7 +68,7 @@ jobs:
             core.info("No prior completed security evidence artifact found.");
       - name: Download previous security evidence
         if: github.event_name == 'pull_request' && matrix.node-version == 22 && steps.prior-evidence.outputs.run_id != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: universe-ai-security-review-${{ github.event.pull_request.number }}
           path: ${{ runner.temp }}/universe-ai-prior-evidence
