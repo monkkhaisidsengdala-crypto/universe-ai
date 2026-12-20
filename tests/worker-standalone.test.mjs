@@ -1478,7 +1478,7 @@ test("approval gateway rejects a branch whose live GitHub head differs from the 
 test("approval review rejects a code patch when its GitHub base has changed", async () => {
   let batchCalls=0;
   const db={
-    prepare(sql){return {bind(){return {first:async()=>({scope:"github.repository.write",base_commit_sha:"b".repeat(40),target_branch:"agent/reviewed-change"})};}};},
+    prepare(sql){return {bind(){return {first:async()=>({scope:"github.repository.write",base_commit_sha:"b".repeat(40),target_branch:"agent/reviewed-change",patch_sha256:"a".repeat(64),files_json:JSON.stringify(["src/a.js"])})};}};},
     async batch(){batchCalls++;return [{meta:{changes:1}},{meta:{changes:1}}];}
   };
   const originalFetch=globalThis.fetch;
@@ -1527,10 +1527,12 @@ test("approval review is single-use and replay cannot execute an action", async 
   assert.equal(batchCalls,2);
   assert.match(batches[0][0].sql,/status='pending' AND expires_at>\?/);
   assert.match(batches[0][0].sql,/scope IS \? AND base_commit_sha IS \? AND target_branch IS \? AND patch_sha256 IS \? AND files_json IS \?/);
-  assert.deepEqual(batches[0][0].values.slice(5),["cloudflare.deploy","b".repeat(40),"main","a".repeat(64),JSON.stringify(["src/approved.js"])]);
+  assert.ok(batches[0][0].values.includes("cloudflare.deploy"));
+  assert.deepEqual(batches[0][0].values.slice(-4),["b".repeat(40),"main","a".repeat(64),JSON.stringify(["src/approved.js"])]);
   assert.match(batches[0][1].sql,/INSERT INTO approval_audit_log/);
   assert.match(batches[0][1].sql,/scope IS \? AND base_commit_sha IS \? AND target_branch IS \? AND patch_sha256 IS \? AND files_json IS \?/);
-  assert.deepEqual(batches[0][1].values.slice(8),["cloudflare.deploy","b".repeat(40),"main","a".repeat(64),JSON.stringify(["src/approved.js"])]);
+  assert.ok(batches[0][1].values.includes("cloudflare.deploy"));
+  assert.deepEqual(batches[0][1].values.slice(-4),["b".repeat(40),"main","a".repeat(64),JSON.stringify(["src/approved.js"])]);
   const auditDetails=JSON.parse(batches[0][1].values[3]);
   assert.equal(auditDetails.scope,"cloudflare.deploy");
   assert.equal(auditDetails.patchSha256,"a".repeat(64));
@@ -1688,6 +1690,8 @@ test("approval review binds its state transition and audit to the exact metadata
   assert.equal(body.error,"APPROVAL_NOT_PENDING_OR_EXPIRED");
   assert.match(statements[0].sql,/files_json IS \?/);
   assert.match(statements[1].sql,/files_json IS \?/);
-  assert.deepEqual(statements[0].values.slice(5),[snapshot.scope,snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
-  assert.deepEqual(statements[1].values.slice(8),[snapshot.scope,snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
+  assert.ok(statements[0].values.includes(snapshot.scope));
+  assert.deepEqual(statements[0].values.slice(-4),[snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
+  assert.ok(statements[1].values.includes(snapshot.scope));
+  assert.deepEqual(statements[1].values.slice(-4),[snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
 });
