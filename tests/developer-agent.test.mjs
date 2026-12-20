@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   buildDeveloperPrompt,
   validateDeveloperFilePath,
-  MAX_DEVELOPER_SOURCE_LENGTH
+  MAX_DEVELOPER_SOURCE_LENGTH,
+  redactSensitiveSource
 } from "../developer-agent-core.js";
 
 test("developer agent accepts a repository-relative source path", () => {
