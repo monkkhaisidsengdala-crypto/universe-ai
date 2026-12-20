@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildSemanticUnderstanding } from "../worker-standalone.js";
+test("recognizes Thai continuation and context reference",()=>{const r=buildSemanticUnderstanding("ต่อ");assert.equal(r.intent,"continue");assert.equal(r.signals.referencesPreviousContext,true);assert.equal(r.language,"th");});
+test("extracts software entities from mixed Thai-English",()=>{const r=buildSemanticUnderstanding("ช่วยตรวจ GitHub API และ Cloudflare Worker");assert.equal(r.taskType,"engineering");assert.ok(r.entities.some(x=>x.value==="github"));assert.ok(r.entities.some(x=>x.value==="api"));assert.ok(r.entities.some(x=>x.value==="cloudflare"));});
+test("detects negation and model independence constraint",()=>{const r=buildSemanticUnderstanding("พัฒนาโดยไม่พึ่ง AI ภายนอก");assert.equal(r.signals.negation,true);assert.ok(r.constraints.includes("avoid_external_dependency"));});
+test("detects urgency question and action request",()=>{const r=buildSemanticUnderstanding("ด่วน ช่วยวิเคราะห์ระบบนี้ได้ไหม?");assert.equal(r.signals.urgency,"high");assert.equal(r.signals.asksQuestion,true);assert.equal(r.signals.asksForAction,true);});
+test("extracts quoted terms and bounds entities",()=>{const r=buildSemanticUnderstanding('ค้นหา "Cognitive Core" และ "Memory Engine"');assert.ok(r.entities.some(x=>x.value==="Cognitive Core"));assert.ok(r.entities.some(x=>x.value==="Memory Engine"));assert.ok(r.entities.length<=12);});
+test("recognizes Hindi and English",()=>{assert.equal(buildSemanticUnderstanding("नमस्ते").language,"hi");assert.equal(buildSemanticUnderstanding("Build an API").language,"en");});
+test("reports heuristic confidence and limitations",()=>{const r=buildSemanticUnderstanding("ช่วยวางแผนระบบ");assert.equal(r.confidence.isCalibrated,false);assert.ok(r.limitations.length>=3);});
+test("rejects empty and oversized messages",()=>{assert.equal(buildSemanticUnderstanding("").error,"EMPTY_MESSAGE");assert.equal(buildSemanticUnderstanding("x".repeat(12001)).error,"MESSAGE_TOO_LONG");});

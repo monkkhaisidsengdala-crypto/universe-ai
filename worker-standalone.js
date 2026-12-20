@@ -327,6 +327,54 @@ const skillEngineVersion = "1.0.0";
 const COGNITIVE_CORE_VERSION = "1.1.0";
 const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
 
+// 5.9.0: bounded multilingual semantic frame extraction (rules, not embeddings).
+export function buildSemanticUnderstanding(message, history = []) {
+  const raw = String(message ?? "").trim();
+  if (!raw || raw.length > 12000) return { success:false, error:raw ? "MESSAGE_TOO_LONG" : "EMPTY_MESSAGE" };
+  const normalized = raw.toLowerCase().replace(/[\u200b-\u200f\ufeff]/g," ").replace(/[\t\r\n]+/g," ").replace(/\s+/g," ").trim();
+  const language = /[ก-๙]/.test(raw) ? "th" : /[\u0900-\u097f]/.test(raw) ? "hi" : /[\u4e00-\u9fff]/.test(raw) ? "zh" : "en";
+  const intents = [
+    ["continue",/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\s]*$/i],
+    ["create",/สร้าง|ทำขึ้น|เขียน|ออกแบบ|build|create|write|design/i],
+    ["modify",/แก้ไข|ปรับปรุง|เปลี่ยน|เพิ่ม|ลบ|fix|change|update|modify|add|remove/i],
+    ["explain",/อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i],
+    ["plan",/วางแผน|แผนงาน|ขั้นตอน|roadmap|plan|steps/i],
+    ["analyze",/วิเคราะห์|ประเมิน|เปรียบเทียบ|analy[sz]e|evaluate|compare/i],
+    ["retrieve",/ค้นหา|ค้นคว้า|หาให้|ค้นดู|search|find|look up|research/i],
+    ["remember",/จำไว้|บันทึกความจำ|จดจำ|remember|save.*memory/i],
+    ["status",/สถานะ|ความคืบหน้า|ตรวจสอบ|status|progress|check/i]
+  ];
+  const matchedIntents=intents.filter(([,p])=>p.test(normalized)).map(([name])=>name);
+  const intent=matchedIntents[0]||"converse", entities=[];
+  const add=(type,value)=>{const v=String(value||"").trim().slice(0,120);if(v&&!entities.some(x=>x.type===type&&x.value===v))entities.push({type,value:v});};
+  for(const [type,p] of [
+    ["platform",/\b(github|cloudflare|vercel|google|gemini)\b/ig],
+    ["technology",/\b(api|database|javascript|typescript|node\.js|worker|d1|sql)\b/ig],
+    ["artifact",/\b(repository|repo|commit|pull request|workflow|website|เว็บไซต์|โค้ด|ไฟล์|ฐานข้อมูล)\b/ig]
+  ]) for(const m of normalized.matchAll(p)) add(type,m[0]);
+  for(const m of [...raw.matchAll(/["“”']([^"“”']{1,120})["“”']/g)].slice(0,5)) add("quoted_term",m[1]);
+  const negation=/\b(not|never|don't|do not|without|no)\b|ไม่ต้อง|ไม่เอา|ห้าม|อย่า|ไม่ใช่|ปราศจาก/i.test(normalized);
+  const referencesPreviousContext=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\s]*$/i.test(normalized)||/จากที่คุย|ตามแผนเดิม|งานเดิม|ที่ทำค้าง|previous|as discussed/i.test(normalized);
+  const constraints=[];
+  if(negation)constraints.push("contains_negation_or_prohibition");
+  if(/ไม่ใช้|without|ไม่พึ่ง|independent|offline|local only/i.test(normalized))constraints.push("avoid_external_dependency");
+  if(/ฟรี|งบประมาณ|free|budget|cost/i.test(normalized))constraints.push("cost_constraint");
+  if(/มือถือ|โทรศัพท์|android|mobile/i.test(normalized))constraints.push("mobile_constraint");
+  if(/ภาษาไทย|thai|ภาษาอังกฤษ|english/i.test(normalized))constraints.push("language_constraint");
+  const historyCount=Array.isArray(history)?Math.min(history.length,8):0;
+  return {
+    success:true,version:"1.0.0",language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
+    taskType:classifyTask(raw),entities:entities.slice(0,12),
+    signals:{negation,urgency:/ด่วน|เร็วที่สุด|ทันที|urgent|asap/i.test(normalized)?"high":"normal",
+      asksQuestion:/[?？]|ไหม|หรือไม่|อย่างไร|ทำไม|อะไร|เมื่อไร|where|when|why|how|what/i.test(normalized),
+      asksForAction:/ช่วย|กรุณา|โปรด|ดำเนินการ|ทำให้|สร้าง|แก้ไข|implement|please/i.test(normalized),
+      referencesPreviousContext,historyAvailable:historyCount>0},
+    constraints,context:{historyMessagesAvailable:historyCount},
+    confidence:{score:matchedIntents.length?0.72:0.45,method:"transparent_rule_coverage",isCalibrated:false},
+    limitations:["จับเจตนาด้วยรูปแบบคำและกฎ ไม่ใช่ embedding หรือความเข้าใจแบบมนุษย์","คำหลายความหมายและบริบทซับซ้อนอาจจำแนกผิด","คะแนนความเชื่อมั่นเป็น heuristic ที่ยังไม่ได้ calibration"]
+  };
+}
+
 function classifyTask(message) {
   const q = clean(message).toLowerCase();
   if (!q) return "general";
@@ -361,6 +409,7 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
   if (!task) return { success: false, error: "กรุณาป้อนคำถาม" };
   const analysis = analyzeQuery(task);
   const taskType = classifyTask(task);
+  const semanticUnderstanding = buildSemanticUnderstanding(task, history);
   const skills = buildSkillContext(task, skillLimit);
   const safeMemories = Array.isArray(memories)
     ? memories.slice(0, 8).map(item => ({
@@ -382,7 +431,7 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
   };
   const plan = strategies[taskType] || strategies.general;
   return {
-    success: true, coreVersion: COGNITIVE_CORE_VERSION, taskType, complexity,
+    success: true, coreVersion: COGNITIVE_CORE_VERSION, taskType, complexity, semanticUnderstanding,
     task: analysis, plan, skillContext: skills, memories: safeMemories, history: safeHistory,
     qualityChecklist: ["ตอบตรงคำถาม", "ไม่สร้างแหล่งอ้างอิงหรือความทรงจำเท็จ", "แยกข้อเท็จจริงกับข้อสันนิษฐาน", "ระบุความไม่แน่นอนเมื่อจำเป็น", "ไม่เปิดเผยข้อมูลลับ"],
     policy: {
@@ -701,6 +750,7 @@ export function buildAutonomousDecision({
     ? Math.max(0, Math.min(100, Math.floor(Number(knowledgeCount)))) : 0;
   const safeHistoryCount = Number.isFinite(Number(historyCount))
     ? Math.max(0, Math.min(8, Math.floor(Number(historyCount)))) : 0;
+  const semanticUnderstanding = buildSemanticUnderstanding(task);
   const taskType = classifyTask(task);
   const workflow = buildReasoningWorkflow(task);
   const riskRules = [
@@ -727,6 +777,7 @@ export function buildAutonomousDecision({
     version: "1.0.0",
     autonomyLevel: "bounded_deterministic",
     taskType,
+    semanticUnderstanding,
     complexity,
     mode,
     readiness: highRisk ? "awaiting_human_approval" : evidenceGap ? "needs_evidence" : "ready_to_plan",
