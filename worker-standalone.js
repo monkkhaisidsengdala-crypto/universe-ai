@@ -324,7 +324,7 @@ const skillEngineVersion = "1.0.0";
  * Orchestrates the model, memory, skills, planning and review.
  * This is a control layer around an LLM, not a conscious mind.
  */
-const VERSION = "1.0.0";
+const COGNITIVE_CORE_VERSION = "1.0.0";
 const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
 
 function classifyTask(message) {
@@ -364,7 +364,7 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
     "ตรวจความถูกต้อง ความปลอดภัย และความครบถ้วนก่อนตอบ"
   ];
   return {
-    success: true, coreVersion: VERSION, taskType: classifyTask(task),
+    success: true, coreVersion: COGNITIVE_CORE_VERSION, taskType: classifyTask(task),
     task: analysis, plan, skillContext: skills, memories: safeMemories, history: safeHistory,
     policy: {
       doNotInventSources: true, doNotExposeSecrets: true,
@@ -404,12 +404,12 @@ function createReflection({ message, answer, rating, correction = "" } = {}) {
       type: "interaction_reflection", taskType: classifyTask(question),
       question, answer: response, rating: rating ?? null,
       correction: clean(correction, 2000), status: "pending_review",
-      createdAt: new Date().toISOString(), coreVersion: VERSION
+      createdAt: new Date().toISOString(), coreVersion: COGNITIVE_CORE_VERSION
     },
     requiresHumanApproval: true
   };
 }
-const cognitiveCoreVersion = VERSION;
+const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
