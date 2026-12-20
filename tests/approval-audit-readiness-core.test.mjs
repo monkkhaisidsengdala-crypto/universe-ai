@@ -118,6 +118,31 @@ test("readiness is strictly read-only and issues only SELECT or PRAGMA statement
   assert.ok(statements.every(sql => /^(SELECT|PRAGMA)\b/i.test(sql.trim())), statements.join("\\n"));
 });
 
+
+test("readiness rejects unsuccessful D1 query results even when rows are returned", async () => {
+  for (const [sqlMatch, checkName] of [
+    ["sqlite_master", "schema_catalog"],
+    ["FROM d1_migrations", "migration_provenance"]
+  ]) {
+    const base = makeDb();
+    const originalPrepare = base.prepare.bind(base);
+    base.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (!sql.includes(sqlMatch) || typeof statement.all !== "function") return statement;
+      return {
+        all: async () => {
+          const result = await statement.all();
+          return { ...result, success: false };
+        }
+      };
+    };
+    const result = await checkApprovalAuditChainReadiness(base);
+    assert.equal(result.ready, false);
+    assert.equal(result.activationAllowed, false);
+    assert.ok(result.checks.some(check => check.name === checkName && !check.passed));
+  }
+});
+
 test("readiness fails closed when the global genesis head is absent", async () => {
   const result = await checkApprovalAuditChainReadiness(makeDb({missing:["chain:head"]}));
   assert.equal(result.ready, false);
