@@ -63,7 +63,17 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <div class="card"><h3>Knowledge</h3><span class="status ok">มี approved records</span><p class="muted small">ค้นคืนแหล่งความรู้และแสดงที่มาของหลักฐาน</p></div>
 <div class="card"><h3>Evidence & Reflection</h3><span class="status wait">ต้องทดสอบ end-to-end</span><p class="muted small">ประเมินความน่าเชื่อถือ ความสดใหม่ และข้อเสนอเรียนรู้ที่ต้องอนุมัติ</p></div>
 </div><p class="muted small">แต่ละโมดูลจะมีหน้ารายละเอียด การตั้งค่า ผลทดสอบ และประวัติเวอร์ชันในเว็บไซต์เมื่อเชื่อม API ครบ</p></section>
-<section id="workspace" class="panel hidden"><h2 class="section-title">Code Workspace</h2><div class="card"><span class="status todo">ยังไม่เปิดแก้ไขไฟล์</span><h3 style="margin-top:12px">พื้นที่จัดการซอร์สโค้ด</h3><p class="muted small">เป้าหมาย: เลือก repository/branch, ดูไฟล์, ค้นหา, แก้ไข, เปรียบเทียบ diff, บันทึก commit และเปิด Pull Request</p><p class="muted small">ขั้นตอนถัดไป: ทำ Developer authentication และกำหนดสิทธิ์ read/write ก่อนเชื่อม GitHub API</p><a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai" target="_blank" rel="noopener">เปิด repository ปัจจุบัน ↗</a></div></section>
+<section id="workspace" class="panel hidden">
+<h2 class="section-title">Code Workspace</h2>
+<div class="notice"><b>Repository:</b> monkkhaisidsengdala-crypto/universe-ai · Branch: main · โหมดอ่านไฟล์จริงจาก GitHub</div>
+<div class="card" style="margin-top:12px">
+<div class="rowline"><b>Repository Explorer</b><span class="status ok">Read-only connected</span></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button type="button" class="btn" id="workspaceLoadTree">โหลดรายการไฟล์</button><input id="workspaceSearch" placeholder="ค้นหาชื่อไฟล์ เช่น worker" style="flex:1;min-width:140px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)"><button type="button" class="btn" id="workspaceFind">ค้นหา</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="workspacePath" placeholder="พาธไฟล์ เช่น worker-standalone.js" style="flex:1;min-width:180px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)"><button type="button" class="btn" id="workspaceRead">อ่านไฟล์</button></div>
+<pre id="workspaceOutput" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;padding:12px;margin-top:12px;border-radius:10px;background:#0b1220;color:#d7e6ff;font:12px/1.55 ui-monospace,monospace">กด “โหลดรายการไฟล์” หรือค้นหาชื่อไฟล์เพื่อเริ่มต้น</pre>
+<p class="muted small">การแก้ไขไฟล์และ Commit จะเพิ่มในขั้นถัดไป หลังจากมี Diff Review และระบบย้อนกลับที่ตรวจสอบได้</p>
+<a href="https://github.com/monkkhaisidsengdala-crypto/universe-ai" target="_blank" rel="noopener">เปิด repository ↗</a>
+</div></section>
 <section id="commands" class="panel hidden">
 <h2 class="section-title">Command Lab · Developer Console</h2>
 <div class="notice"><b>Developer mode:</b> คอนโซลคำสั่งแบบ Allowlist สำหรับตรวจสอบและวางแผนพัฒนา ไม่ใช่ Shell/Terminal และไม่ประมวลผล JavaScript หรือคำสั่งระบบอิสระ</div>
@@ -268,5 +278,10 @@ input.addEventListener('keydown',event=>{
 });
 document.querySelectorAll('[data-command]').forEach(button=>button.addEventListener('click',()=>run(button.dataset.command)));
 document.getElementById('clearCommandOutput')?.addEventListener('click',()=>{output.textContent='Console cleared. Type help to continue.'});
+const workspaceOutput=document.getElementById('workspaceOutput');
+const workspaceRun=async command=>{if(workspaceOutput)workspaceOutput.textContent='กำลังโหลด…';input.value=command;await run(command);if(workspaceOutput)workspaceOutput.textContent=output.textContent.slice(-18000)};
+document.getElementById('workspaceLoadTree')?.addEventListener('click',()=>workspaceRun('repo.tree'));
+document.getElementById('workspaceFind')?.addEventListener('click',()=>workspaceRun('repo.find '+document.getElementById('workspaceSearch').value));
+document.getElementById('workspaceRead')?.addEventListener('click',()=>workspaceRun('repo.read '+document.getElementById('workspacePath').value));
 })();
 </script>\n</body></html>
