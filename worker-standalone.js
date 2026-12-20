@@ -1,4 +1,4 @@
-/* Universe AI Worker 5.5.0 — standalone bundle. */
+/* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -523,7 +523,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "5.5.0";
+const VERSION = "5.6.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -1172,7 +1172,7 @@ async function handleChat(request, env, requestId) {
     });
   } catch (error) {
     console.error("gemini_fetch_failed", requestId, safeError(error));
-    return json({ success:false, error:"UPSTREAM_UNREACHABLE", message:"เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่", detail:safeError(error) }, 502, requestId);
+    return json({ success:false, error:"UPSTREAM_UNREACHABLE", message:"เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่" }, 502, requestId);
   }
 
   const geminiRequestMs = Math.round((performance.now() - geminiStartedAt) * 100) / 100;
@@ -1184,7 +1184,7 @@ async function handleChat(request, env, requestId) {
     const providerMessage = text(data?.error?.message || "Gemini request failed", 500);
     console.error("gemini_api_error", requestId, upstream.status, providerMessage);
     return json({
-      success:false, error:"GEMINI_API_ERROR", message:providerMessage,
+      success:false, error:"GEMINI_API_ERROR", message:"บริการโมเดลไม่สามารถประมวลผลคำขอนี้ได้ กรุณาลองใหม่",
       upstreamStatus:upstream.status
     }, 502, requestId);
   }

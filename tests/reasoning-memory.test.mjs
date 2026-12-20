@@ -11,7 +11,7 @@ test("reasoning endpoint returns an ordered dependency-validated workflow", asyn
   }), {});
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "5.5.0");
+  assert.equal(body.version, "5.6.0");
   assert.equal(body.workflow.taskType, "engineering");
   assert.equal(body.workflow.executionMode, "plan_only");
   assert.equal(body.workflow.validation.valid, true);
@@ -68,7 +68,7 @@ test("core reasoning exposes priorities and structural plan review", async () =>
   }),{});
   const body=await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.5.0");
+  assert.equal(body.version,"5.6.0");
   assert.ok(body.workflow.priorities.length >= 4);
   assert.equal(body.workflow.planReview.valid,true);
   assert.equal(body.workflow.planReview.hasVerificationStep,true);
@@ -85,7 +85,7 @@ test("constraint assessment reports lexical coverage without claiming verificati
   }),{});
   const body=await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"5.5.0");
+  assert.equal(body.version,"5.6.0");
   assert.equal(body.assessment.total,2);
   assert.equal(body.assessment.detected,2);
   assert.equal(body.assessment.verified,false);
