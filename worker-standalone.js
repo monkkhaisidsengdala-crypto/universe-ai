@@ -503,7 +503,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "4.3.0";
+const VERSION = "4.4.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -614,6 +614,122 @@ function describeEvidence(items = []) {
   });
 }
 
+
+
+// 4.4.0: deterministic multi-step reasoning plans with dependency validation.
+function buildReasoningWorkflow(message) {
+  const taskType = classifyTask(message);
+  const templates = {
+    engineering: [
+      ["inspect", "ตรวจโครงสร้างและข้อจำกัด", []],
+      ["design", "ออกแบบการเปลี่ยนแปลงขนาดเล็ก", ["inspect"]],
+      ["implement", "ดำเนินการแก้ไขโดยรักษาความเข้ากันได้", ["design"]],
+      ["test", "เพิ่มและรันการทดสอบ รวมกรณีผิดพลาด", ["implement"]],
+      ["verify", "ตรวจผลจริงและสรุปสิ่งที่ยังไม่ได้ยืนยัน", ["test"]]
+    ],
+    research: [
+      ["scope", "กำหนดคำถามและขอบเขตข้อมูล", []],
+      ["collect", "รวบรวมหลักฐานจากแหล่งที่ตรวจสอบได้", ["scope"]],
+      ["compare", "เปรียบเทียบที่มา วันที่ และความสอดคล้อง", ["collect"]],
+      ["synthesize", "สรุปข้อค้นพบและแยกความไม่แน่นอน", ["compare"]]
+    ],
+    planning: [
+      ["goal", "กำหนดผลลัพธ์และเกณฑ์สำเร็จ", []],
+      ["decompose", "แบ่งงานเป็นขั้นตอนย่อย", ["goal"]],
+      ["dependencies", "ตรวจลำดับงานและสิ่งที่ต้องพึ่งพา", ["decompose"]],
+      ["risks", "ประเมินความเสี่ยงและทางเลือกสำรอง", ["dependencies"]],
+      ["next", "กำหนดงานถัดไปที่ทำได้และวิธีตรวจรับ", ["risks"]]
+    ],
+    knowledge: [
+      ["retrieve", "ค้นความจำและความรู้ที่เกี่ยวข้อง", []],
+      ["rank", "จัดอันดับตามความเกี่ยวข้องและวันที่", ["retrieve"]],
+      ["crosscheck", "ตรวจที่มา ความขัดแย้ง และช่องว่าง", ["rank"]],
+      ["respond", "ตอบโดยแยกข้อมูลที่พบกับสิ่งที่ยังไม่ทราบ", ["crosscheck"]]
+    ],
+    analysis: [
+      ["criteria", "กำหนดเกณฑ์และสมมติฐาน", []],
+      ["evidence", "รวบรวมหลักฐานและทางเลือก", ["criteria"]],
+      ["challenge", "ตรวจข้อโต้แย้งและกรณีที่อาจหักล้าง", ["evidence"]],
+      ["conclude", "สรุปพร้อมระดับความไม่แน่นอน", ["challenge"]]
+    ],
+    general: [
+      ["understand", "ตีความคำถามและบริบท", []],
+      ["prepare", "เลือกข้อมูลและวิธีดำเนินการที่เหมาะสม", ["understand"]],
+      ["check", "ตรวจความครบถ้วนและข้อจำกัด", ["prepare"]],
+      ["respond", "จัดทำคำตอบที่ตรงคำถาม", ["check"]]
+    ]
+  };
+  const steps = (templates[taskType] || templates.general).map((item, index) => ({
+    id: item[0], order: index + 1, action: item[1], dependsOn: item[2]
+  }));
+  const validation = validateReasoningWorkflow(steps);
+  return {
+    version: "1.0.0", taskType, steps, validation,
+    executionMode: "plan_only",
+    requiresExternalExecution: false,
+    requiresHumanApprovalForExternalActions: true,
+    modelWeightsUpdated: false
+  };
+}
+
+function validateReasoningWorkflow(steps) {
+  if (!Array.isArray(steps) || !steps.length || steps.length > 12) {
+    return { valid: false, errors: ["จำนวนขั้นตอนไม่ถูกต้อง"] };
+  }
+  const ids = new Set(steps.map(step => step.id));
+  const errors = [];
+  if (ids.size !== steps.length) errors.push("พบรหัสขั้นตอนซ้ำ");
+  const seen = new Set();
+  for (const step of steps) {
+    if (!step.id || !Array.isArray(step.dependsOn)) {
+      errors.push("โครงสร้างขั้นตอนไม่ถูกต้อง");
+      continue;
+    }
+    for (const dependency of step.dependsOn) {
+      if (!ids.has(dependency)) errors.push("ไม่พบขั้นตอนที่ต้องพึ่งพา: " + dependency);
+      else if (!seen.has(dependency)) errors.push("ลำดับ dependency ไม่ถูกต้อง: " + dependency);
+    }
+    seen.add(step.id);
+  }
+  return { valid: errors.length === 0, errors, stepCount: steps.length, dependencyCount: steps.reduce((n, step) => n + step.dependsOn.length, 0) };
+}
+
+function summarizeMemoryTopics(rows) {
+  const groups = [
+    ["project", /universe ai|โปรเจกต์|โครงการ|cloudflare|github|โค้ด/i],
+    ["preferences", /ชอบ|ไม่ชอบ|ต้องการ|prefer|preference/i],
+    ["plans", /แผน|เป้าหมาย|จะทำ|กำลังพัฒนา|roadmap/i],
+    ["technical", /api|database|ฐานข้อมูล|gemini|worker|d1/i]
+  ];
+  return groups.map(([topic, pattern]) => ({
+    topic, count: rows.filter(row => pattern.test(String(row.content || ""))).length
+  })).filter(item => item.count > 0);
+}
+
+async function handleMemoryInsights(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  const url = new URL(request.url);
+  const profileId = validProfileId(url.searchParams.get("profileId"));
+  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,content,created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
+    ).bind(profileId).all();
+    const rows = result.results || [];
+    return json({
+      success:true, memoryCount:rows.length,
+      topicSummary:summarizeMemoryTopics(rows),
+      latestMemoryAt:rows[0]?.created_at || null,
+      analysisScope:"latest_50_memories",
+      contentReturned:false,
+      note:"เป็นการจัดกลุ่มด้วยคำสำคัญ ไม่ใช่การอนุมานความหมายหรือการฝึกโมเดล"
+    },200,requestId);
+  } catch(error) {
+    console.error("memory_insights_failed",requestId,safeError(error));
+    return json({success:false,error:"MEMORY_INSIGHTS_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
 function validProfileId(value) {
   const id = String(value || "").trim();
   return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ? id : null;
@@ -705,6 +821,7 @@ async function handleCorePlan(request, env, requestId) {
   }
 
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:knowledgeContext.length,historyCount:cognition.history.length});
+  const reasoningWorkflow = buildReasoningWorkflow(message);
   const contextIntelligence = buildContextIntelligence({knowledge:knowledgeContext,history:cognition.history});
   const evidenceSources = describeEvidence(knowledgeContext);
 
@@ -717,6 +834,7 @@ async function handleCorePlan(request, env, requestId) {
     language:cognition.task.language,
     searchTerms:cognition.task.searchTerms,
     reasoningPlan:cognition.plan,
+    reasoningWorkflow,
     adaptiveStrategy,
     contextIntelligence,
     skillsUsed:cognition.skillContext.selected.map(skill=>skill.id),
@@ -1037,7 +1155,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics"]
+    features:["Gemini Chat","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -1054,6 +1172,15 @@ export default {
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
+      if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
+      if (url.pathname === "/api/core/reasoning" && request.method === "POST") {
+        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const raw = String(body.message ?? "").trim();
+        if (raw.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
+        if (!raw) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
+        const workflow = buildReasoningWorkflow(raw);
+        return json({success:true,version:VERSION,workflow,requiresModelCall:false},200,requestId);
+      }
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
       if (url.pathname === "/api/feedback/correction" && request.method === "POST") return handleFeedbackCorrection(request,env,requestId);
