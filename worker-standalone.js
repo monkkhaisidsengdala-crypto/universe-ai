@@ -1516,7 +1516,7 @@ async function handleApprovals(request,env,requestId) {
         const result=await env.DB.prepare("SELECT id,request_id,event,actor,details_json,created_at FROM approval_audit_log ORDER BY created_at DESC LIMIT 100").all();
         return json({success:true,count:result.results?.length||0,events:result.results||[],limit:100},200,requestId);
       }
-      const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
+      const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
     }
     let body;try{body=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,requestId);}
@@ -1536,8 +1536,8 @@ async function handleApprovals(request,env,requestId) {
     const parsed=validateApprovalRequest(body);
     if(!parsed.success)return json({success:false,error:parsed.error,message:parsed.message},400,requestId);
     const item=parsed.request,now=Date.now(),id=crypto.randomUUID(),expiresAt=now+item.expiresInHours*60*60*1000;
-    const insert=env.DB.prepare("INSERT INTO approval_requests (id,scope,resource,reason,status,created_at,expires_at) VALUES (?,?,?,?,?,?,?)").bind(id,item.scope,item.resource,item.reason,"pending",now,expiresAt);
-    const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,"requested","authorized_reviewer",JSON.stringify({scope:item.scope,resource:item.resource,expiresAt}));
+    const insert=env.DB.prepare("INSERT INTO approval_requests (id,scope,resource,reason,status,created_at,expires_at,patch_sha256,base_commit_sha,target_branch,files_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.scope,item.resource,item.reason,"pending",now,expiresAt,item.patchSha256||null,item.baseCommitSha||null,item.branch||null,item.files?JSON.stringify(item.files):null);
+    const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,"requested","authorized_reviewer",JSON.stringify({scope:item.scope,resource:item.resource,expiresAt,patchSha256:item.patchSha256||null,baseCommitSha:item.baseCommitSha||null,branch:item.branch||null,files:item.files||[]}));
     await env.DB.batch([insert,audit]);
     return json({success:true,request:{id,...item,status:"pending",createdAt:now,expiresAt},requiresHumanApproval:true,executionEnabled:false,actionExecuted:false},201,requestId);
   } catch(error) {
