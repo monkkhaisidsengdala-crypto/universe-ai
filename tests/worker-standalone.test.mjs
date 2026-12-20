@@ -643,3 +643,48 @@ test("historical performance endpoint gives migration guidance when table is mis
   assert.equal(body.error,'PERFORMANCE_METRICS_NOT_READY');
   assert.match(body.message,/0003_performance_metrics.sql/);
 });
+
+
+test("chat does not expose Gemini provider error details or credentials", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { message: "API key SECRET_PROVIDER_DETAIL leaked by upstream" }
+  }), { status: 403, headers: { "Content-Type": "application/json" } });
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "สวัสดี" })
+    }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    const serialized = JSON.stringify(body);
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "GEMINI_API_ERROR");
+    assert.equal(body.message, "บริการโมเดลไม่สามารถประมวลผลคำขอนี้ได้ กรุณาลองใหม่");
+    assert.equal(serialized.includes("SECRET_PROVIDER_DETAIL"), false);
+    assert.equal(serialized.includes("test-key"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("chat does not expose network exception details", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("socket failed with PRIVATE_HOST_AND_TOKEN"); };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "สวัสดี" })
+    }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    const serialized = JSON.stringify(body);
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "UPSTREAM_UNREACHABLE");
+    assert.equal(body.message, "เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่");
+    assert.equal(serialized.includes("PRIVATE_HOST_AND_TOKEN"), false);
+    assert.equal(serialized.includes("test-key"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
