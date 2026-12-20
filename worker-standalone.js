@@ -1,4 +1,4 @@
-/* Universe AI Worker 5.3.0 — standalone bundle. */
+/* Universe AI Worker 5.4.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -523,7 +523,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "5.3.0";
+const VERSION = "5.4.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -806,7 +806,7 @@ async function handleMemoryInsights(request, env, requestId) {
     },200,requestId);
   } catch(error) {
     console.error("memory_insights_failed",requestId,safeError(error));
-    return json({success:false,error:"MEMORY_INSIGHTS_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"MEMORY_INSIGHTS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -864,7 +864,7 @@ async function handleMemoryList(request, env, requestId) {
     return json({success:true,count:result.results?.length || 0,memories:result.results || []},200,requestId);
   } catch (error) {
     console.error("memory_read_failed",requestId,safeError(error));
-    return json({success:false,error:"MEMORY_READ_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"MEMORY_READ_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -1046,7 +1046,7 @@ async function handlePerformanceMetrics(request,env,requestId) {
   try {
     const result=await env.DB.prepare('SELECT created_at,total_ms,database_ms,cognition_prompt_ms,gemini_ms,evaluation_ms,dominant_phase,prompt_chars,history_messages,task_type,task_complexity,output_token_budget,prompt_token_count,candidates_token_count,total_token_count FROM performance_metrics ORDER BY created_at DESC LIMIT ?').bind(limit).all();
     return json({success:true,version:VERSION,performanceHistory:summarizePerformanceHistory(result.results||[]),storage:{table:'performance_metrics',retentionDays:30,requestedLimit:limit},privacy:{storesPrompt:false,storesAnswer:false,storesProfileId:false}},200,requestId);
-  } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql and migrations/0004_performance_diagnostics.sql before using performance diagnostics.',detail:safeError(error)},503,requestId); }
+  } catch(error) { return json({success:false,error:'PERFORMANCE_METRICS_NOT_READY',message:'Apply migrations/0003_performance_metrics.sql and migrations/0004_performance_diagnostics.sql before using performance diagnostics.'},503,requestId); }
 }
 
 async function handleChat(request, env, requestId) {
@@ -1256,7 +1256,7 @@ async function handleLearn(request, env, requestId) {
     return json({success:true,id,status:"pending_review",message:"ส่งความรู้เข้าคิวรอตรวจสอบแล้ว"},200,requestId);
   } catch(error) {
     console.error("knowledge_insert_failed",requestId,safeError(error));
-    return json({success:false,error:"DATABASE_WRITE_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"DATABASE_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -1273,7 +1273,7 @@ async function handleKnowledge(request, env, requestId) {
     return json({success:true,count:result.results?.length || 0,results:result.results || []},200,requestId);
   } catch(error) {
     console.error("knowledge_read_failed",requestId,safeError(error));
-    return json({success:false,error:"DATABASE_READ_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"DATABASE_READ_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -1293,7 +1293,7 @@ async function handleKnowledgeReview(request, env, requestId) {
       return json({success:true,count:result.results?.length || 0,results:result.results || [],requiresHumanApproval:true},200,requestId);
     } catch(error) {
       console.error("knowledge_review_list_failed",requestId,safeError(error));
-      return json({success:false,error:"KNOWLEDGE_REVIEW_LIST_FAILED",message:safeError(error)},500,requestId);
+      return json({success:false,error:"KNOWLEDGE_REVIEW_LIST_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
     }
   }
   if (request.method === "POST") {
@@ -1310,7 +1310,7 @@ async function handleKnowledgeReview(request, env, requestId) {
       return json({success:true,id,status,modelWeightsUpdated:false,message:action === "approve" ? "อนุมัติความรู้แล้ว และจะพร้อมสำหรับการค้นคืน" : "ปฏิเสธความรู้แล้ว"},200,requestId);
     } catch(error) {
       console.error("knowledge_review_update_failed",requestId,safeError(error));
-      return json({success:false,error:"KNOWLEDGE_REVIEW_UPDATE_FAILED",message:safeError(error)},500,requestId);
+      return json({success:false,error:"KNOWLEDGE_REVIEW_UPDATE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
     }
   }
   return json({success:false,error:"METHOD_NOT_ALLOWED"},405,requestId);
@@ -1319,11 +1319,11 @@ async function handleKnowledgeReview(request, env, requestId) {
 
 function qualityPolarity(v){const x=String(v||"").toLowerCase();return{negative:/(ไม่ใช่|ไม่มี|ไม่รองรับ|ล้มเหลว|ผิดพลาด|cannot|not |never|false|failed|unsupported)/i.test(x),positive:/(ใช่|มีระบบ|รองรับ|สำเร็จ|ทำงานได้|can |supports|true|success|available)/i.test(x),numbers:x.match(/\b\d+(?:\.\d+)?\b/g)||[]};}
 function detectKnowledgeConflicts(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],ta=normalize(a.title||""),tb=normalize(b.title||""),A=new Set(ta.split(" ").filter(x=>x.length>=2)),B=new Set(tb.split(" ").filter(x=>x.length>=2)),n=[...A].filter(x=>B.has(x)).length,u=new Set([...A,...B]).size,sim=u?n/u:0;if(sim<0.5&&ta!==tb)continue;const pa=qualityPolarity(a.content),pb=qualityPolarity(b.content),pol=(pa.negative&&pb.positive)||(pa.positive&&pb.negative),num=pa.numbers.length&&pb.numbers.length&&pa.numbers.some(x=>!pb.numbers.includes(x))&&pb.numbers.some(x=>!pa.numbers.includes(x));if(!pol&&!num)continue;pairs.push({first:{id:a.id,title:a.title,content:text(a.content,500)},second:{id:b.id,title:b.title,content:text(b.content,500)},signals:{titleSimilarity:Number(sim.toFixed(2)),polarityConflict:pol,numberConflict:Boolean(num)},status:"possible_conflict",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
-async function handleQualityDiagnostics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT question,answer,rating,comment FROM feedback ORDER BY rowid DESC LIMIT 100").all(),rows=r.results||[],low=rows.filter(x=>Number(x.rating)<=2),byTask={};for(const x of low){const t=classifyTask(x.question||"");byTask[t]=(byTask[t]||0)+1;}const avg=rows.length?Number((rows.reduce((a,x)=>a+Number(x.rating||0),0)/rows.length).toFixed(2)):null,signals=[];if(low.length)signals.push("พบ Feedback คะแนนต่ำ ควรตรวจตัวอย่างคำถามและคำตอบ");if(low.some(x=>/(ช้า|timeout|error|ผิดพลาด|ล้มเหลว)/i.test(String(x.comment||""))))signals.push("มีความคิดเห็นที่กล่าวถึงข้อผิดพลาดหรือความล่าช้า");if(rows.length<5)signals.push("ข้อมูลยังน้อยเกินไปสำหรับสรุปแนวโน้ม");return json({success:true,diagnostics:{sampleSize:rows.length,averageRating:avg,lowRatingCount:low.length,lowRatingTaskTypes:byTask},signals,reviewRequired:true,modelWeightsUpdated:false,note:"การจัดกลุ่ม Feedback ไม่ใช่การพิสูจน์สาเหตุ"},200,id);}catch(e){console.error("quality_diagnostics_failed",id,safeError(e));return json({success:false,error:"QUALITY_DIAGNOSTICS_FAILED",message:safeError(e)},500,id);}}
-async function handleKnowledgeConflicts(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],conflicts=detectKnowledgeConflicts(items);return json({success:true,scanned:Math.min(items.length,100),conflictCount:conflicts.length,conflicts,autoResolved:false,requiresHumanReview:true,limitation:"ตรวจจากชื่อเรื่อง คำปฏิเสธ และตัวเลข เป็นเพียงสัญญาณเบื้องต้น"},200,id);}catch(e){console.error("conflict_scan_failed",id,safeError(e));return json({success:false,error:"CONFLICT_SCAN_FAILED",message:safeError(e)},500,id);}}
-async function handleLearningProposal(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);let b;try{b=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,id);}const title=text(b.title,200),proposal=text(b.proposal,3000),reason=text(b.rationale,1500);if(!title||proposal.length<20)return json({success:false,error:"PROPOSAL_REQUIRED"},400,id);const key=crypto.randomUUID(),content="ข้อเสนอ: "+proposal+"\nเหตุผล: "+(reason||"ยังไม่ได้ระบุ")+"\nต้องผ่านการตรวจสอบโดยมนุษย์";try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,title,content,"human-reviewed-learning","improvement-proposal",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanApproval:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("proposal_write_failed",id,safeError(e));return json({success:false,error:"LEARNING_PROPOSAL_WRITE_FAILED",message:safeError(e)},500,id);}}
-async function handleQualityReflection(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);let b;try{b=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,id);}const q=text(b.question,2000),a=text(b.answer,5000),issue=text(b.issue,1500),rating=b.rating===undefined?null:Number(b.rating);if(!q||!a||!issue)return json({success:false,error:"QUESTION_ANSWER_ISSUE_REQUIRED"},400,id);if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))return json({success:false,error:"INVALID_RATING"},400,id);const key=crypto.randomUUID(),content="คำถาม: "+q+"\nคำตอบ: "+a+"\nปัญหา: "+issue+"\nคะแนน: "+(rating===null?"ไม่ระบุ":rating);try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,"Quality reflection: "+q.slice(0,150),content,"quality-reflection","quality-reflection",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanReview:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("reflection_write_failed",id,safeError(e));return json({success:false,error:"QUALITY_REFLECTION_WRITE_FAILED",message:safeError(e)},500,id);}}
-async function handleQualityMetrics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT rating FROM feedback ORDER BY rowid DESC LIMIT 100").all(),ratings=(r.results||[]).map(x=>Number(x.rating)).filter(x=>Number.isInteger(x)&&x>=1&&x<=5),recent=ratings.slice(0,25),previous=ratings.slice(25,50),avg=a=>a.length?Number((a.reduce((x,y)=>x+y,0)/a.length).toFixed(2)):null,ra=avg(recent),pa=avg(previous),delta=ra!==null&&pa!==null?Number((ra-pa).toFixed(2)):null;return json({success:true,metrics:{sampleSize:ratings.length,recent:{sampleSize:recent.length,averageRating:ra},previous:{sampleSize:previous.length,averageRating:pa},ratingDelta:delta,trend:delta===null?"insufficient_data":delta>0.15?"improving_signal":delta< -0.15?"declining_signal":"stable_signal"},regressionProtection:{automatedTests:true,modelWeightsUpdated:false},note:"เปรียบเทียบคะแนน 25 รายการล่าสุดกับ 25 รายการก่อนหน้า เป็นเพียงสัญญาณแนวโน้ม"},200,id);}catch(e){console.error("quality_metrics_failed",id,safeError(e));return json({success:false,error:"QUALITY_METRICS_FAILED",message:safeError(e)},500,id);}}
+async function handleQualityDiagnostics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT question,answer,rating,comment FROM feedback ORDER BY rowid DESC LIMIT 100").all(),rows=r.results||[],low=rows.filter(x=>Number(x.rating)<=2),byTask={};for(const x of low){const t=classifyTask(x.question||"");byTask[t]=(byTask[t]||0)+1;}const avg=rows.length?Number((rows.reduce((a,x)=>a+Number(x.rating||0),0)/rows.length).toFixed(2)):null,signals=[];if(low.length)signals.push("พบ Feedback คะแนนต่ำ ควรตรวจตัวอย่างคำถามและคำตอบ");if(low.some(x=>/(ช้า|timeout|error|ผิดพลาด|ล้มเหลว)/i.test(String(x.comment||""))))signals.push("มีความคิดเห็นที่กล่าวถึงข้อผิดพลาดหรือความล่าช้า");if(rows.length<5)signals.push("ข้อมูลยังน้อยเกินไปสำหรับสรุปแนวโน้ม");return json({success:true,diagnostics:{sampleSize:rows.length,averageRating:avg,lowRatingCount:low.length,lowRatingTaskTypes:byTask},signals,reviewRequired:true,modelWeightsUpdated:false,note:"การจัดกลุ่ม Feedback ไม่ใช่การพิสูจน์สาเหตุ"},200,id);}catch(e){console.error("quality_diagnostics_failed",id,safeError(e));return json({success:false,error:"QUALITY_DIAGNOSTICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleKnowledgeConflicts(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],conflicts=detectKnowledgeConflicts(items);return json({success:true,scanned:Math.min(items.length,100),conflictCount:conflicts.length,conflicts,autoResolved:false,requiresHumanReview:true,limitation:"ตรวจจากชื่อเรื่อง คำปฏิเสธ และตัวเลข เป็นเพียงสัญญาณเบื้องต้น"},200,id);}catch(e){console.error("conflict_scan_failed",id,safeError(e));return json({success:false,error:"CONFLICT_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleLearningProposal(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);let b;try{b=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,id);}const title=text(b.title,200),proposal=text(b.proposal,3000),reason=text(b.rationale,1500);if(!title||proposal.length<20)return json({success:false,error:"PROPOSAL_REQUIRED"},400,id);const key=crypto.randomUUID(),content="ข้อเสนอ: "+proposal+"\nเหตุผล: "+(reason||"ยังไม่ได้ระบุ")+"\nต้องผ่านการตรวจสอบโดยมนุษย์";try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,title,content,"human-reviewed-learning","improvement-proposal",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanApproval:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("proposal_write_failed",id,safeError(e));return json({success:false,error:"LEARNING_PROPOSAL_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleQualityReflection(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);let b;try{b=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,id);}const q=text(b.question,2000),a=text(b.answer,5000),issue=text(b.issue,1500),rating=b.rating===undefined?null:Number(b.rating);if(!q||!a||!issue)return json({success:false,error:"QUESTION_ANSWER_ISSUE_REQUIRED"},400,id);if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))return json({success:false,error:"INVALID_RATING"},400,id);const key=crypto.randomUUID(),content="คำถาม: "+q+"\nคำตอบ: "+a+"\nปัญหา: "+issue+"\nคะแนน: "+(rating===null?"ไม่ระบุ":rating);try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,"Quality reflection: "+q.slice(0,150),content,"quality-reflection","quality-reflection",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanReview:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("reflection_write_failed",id,safeError(e));return json({success:false,error:"QUALITY_REFLECTION_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleQualityMetrics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT rating FROM feedback ORDER BY rowid DESC LIMIT 100").all(),ratings=(r.results||[]).map(x=>Number(x.rating)).filter(x=>Number.isInteger(x)&&x>=1&&x<=5),recent=ratings.slice(0,25),previous=ratings.slice(25,50),avg=a=>a.length?Number((a.reduce((x,y)=>x+y,0)/a.length).toFixed(2)):null,ra=avg(recent),pa=avg(previous),delta=ra!==null&&pa!==null?Number((ra-pa).toFixed(2)):null;return json({success:true,metrics:{sampleSize:ratings.length,recent:{sampleSize:recent.length,averageRating:ra},previous:{sampleSize:previous.length,averageRating:pa},ratingDelta:delta,trend:delta===null?"insufficient_data":delta>0.15?"improving_signal":delta< -0.15?"declining_signal":"stable_signal"},regressionProtection:{automatedTests:true,modelWeightsUpdated:false},note:"เปรียบเทียบคะแนน 25 รายการล่าสุดกับ 25 รายการก่อนหน้า เป็นเพียงสัญญาณแนวโน้ม"},200,id);}catch(e){console.error("quality_metrics_failed",id,safeError(e));return json({success:false,error:"QUALITY_METRICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 async function handleFeedbackCorrection(request, env, requestId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
   let body;
@@ -1342,7 +1342,7 @@ async function handleFeedbackCorrection(request, env, requestId) {
     return json({success:true,id,status:"pending_review",learningMode:"human_review_required",modelWeightsUpdated:false,message:"รับคำแก้ไขแล้ว ส่งเข้าคิวรอตรวจสอบโดยมนุษย์"},200,requestId);
   } catch(error) {
     console.error("feedback_correction_write_failed",requestId,safeError(error));
-    return json({success:false,error:"FEEDBACK_CORRECTION_WRITE_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"FEEDBACK_CORRECTION_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -1372,7 +1372,7 @@ async function handleFeedbackSummary(env, requestId) {
     },200,requestId);
   } catch(error) {
     console.error("feedback_summary_failed",requestId,safeError(error));
-    return json({success:false,error:"FEEDBACK_SUMMARY_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"FEEDBACK_SUMMARY_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -1392,7 +1392,7 @@ async function handleFeedback(request, env, requestId) {
     return json({success:true,message:"บันทึกความคิดเห็นแล้ว"},200,requestId);
   } catch(error) {
     console.error("feedback_insert_failed",requestId,safeError(error));
-    return json({success:false,error:"FEEDBACK_WRITE_FAILED",message:safeError(error)},500,requestId);
+    return json({success:false,error:"FEEDBACK_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
   }
 }
 
@@ -1451,7 +1451,7 @@ export default {
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
       console.error("worker_unhandled_error",requestId,safeError(error));
-      return json({success:false,error:"INTERNAL_ERROR",message:"เกิดข้อผิดพลาดภายในระบบ",detail:safeError(error)},500,requestId);
+      return json({success:false,error:"INTERNAL_ERROR",message:"เกิดข้อผิดพลาดภายในระบบ"},500,requestId);
     }
   }
 };
