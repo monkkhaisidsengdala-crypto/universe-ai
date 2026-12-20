@@ -1,0 +1,7 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {traceArchitectureFlows,formatArchitectureFlows} from "../architecture-flow-core.js";
+test("traces client request to Worker route and downstream",()=>{const r=traceArchitectureFlows([{path:"index.html",content:'const API_URL="https://api.example.com/api/chat"; fetch(API_URL,{method:"POST"});'},{path:"worker.js",content:'if(url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env); const x=env.DB.prepare("SELECT * FROM memories"); fetch("https://generativelanguage.googleapis.com/v1beta/models/x:generateContent");'}]);assert.equal(r.matchedRoutes,1);assert.equal(r.flows[0].label,"/api/chat · POST");assert.ok(r.upstreams.includes("generativelanguage.googleapis.com"));assert.equal(r.stores.length,1);});
+test("reports unmatched endpoints",()=>{const r=traceArchitectureFlows([{path:"app.js",content:'fetch("/api/ghost",{method:"POST"});'}]);assert.equal(r.matchedRoutes,0);assert.equal(r.unmatchedClients.length,1);assert.match(formatArchitectureFlows(r),/ยังจับคู่/);});
+test("extracts app events and bounds inputs",()=>{const r=traceArchitectureFlows([{path:"a.js",content:'window.dispatchEvent(new CustomEvent("universe:plan-ready")); document.addEventListener("universe:plan-ready",fn);'}]);assert.ok(r.events.some(x=>x.name==="universe:plan-ready"));assert.equal(traceArchitectureFlows(Array.from({length:150},(_,i)=>({path:i+".js",content:""}))).valid,true);});
+test("empty source is invalid",()=>assert.equal(traceArchitectureFlows([]).valid,false));
