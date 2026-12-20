@@ -67,3 +67,28 @@ test("includes regression test selection and coverage gaps in report", () => {
   assert.match(markdown, /Regression test selection/);
   assert.match(markdown, /src\/orphan\.js/);
 });
+
+test("includes ranked test gap candidates and suggested scenarios", () => {
+  const report = buildSecurityReport({
+    impact: { score: 10, level: "low", files: ["src/auth.js"] },
+    review: { validInput: true, verdict: "review", counts: { high: 0, medium: 0, low: 0 } },
+    regression: {
+      discoveredTestFiles: 2,
+      selectedTests: [],
+      uncoveredChangedFiles: ["src/auth.js"],
+      coverage: 0,
+      confidence: "static-import-heuristic",
+      testGapAnalysis: {
+        totalGaps: 1,
+        counts: { critical: 1, high: 0, medium: 0, low: 0 },
+        prioritized: [{ file: "src/auth.js", score: 80, priority: "critical", suggestedCases: ["authorization allow/deny"] }],
+        inventoryTruncated: false,
+        confidence: "static-import-heuristic"
+      }
+    }
+  });
+  assert.equal(report.regression.testGapAnalysis.counts.critical, 1);
+  const markdown = renderSecurityReportMarkdown(report);
+  assert.match(markdown, /CRITICAL 80\/100/);
+  assert.match(markdown, /authorization allow\/deny/);
+});
