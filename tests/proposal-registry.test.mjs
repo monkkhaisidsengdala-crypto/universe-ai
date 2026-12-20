@@ -64,3 +64,21 @@ test("proposal intake rejects invalid top-level values", () => {
     proposal: null
   });
 });
+
+
+test("proposal intake rejects forbidden fields nested inside payload objects", () => {
+  const result = validateProposal(validProposal({
+    payload: { metadata: { runtime: { code: "return 1", executable: true } } }
+  }));
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.includes("forbidden_payload_field:code"));
+  assert.ok(result.errors.includes("forbidden_payload_field:executable"));
+});
+
+test("proposal intake rejects excessively nested payloads", () => {
+  let payload = { value: "safe" };
+  for (let i = 0; i < 14; i++) payload = { nested: payload };
+  const result = validateProposal(validProposal({ payload }));
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.includes("payload_too_deep"));
+});
