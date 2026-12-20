@@ -89,3 +89,15 @@ The cognitive core coordinates the model, memory, and skills; it does not create
 - Automated tests cover evidence attribution, stale-date detection, prompt safeguards, and unsupported answers.
 
 These diagnostics improve transparency but do not independently verify facts or fine-tune Gemini. Human review remains required for knowledge changes.
+
+ 
+## Autonomous Reasoning & Memory Intelligence (4.4.0)
+
+- `POST /api/core/reasoning` returns a deterministic multi-step workflow for the request, including ordered dependencies and structural validation. It creates a plan only; it does not execute external actions.
+- `POST /api/core/plan` now also includes the validated reasoning workflow alongside the existing task plan and approved knowledge context.
+- `GET /api/memory/insights?profileId=<UUID>` returns aggregate topic counts for up to the latest 50 memories without returning memory contents.
+- Topic grouping is keyword-based and is a navigation aid, not semantic understanding. Memory access still uses the existing profile ID mechanism; it is not authentication.
+- Approved feedback corrections continue to enter the approved knowledge retrieval path only after a human reviewer approves them. No feedback automatically changes model weights.
+- Tests cover workflow ordering, input validation, aggregate-only memory insights, and invalid profile IDs.
+
+The 4.4.0 workflow is plan-only. External actions require explicit authorization, and model weights are not modified.
