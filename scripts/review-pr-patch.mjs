@@ -35,7 +35,7 @@ try {
   console.error("Module dependency report unavailable:", error.message);
   process.exit(1);
 }
-const executionPlan = buildTestExecutionPlan(moduleImpact.regression, moduleImpact.graphFiles || []);
+const executionPlan = buildTestExecutionPlan(moduleImpact.regression, moduleImpact.regression?.selectedTests || []);
 const executionStarted = Date.now();
 let selectedRun = null;
 if (executionPlan.selectedTests.length) {
