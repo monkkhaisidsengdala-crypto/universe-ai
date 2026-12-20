@@ -50,7 +50,7 @@ jobs:
               per_page: 50
             });
             const candidates = runs.data.workflow_runs
-              .filter(run => run.id !== context.runId && run.conclusion === "success" &&
+              .filter(run => run.id !== context.runId && run.status === "completed" &&
                 run.pull_requests?.some(pr => pr.number === prNumber))
               .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
             for (const run of candidates) {
@@ -65,7 +65,7 @@ jobs:
                 return;
               }
             }
-            core.info("No prior successful security evidence artifact found.");
+            core.info("No prior completed security evidence artifact found.");
       - name: Download previous security evidence
         if: github.event_name == 'pull_request' && matrix.node-version == 22 && steps.prior-evidence.outputs.run_id != ''
         uses: actions/download-artifact@v4
