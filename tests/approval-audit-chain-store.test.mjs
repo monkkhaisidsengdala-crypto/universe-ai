@@ -91,3 +91,22 @@ test("D1 chain row verification fails closed on mismatched stored columns",async
   assert.equal(result.valid,false);
   assert.equal(result.error,"AUDIT_CHAIN_ROW_MISMATCH");
 });
+
+
+test("D1 chain verification fails closed when the full history exceeds its bounded verification limit",async()=>{
+  const result=await verifyApprovalAuditChainRows([],{sequence:10001,head_hash:"a".repeat(64)});
+  assert.equal(result.valid,false);
+  assert.equal(result.error,"APPROVAL_AUDIT_CHAIN_VERIFY_LIMIT_EXCEEDED");
+  assert.equal(result.limit,10000);
+});
+
+test("D1 chain verification rejects missing retained entries before hashing",async()=>{
+  const result=await verifyApprovalAuditChainRows([],{sequence:1,head_hash:"a".repeat(64)});
+  assert.equal(result.valid,false);
+  assert.equal(result.error,"APPROVAL_AUDIT_CHAIN_ENTRY_COUNT_MISMATCH");
+});
+
+test("D1 audit append rejects sequence overflow",async()=>{
+  const db=makeDb(Number.MAX_SAFE_INTEGER,"a".repeat(64));
+  await assert.rejects(()=>prepareApprovalAuditChainAppend(db,record("audit-overflow")),/SEQUENCE_EXHAUSTED/);
+});
