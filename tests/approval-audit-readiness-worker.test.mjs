@@ -52,6 +52,7 @@ test("GET readiness endpoint requires an authorized reviewer", async () => {
 test("GET readiness endpoint fails closed when reviewer token is not configured", async () => {
   const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), { DB: database() });
   assert.equal(response.status, 503);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal((await response.json()).error, "APPROVAL_TOKEN_NOT_CONFIGURED");
 });
 
@@ -60,6 +61,7 @@ test("GET readiness endpoint rejects a configured token below the minimum length
     headers: { Authorization: "Bearer short-token" }
   }), { DB: database(), APPROVAL_REVIEW_TOKEN: "short-token" });
   assert.equal(response.status, 401);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal((await response.json()).error, "UNAUTHORIZED");
 });
 
