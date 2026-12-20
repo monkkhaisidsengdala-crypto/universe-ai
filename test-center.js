@@ -1,4 +1,5 @@
 import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
+import { analyzeFailedWorkflowJobs } from "./test-center-failure-core.js";
 (() => {
   "use strict";
   const refresh = document.getElementById("testCenterRefresh");
@@ -113,27 +114,32 @@ import { summarizeWorkflowRun, workflowLabel } from "./test-center-core.js";
       }
       if (failureAnalysis) {
         failureAnalysis.replaceChildren();
-        const failedJobs = jobList.filter(job => job.conclusion === "failure");
-        if (!failedJobs.length) {
+        const analysis = analyzeFailedWorkflowJobs(jobList);
+        if (!analysis.failedJobs.length) {
           const note = data.status !== "completed" ? "Run ยังไม่เสร็จ จึงยังสรุปขั้นตอนล้มเหลวไม่ได้" : data.conclusion === "success" ? "ไม่พบ Job ที่ล้มเหลวใน Run นี้" : "ไม่พบรายละเอียด Job ที่ล้มเหลวเพียงพอสำหรับวิเคราะห์";
           failureAnalysis.append(el("p", "muted small", note));
         } else {
-          for (const job of failedJobs) {
+          for (const failed of analysis.failedJobs) {
             const row = document.createElement("div");
             row.className = "task";
-            row.append(el("b", "", job.name + " · Job ล้มเหลว"));
-            const failedSteps = (job.steps || []).filter(step => step.conclusion === "failure");
-            const clue = failedSteps.length ? failedSteps.map(step => step.name).join(" · ") : "ไม่พบ step conclusion ที่ชัดเจน";
-            row.append(el("div", "muted small", "ขั้นตอนที่รายงานว่าล้มเหลว: " + clue));
+            row.append(el("b", "", failed.name + " · Job ล้มเหลว"));
+            if (failed.failedSteps.length) {
+              for (const step of failed.failedSteps) {
+                row.append(el("div", "muted small", "Step " + (step.number ?? "—") + ": " + step.name + " · หมวดตรวจสอบ: " + step.category));
+                row.append(el("div", "muted small", step.guidance));
+              }
+            } else {
+              row.append(el("div", "muted small", "GitHub รายงานว่า Job ล้มเหลว แต่ไม่มีรายละเอียด Step ที่ล้มเหลว"));
+            }
             const link = document.createElement("a");
-            link.href = job.html_url || latest.html_url;
+            link.href = failed.url || latest.html_url;
             link.target = "_blank";
             link.rel = "noopener noreferrer";
             link.textContent = "เปิด Job Logs เพื่อตรวจสาเหตุ ↗";
             row.append(link);
             failureAnalysis.append(row);
           }
-          failureAnalysis.append(el("p", "muted small", "ชื่อ Step เป็นเบาะแสจาก GitHub Actions ไม่ใช่ Root Cause ที่ยืนยันแล้ว ต้องตรวจ Log ก่อนสรุปสาเหตุ"));
+          for (const limitation of analysis.limitations) failureAnalysis.append(el("p", "muted small", limitation));
         }
       }
 
