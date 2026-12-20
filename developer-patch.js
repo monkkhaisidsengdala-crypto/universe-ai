@@ -27,10 +27,6 @@ import { validateUnifiedPatch } from "./developer-patch-core.js";
       const diffStart = answer.indexOf("diff --git ");
       if (diffStart >= 0) candidate = answer.slice(diffStart);
     }
-    if (!candidate) {
-      const diffStart = answer.indexOf("diff --git ");
-      if (diffStart >= 0) candidate = answer.slice(diffStart);
-    }
     if (!candidate || !candidate.includes("diff --git ")) {
       output.textContent = "ไม่พบ unified diff ในผล AI · ให้สั่ง AI ระบุ Patch ใน code fence ```diff";
       status.textContent = "ไม่พบ Patch";
