@@ -1,4 +1,84 @@
-// Verify that approval metadata describes the exact unified diff being reviewed.
+// Verify that approval metadata describes a structurally valid unified diff.
+function safePatchPath(path) {
+  return typeof path==="string"&&path.length>0&&path.length<=240&&
+    !path.startsWith("/")&&!path.includes("\\")&&!/[\u0000-\u001f]/.test(path)&&
+    !path.split("/").some(part=>!part||part==="."||part==="..");
+}
+
+function validateUnifiedDiff(patch) {
+  const lines=patch.split("\n");
+  const files=[];
+  let current=null;
+  let inHunk=false;
+  let oldRemaining=0,newRemaining=0;
+  let hunkCount=0;
+  const finishHunk=()=>{
+    if(inHunk&&(oldRemaining!==0||newRemaining!==0))return false;
+    inHunk=false;
+    return true;
+  };
+  for(const line of lines) {
+    if(line.startsWith("diff --git ")) {
+      if(!finishHunk())return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      if(current&&!current.hasHunk)return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      const match=line.match(/^diff --git a\/(.+) b\/(.+)$/);
+      if(!match||match[1]!==match[2]||!safePatchPath(match[1]))
+        return {success:false,error:"APPROVAL_PATCH_PATH_INVALID"};
+      current={path:match[1],oldHeader:false,newHeader:false,hasHunk:false};
+      files.push(current);
+      continue;
+    }
+    if(!current) {
+      if(line.trim())return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      continue;
+    }
+    if(line==="GIT binary patch"||line.startsWith("Binary files ")||line.startsWith("@@@"))
+      return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+    if(line.startsWith("--- ")) {
+      if(inHunk||current.oldHeader||line!=="--- a/"+current.path)
+        return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      current.oldHeader=true;
+      continue;
+    }
+    if(line.startsWith("+++ ")) {
+      if(inHunk||!current.oldHeader||current.newHeader||line!=="+++ b/"+current.path)
+        return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      current.newHeader=true;
+      continue;
+    }
+    const hunk=line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?$/);
+    if(hunk) {
+      if(!finishHunk()||!current.oldHeader||!current.newHeader)
+        return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      oldRemaining=hunk[2]===undefined?1:Number(hunk[2]);
+      newRemaining=hunk[4]===undefined?1:Number(hunk[4]);
+      if(!Number.isSafeInteger(oldRemaining)||!Number.isSafeInteger(newRemaining))
+        return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      inHunk=true;
+      current.hasHunk=true;
+      hunkCount++;
+      continue;
+    }
+    if(inHunk) {
+      if(line.startsWith("\\ No newline at end of file"))continue;
+      if(line.startsWith(" ")) {oldRemaining--;newRemaining--;}
+      else if(line.startsWith("-"))oldRemaining--;
+      else if(line.startsWith("+"))newRemaining--;
+      else return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      if(oldRemaining<0||newRemaining<0)return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+      continue;
+    }
+    // Permit standard Git metadata between the file header and first hunk.
+    if(/^(?:index [a-f0-9]+\.\.[a-f0-9]+(?: \d+)?|old mode \d+|new mode \d+|new file mode \d+|deleted file mode \d+|similarity index \d+%|dissimilarity index \d+%|rename from .+|rename to .+)$/.test(line))
+      return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+    if(line.trim())return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+  }
+  if(!finishHunk()||!current||!current.hasHunk||!hunkCount||
+     files.some(file=>!file.oldHeader||!file.newHeader||!file.hasHunk))
+    return {success:false,error:"APPROVAL_PATCH_FORMAT_INVALID"};
+  return {success:true,files:[...new Set(files.map(file=>file.path))].sort()};
+}
+
 export async function verifyApprovalPatchBinding({patch,patchSha256,files}={}) {
   if(typeof patch!=="string"||!patch.trim()||patch.length>24000)
     return {success:false,error:"APPROVAL_PATCH_REQUIRED"};
@@ -6,19 +86,10 @@ export async function verifyApprovalPatchBinding({patch,patchSha256,files}={}) {
   const actualDigest=Array.from(new Uint8Array(digestBytes),byte=>byte.toString(16).padStart(2,"0")).join("");
   if(typeof patchSha256!=="string"||patchSha256.toLowerCase()!==actualDigest)
     return {success:false,error:"APPROVAL_PATCH_DIGEST_MISMATCH"};
-  const actualFiles=[];
-  for(const line of patch.split("\n")) {
-    if(!line.startsWith("diff --git "))continue;
-    const match=line.match(/^diff --git a\/(.+) b\/(.+)$/);
-    if(!match||match[1]!==match[2])return {success:false,error:"APPROVAL_PATCH_PATH_INVALID"};
-    const path=match[2];
-    if(path.length>240||path.startsWith("/")||path.includes("\\")||/[\u0000-\u001f]/.test(path)||path.split("/").some(part=>!part||part==="."||part===".."))
-      return {success:false,error:"APPROVAL_PATCH_PATH_INVALID"};
-    actualFiles.push(path);
-  }
-  const normalized=[...new Set(actualFiles)].sort();
+  const parsed=validateUnifiedDiff(patch);
+  if(!parsed.success)return parsed;
   const supplied=Array.isArray(files)?[...new Set(files.map(value=>String(value)))].sort():[];
-  if(!normalized.length||JSON.stringify(normalized)!==JSON.stringify(supplied))
+  if(!parsed.files.length||JSON.stringify(parsed.files)!==JSON.stringify(supplied))
     return {success:false,error:"APPROVAL_PATCH_FILES_MISMATCH"};
-  return {success:true,patchSha256:actualDigest,files:normalized};
+  return {success:true,patchSha256:actualDigest,files:parsed.files};
 }
