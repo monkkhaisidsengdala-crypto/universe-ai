@@ -28,7 +28,7 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "3.6.0");
+  assert.equal(body.version, "3.7.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
@@ -130,7 +130,7 @@ test("core planning API returns a deterministic plan without calling Gemini", as
   }), {});
   const body = await response.json();
   assert.equal(response.status,200);
-  assert.equal(body.version,"3.6.0");
+  assert.equal(body.version,"3.7.0");
   assert.equal(body.taskType,"planning");
   assert.equal(body.requiresModelCall,false);
   assert.ok(Array.isArray(body.reasoningPlan));
@@ -150,4 +150,42 @@ test("core planning API validates empty and malformed requests", async () => {
   }), {});
   assert.equal(malformed.status,400);
   assert.equal((await malformed.json()).error,"INVALID_JSON");
+});
+
+test("core planning enriches plans with approved D1 knowledge", async () => {
+  let queried = false;
+  const db = { prepare(sql) {
+    assert.match(sql,/status='approved'/);
+    return { bind(...values) {
+      queried = values.length > 0;
+      return { all: async () => ({results:[{
+        id:"approved-1",title:"Universe AI",content:"Universe AI uses Cloudflare D1 for approved knowledge.",source:"system-test",confidence:0.95
+      }]}) };
+    } };
+  } };
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"Universe AI knowledge database"})
+  }), {DB:db});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.version,"3.7.0");
+  assert.equal(body.knowledgeStatus,"ok");
+  assert.equal(body.knowledgeUsed,1);
+  assert.equal(body.knowledgeContext[0].id,"approved-1");
+  assert.equal(queried,true);
+});
+
+test("core planning remains available when D1 knowledge retrieval fails", async () => {
+  const db = { prepare() { throw new Error("temporary D1 issue"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"ช่วยวางแผนงาน"})
+  }), {DB:db});
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.success,true);
+  assert.equal(body.knowledgeStatus,"error");
+  assert.equal(body.knowledgeUsed,0);
+  assert.ok(Array.isArray(body.reasoningPlan));
 });
