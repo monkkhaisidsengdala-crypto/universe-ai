@@ -19,7 +19,7 @@ test("flags dynamic execution in added lines", () => {
 test("flags unsafe HTML and credential patterns", () => {
   const html = reviewUnifiedPatch(patch("src/view.js", "node.innerHTML = userInput;"));
   assert.ok(html.findings.some(item => item.id === "unsafe-html"));
-  const secret = reviewUnifiedPatch(patch("src/key.js", "const key = 'ghp_123456789012345678901234567890123456';"));
+  const secret = reviewUnifiedPatch(patch("src/key.js", "const key = 'gh' + 'p_123456789012345678901234567890123456';"));
   assert.ok(secret.findings.some(item => item.id === "secret-literal"));
 });
 test("ignores removed lines and unchanged context", () => {
