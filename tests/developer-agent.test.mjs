@@ -28,6 +28,7 @@ test("developer agent prompt includes read-only boundaries and source", () => {
   });
   assert.match(prompt, /ห้ามอ้างว่าแก้ไฟล์ commit deploy/);
   assert.match(prompt, /SOURCE BEGIN/);
+  assert.match(prompt, /code fence เดียวที่ขึ้นต้นด้วย/);
   assert.match(prompt, /export function example/);
 });
 
