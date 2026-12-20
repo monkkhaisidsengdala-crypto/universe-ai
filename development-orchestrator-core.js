@@ -93,16 +93,16 @@ export function applyAutomatedWorkflowEvidence(workflow, { type, success, summar
   const completed = completeDevelopmentStage(workflow, stageId, proof, completedAt);
   if (!completed.valid) return completed;
   const history = Array.isArray(workflow.gateHistory) ? workflow.gateHistory.slice(-19) : [];
-  const unresolvedIndex = history.map((item, index) => ({ item, index })).reverse()
-    .find(entry => entry.item.type === type && entry.item.status === "open");
-  if (unresolvedIndex) {
-    history[unresolvedIndex.index] = {
-      ...history[unresolvedIndex.index],
-      status: "resolved",
-      resolution: detail,
-      resolvedAt: clean(completedAt, 40),
-      resolutionReference: url
-    };
+  for (let index = 0; index < history.length; index++) {
+    if (history[index].type === type && history[index].status === "open") {
+      history[index] = {
+        ...history[index],
+        status: "resolved",
+        resolution: detail,
+        resolvedAt: clean(completedAt, 40),
+        resolutionReference: url
+      };
+    }
   }
   history.push({
     type: String(type), stage: stageId, status: "verified",
