@@ -88,7 +88,7 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
       const card = document.createElement("div"); card.className = "orchestrator-stage";
       const line = document.createElement("p"); line.className = "small muted";
       const reviewStatus = entry.reviewStatus || "pending";
-      line.textContent = "Adaptive · " + clean(entry.failedTaskTitle, 160) + " · " + entry.failureCategory + " · " + (reviewStatus === "approved" ? "อนุมัติแล้ว" : reviewStatus === "rejected" ? "ปฏิเสธแล้ว" : "รอตรวจสอบ");
+      line.textContent = "Adaptive · " + String(entry.failedTaskTitle || "").slice(0, 160) + " · " + entry.failureCategory + " · " + (reviewStatus === "approved" ? "อนุมัติแล้ว" : reviewStatus === "rejected" ? "ปฏิเสธแล้ว" : "รอตรวจสอบ");
       card.append(line);
       if (reviewStatus === "pending") {
         card.append(button("อนุมัติให้ใช้เป็นสัญญาณจัดลำดับ", () => {
