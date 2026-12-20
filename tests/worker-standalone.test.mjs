@@ -98,3 +98,25 @@ test("feedback correction rejects too-short corrected answers", async () => {
   assert.equal(response.status, 400);
   assert.equal(body.error, "CORRECTION_TOO_SHORT");
 });
+test("knowledge review API is protected when reviewer token is not configured", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/review"), { DB: {} });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "REVIEW_TOKEN_NOT_CONFIGURED");
+});
+
+test("authorized reviewer can approve pending knowledge", async () => {
+  let update = null;
+  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { update = {sql,values}; return {meta:{changes:1}}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/review", {
+    method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
+    body:JSON.stringify({id:"test-knowledge-id",action:"approve"})
+  }), { DB:db, KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890" });
+  const body = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.status,"approved");
+  assert.equal(body.modelWeightsUpdated,false);
+  assert.equal(update.values[0],"approved");
+  assert.equal(update.values[1],"test-knowledge-id");
+  assert.equal(update.values[2],"pending_review");
+});
