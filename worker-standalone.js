@@ -1358,7 +1358,8 @@ async function handleKnowledgeReview(request, env, requestId) {
         try {
           const results = await env.DB.batch([update,snapshot]);
           changes = Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
-          versionCreated = changes > 0;
+          const snapshotChanges = Number(results?.[1]?.meta?.changes ?? results?.[1]?.changes ?? 0);
+          versionCreated = changes > 0 && snapshotChanges > 0;
         } catch(batchError) {
           if (!/no such table: ?knowledge_versions/i.test(String(batchError?.message || batchError))) throw batchError;
           const result = await env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review").run();
@@ -1370,7 +1371,7 @@ async function handleKnowledgeReview(request, env, requestId) {
         changes = Number(result.meta?.changes ?? result.changes ?? 0);
       }
       if (!changes) return json({success:false,error:"PENDING_ITEM_NOT_FOUND",message:"ไม่พบรายการรอตรวจสอบ หรือรายการนี้ถูกตรวจไปแล้ว"},404,requestId);
-      return json({success:true,id,status,versionCreated,versioningUnavailable,modelWeightsUpdated:false,message:action === "approve" ? (versionCreated ? "อนุมัติความรู้แล้ว และบันทึกเวอร์ชันแรกเรียบร้อย" : "อนุมัติความรู้แล้ว แต่ยังไม่ได้เปิดใช้ตารางประวัติเวอร์ชัน") : "ปฏิเสธความรู้แล้ว"},200,requestId);
+      return json({success:true,id,status,versionCreated,versioningUnavailable,modelWeightsUpdated:false,message:action === "approve" ? (versionCreated ? "อนุมัติความรู้แล้ว และบันทึกเวอร์ชันแรกเรียบร้อย" : (versioningUnavailable ? "อนุมัติความรู้แล้ว แต่ยังไม่ได้เปิดใช้ตารางประวัติเวอร์ชัน" : "อนุมัติความรู้แล้ว แต่ยังยืนยันการบันทึกเวอร์ชันไม่ได้")) : "ปฏิเสธความรู้แล้ว"},200,requestId);
     } catch(error) {
       console.error("knowledge_review_update_failed",requestId,safeError(error));
       return json({success:false,error:"KNOWLEDGE_REVIEW_UPDATE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
