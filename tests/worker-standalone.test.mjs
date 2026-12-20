@@ -1105,3 +1105,26 @@ test("chat does not call GitHub for messages without explicit commit SHA",async(
     assert.equal(githubCalls,0);
   } finally { globalThis.fetch=originalFetch; }
 });
+
+
+test("chat degrades gracefully when exact-commit CI lookup times out",async()=>{
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async(url)=>{
+    if(String(url).includes("api.github.com")) throw new DOMException("request timed out","TimeoutError");
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ยังตอบได้แม้ CI lookup ขัดข้อง"}]}}]}),{status:200});
+  };
+  try {
+    const sha="f".repeat(40);
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"ตรวจสอบ CI ของ commit "+sha})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.success,true);
+    assert.equal(body.commitCiEvidence.success,false);
+    assert.equal(body.commitCiEvidence.error,"GITHUB_API_REQUEST_FAILED");
+    assert.match(body.commitCiEvidenceSummary,/ยังไม่มีหลักฐานยืนยัน/);
+    assert.match(body.answer,/ยังตอบได้แม้ CI lookup ขัดข้อง/);
+  } finally { globalThis.fetch=originalFetch; }
+});
