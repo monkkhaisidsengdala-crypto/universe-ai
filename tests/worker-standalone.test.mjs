@@ -1526,7 +1526,11 @@ test("approval review is single-use and replay cannot execute an action", async 
   assert.equal(secondBody.error,"APPROVAL_NOT_PENDING_OR_EXPIRED");
   assert.equal(batchCalls,2);
   assert.match(batches[0][0].sql,/status='pending' AND expires_at>\?/);
+  assert.match(batches[0][0].sql,/scope IS \? AND base_commit_sha IS \? AND target_branch IS \? AND patch_sha256 IS \? AND files_json IS \?/);
+  assert.deepEqual(batches[0][0].values.slice(5),["cloudflare.deploy","b".repeat(40),"main","a".repeat(64),JSON.stringify(["src/approved.js"])]);
   assert.match(batches[0][1].sql,/INSERT INTO approval_audit_log/);
+  assert.match(batches[0][1].sql,/scope IS \? AND base_commit_sha IS \? AND target_branch IS \? AND patch_sha256 IS \? AND files_json IS \?/);
+  assert.deepEqual(batches[0][1].values.slice(8),["cloudflare.deploy","b".repeat(40),"main","a".repeat(64),JSON.stringify(["src/approved.js"])]);
   const auditDetails=JSON.parse(batches[0][1].values[3]);
   assert.equal(auditDetails.scope,"cloudflare.deploy");
   assert.equal(auditDetails.patchSha256,"a".repeat(64));
@@ -1665,4 +1669,25 @@ test("approval gateway rejects missing and incorrect reviewer credentials on eve
     assert.equal(incorrect.status,401,item.path+" incorrect token");
     assert.equal((await incorrect.json()).error,"UNAUTHORIZED",item.path+" incorrect token");
   }
+});
+
+
+test("approval review binds its state transition and audit to the exact metadata snapshot",async()=>{
+  let statements;
+  const snapshot={scope:"github.repository.write",base_commit_sha:"1".repeat(40),target_branch:"main",patch_sha256:"2".repeat(64),files_json:JSON.stringify(["src/guarded.js"])};
+  const db={
+    prepare(sql){return {bind(...values){return {sql,values,first:async()=>snapshot};}};},
+    async batch(items){statements=items;return [{meta:{changes:0}},{meta:{changes:0}}];}
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/approvals/review",{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-snapshot",decision:"reject",reviewReason:"Reject after snapshot validation"})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  const body=await response.json();
+  assert.equal(response.status,409);
+  assert.equal(body.error,"APPROVAL_NOT_PENDING_OR_EXPIRED");
+  assert.match(statements[0].sql,/files_json IS \?/);
+  assert.match(statements[1].sql,/files_json IS \?/);
+  assert.deepEqual(statements[0].values.slice(5),[snapshot.scope,snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
+  assert.deepEqual(statements[1].values.slice(8),[snapshot.scope,snapshot.base_commit_sha,snapshot.target_branch,snapshot.patch_sha256,snapshot.files_json]);
 });
