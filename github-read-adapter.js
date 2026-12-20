@@ -81,3 +81,21 @@ export async function compareGitHubCommits(baseSha, headSha, { fetchImpl = fetch
     return {success:false,error:"GITHUB_API_REQUEST_FAILED"};
   }
 }
+
+
+export async function verifyGitHubBranchBase(branch, baseCommitSha, { fetchImpl = fetch, token = "" } = {}) {
+  const name = String(branch ?? "").trim();
+  const sha = String(baseCommitSha ?? "").trim().toLowerCase();
+  if (!name || name.length > 200 || !SHA_PATTERN.test(sha)) return { success:false, error:"INVALID_BRANCH_BASE" };
+  const headers = {Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"Universe-AI-Approval-Gateway"};
+  if (token) headers.Authorization = "Bearer " + token;
+  const url = "https://api.github.com/repos/" + GITHUB_READ_REPOSITORY + "/branches/" + encodeURIComponent(name);
+  try {
+    const response = await fetchImpl(url,{headers,signal:AbortSignal.timeout(8000)});
+    if (!response.ok) return {success:false,error:response.status===404?"GITHUB_BRANCH_NOT_FOUND":response.status===403||response.status===429?"GITHUB_RATE_LIMIT_OR_ACCESS":"GITHUB_API_REJECTED",status:response.status};
+    const payload = await response.json();
+    const actualBranch = String(payload.name || ""), actualSha = String(payload.commit?.sha || "").toLowerCase();
+    if (actualBranch !== name || actualSha !== sha) return {success:false,error:"GITHUB_BRANCH_BASE_MISMATCH"};
+    return {success:true,repository:GITHUB_READ_REPOSITORY,branch:actualBranch,baseCommitSha:actualSha,readOnly:true,mutationsPerformed:false};
+  } catch { return {success:false,error:"GITHUB_API_REQUEST_FAILED"}; }
+}
