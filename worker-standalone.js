@@ -3,6 +3,7 @@ import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestr
 import { fetchGitHubReadSnapshot, compareGitHubCommits, verifyGitHubBranchBase } from "./github-read-adapter.js";
 import { validateApprovalRequest } from "./approval-gateway-core.js";
 import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
+import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
@@ -1507,8 +1508,7 @@ async function handleSafeCodeReview(request,requestId) {
 }
 
 function authorizedApprovalReviewer(request,env) {
-  const configured=String(env.APPROVAL_REVIEW_TOKEN||"");
-  return configured.length>=24 && String(request.headers.get("Authorization")||"")==="Bearer "+configured;
+  return isAuthorizedApprovalReviewer(request.headers.get("Authorization"),env.APPROVAL_REVIEW_TOKEN);
 }
 
 async function handleApprovals(request,env,requestId) {
