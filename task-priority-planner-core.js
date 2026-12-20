@@ -12,11 +12,11 @@ function ageBonus(createdAt, now) {
 /** Deterministic, read-only ranking of todo tasks whose dependencies are complete. */
 export function planNextTasks(input, options = {}) {
   if (!Array.isArray(input) || input.length > MAX_TASK_PROGRESS_ITEMS) {
-    return { valid:false, reason:"รายการงานไม่ถูกต้องหรือเกินขีดจำกัด", recommendations:[], readyTaskIds:[], waitingTaskIds:[], blockedTaskIds:[], dependencyAudit:null };
+    return { valid:false, reason:"รายการงานไม่ถูกต้องหรือเกินขีดจำกัด", recommendations:[], readyTaskIds:[], waitingTaskIds:[], blockedTaskIds:[], executionWaves:[], dependencyAudit:null };
   }
   const dependencyAudit = auditTaskDependencies(input);
   if (!dependencyAudit.valid) {
-    return { valid:false, reason:"ไม่สามารถจัดอันดับได้จนกว่าจะแก้ dependency ที่ผิดปกติ", recommendations:[], readyTaskIds:[], waitingTaskIds:[], blockedTaskIds:[], dependencyAudit };
+    return { valid:false, reason:"ไม่สามารถจัดอันดับได้จนกว่าจะแก้ dependency ที่ผิดปกติ", recommendations:[], readyTaskIds:[], waitingTaskIds:[], blockedTaskIds:[], executionWaves:[], dependencyAudit };
   }
   const byId = new Map(input.filter(task => task && typeof task.id === "string").map(task => [task.id, task]));
   const now = Number.isFinite(options.now) ? options.now : Date.now();
@@ -38,5 +38,5 @@ export function planNextTasks(input, options = {}) {
   });
   candidates.sort((a,b) => b.score-a.score || a._index-b._index);
   const limit = Number.isInteger(options.limit) ? Math.max(0,Math.min(10,options.limit)) : 3;
-  return { valid:true, reason:"", recommendations:candidates.slice(0,limit).map(({_index,...item},rank)=>({...item,rank:rank+1})), readyTaskIds, waitingTaskIds, blockedTaskIds, dependencyAudit };
+  return { valid:true, reason:"", recommendations:candidates.slice(0,limit).map(({_index,...item},rank)=>({...item,rank:rank+1})), readyTaskIds, waitingTaskIds, blockedTaskIds, executionWaves, unschedulableTaskIds:[...remaining.keys()], dependencyAudit };
 }

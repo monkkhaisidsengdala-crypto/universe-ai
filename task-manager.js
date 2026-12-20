@@ -109,6 +109,32 @@ import { validateGoalPlan } from './goal-plan-validator-core.js';
     const intro=document.createElement('p'); intro.className='small muted';
     intro.textContent='จัดอันดับจากระดับความสำคัญและอายุงาน โดยเลือกเฉพาะงานที่ dependency ครบแล้ว · ไม่เปลี่ยนสถานะอัตโนมัติ';
     recommendationPanel.append(intro);
+    if (plan.executionWaves.length) {
+      const waveHeading=document.createElement('h4');
+      waveHeading.textContent='แผนดำเนินงานแบบขนาน';
+      recommendationPanel.append(waveHeading);
+      plan.executionWaves.forEach(wave => {
+        const group=document.createElement('div');
+        group.className='task-manager-item';
+        const info=document.createElement('div');
+        info.className='task-manager-content';
+        const title=document.createElement('strong');
+        title.textContent='ชุดที่ '+wave.wave+' · ทำพร้อมกันได้ '+wave.tasks.length+' งาน';
+        const names=document.createElement('div');
+        names.className='small muted';
+        names.textContent=wave.tasks.map(item=>item.title).join(' · ');
+        info.append(title,names); group.append(info); recommendationPanel.append(group);
+      });
+      if (plan.unschedulableTaskIds.length) {
+        const waiting=document.createElement('p');
+        waiting.className='small muted';
+        waiting.textContent='ยังจัดชุดไม่ได้ '+plan.unschedulableTaskIds.length+' งาน · อาจรอ dependency ที่กำลังทำหรือติดขัด';
+        recommendationPanel.append(waiting);
+      }
+    }
+    const priorityHeading=document.createElement('h4');
+    priorityHeading.textContent='ลำดับความสำคัญ';
+    recommendationPanel.append(priorityHeading);
     plan.recommendations.forEach(item => {
       const row=document.createElement('div'); row.className='task-manager-item';
       const info=document.createElement('div'); info.className='task-manager-content';

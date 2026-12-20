@@ -37,3 +37,29 @@ test("defaults legacy tasks to medium and preserves order on ties",()=>{
  const result=planNextTasks([{id:"a",status:"todo",dependsOn:[]},{id:"b",status:"todo",dependsOn:[]}],{now:0});
  assert.deepEqual(result.recommendations.map(x=>x.id),["a","b"]); assert.equal(result.recommendations[0].priority,"medium");
 });
+
+test("builds parallel execution waves from a dependency graph", () => {
+ const result=planNextTasks([
+  {id:"foundation",title:"Foundation",status:"todo",priority:"high",dependsOn:[]},
+  {id:"front",title:"Frontend",status:"todo",dependsOn:["foundation"]},
+  {id:"back",title:"Backend",status:"todo",dependsOn:["foundation"]},
+  {id:"integration",title:"Integration",status:"todo",dependsOn:["front","back"]},
+  {id:"release",title:"Release",status:"todo",dependsOn:["integration"]}
+ ],{now:0});
+ assert.deepEqual(result.executionWaves.map(wave=>wave.taskIds),[
+  ["foundation"],["front","back"],["integration"],["release"]
+ ]);
+ assert.deepEqual(result.unschedulableTaskIds,[]);
+});
+
+test("keeps in-progress and blocked dependencies outside runnable waves", () => {
+ const result=planNextTasks([
+  {id:"active",title:"Active",status:"in_progress",dependsOn:[]},
+  {id:"blocked",title:"Blocked",status:"blocked",dependsOn:[]},
+  {id:"wait-active",title:"Wait active",status:"todo",dependsOn:["active"]},
+  {id:"wait-blocked",title:"Wait blocked",status:"todo",dependsOn:["blocked"]},
+  {id:"independent",title:"Independent",status:"todo",dependsOn:[]}
+ ],{now:0});
+ assert.deepEqual(result.executionWaves.map(wave=>wave.taskIds),[["independent"]]);
+ assert.deepEqual(result.unschedulableTaskIds,["wait-active","wait-blocked"]);
+});
