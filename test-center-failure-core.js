@@ -27,7 +27,7 @@ export function analyzeFailedWorkflowJobs(jobs) {
     return {
       name: label(job.name),
       jobId: Number.isInteger(job.id) && job.id > 0 ? job.id : null,
-      url: typeof job.html_url === "string" && /^https:\\/\\/github\\.com\\//.test(job.html_url) ? job.html_url : "",
+      url: typeof job.html_url === "string" && job.html_url.startsWith("https://github.com/") ? job.html_url : "",
       failedSteps: steps,
       categories,
       status: steps.length ? "step-failure-reported" : "job-failed-step-details-unavailable"
