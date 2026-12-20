@@ -171,3 +171,8 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 - `POST /api/skills/match` accepts `{ "message": "...", "limit": 3 }` and returns up to five matching skill metadata records.
 - Matching is currently deterministic keyword-trigger matching, not semantic classification.
 - These APIs do not execute skill scripts or load third-party code. External skill packages remain pending review through the separate skill intake module.
+
+
+## Security hardening (Worker 5.6.0)
+
+Gemini upstream failures return stable public error codes and generic user-facing messages. Provider error text and network exception details are retained only in server-side logs and are not returned in API response bodies. Regression tests cover both upstream HTTP errors and network exceptions.
