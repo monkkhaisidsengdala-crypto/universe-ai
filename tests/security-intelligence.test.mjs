@@ -142,3 +142,22 @@ test("includes bounded root cause evidence in report and markdown", () => {
   assert.match(markdown, /Test root-cause evidence/);
   assert.match(markdown, /AssertionError/);
 });
+
+test("includes fix proposal and regression plan in report markdown", () => {
+  const report = buildSecurityReport({
+    impact: { score: 10, level: "low", files: ["src/api.js"] },
+    review: { validInput: true, verdict: "review", counts: { high: 0, medium: 0, low: 0 } },
+    fixProposal: {
+      status: "proposal-ready-for-human-review",
+      proposals: [{ id: "fix-1", category: "assertion", title: "ตรวจ expected/actual", candidateFiles: ["src/api.js"], actions: ["ตรวจ assertion"], regressionCases: ["ทดสอบกรณีเดิม"], acceptanceCriteria: ["CI ผ่าน"] }],
+      candidateFiles: ["src/api.js"],
+      existingRegressionTests: ["tests/api.test.mjs"],
+      suggestedTestCases: ["ทดสอบกรณีเดิม"],
+      limitations: ["ต้องให้มนุษย์ตรวจ"]
+    }
+  });
+  assert.equal(report.fixProposal.status, "proposal-ready-for-human-review");
+  const markdown = renderSecurityReportMarkdown(report);
+  assert.match(markdown, /Fix proposal and regression plan/);
+  assert.match(markdown, /tests\/api\.test\.mjs/);
+});
