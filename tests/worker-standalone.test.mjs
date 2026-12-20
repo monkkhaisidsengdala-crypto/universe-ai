@@ -1209,4 +1209,6 @@ test("internal brain inherits the active engineering goal for a continuation", a
   assert.equal(body.taskType,"engineering");
   assert.equal(body.autonomousDecision.semanticUnderstanding.context.goalInherited,true);
   assert.equal(body.autonomousDecision.semanticUnderstanding.context.activeGoal,"ช่วยแก้ไข API ของ Universe AI");
+  assert.ok(body.reasoningWorkflow.semanticContext.targets.includes("api"));
+  assert.ok(body.reasoningWorkflow.semanticContext.actions.includes("modify"));
 });

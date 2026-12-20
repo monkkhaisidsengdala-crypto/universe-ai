@@ -415,7 +415,13 @@ export function buildSemanticUnderstanding(message, history = []) {
   const taskTypeInherited=referencesPreviousContext&&currentTaskType==="general"&&previousUserTaskType!=="general";
   const goalInherited=referencesPreviousContext&&currentTaskType==="general"&&Boolean(previousUserTask);
   const taskType=taskTypeInherited?previousUserTaskType:currentTaskType;
-  const semanticFrame = buildSemanticFrame(normalized, matchedIntents, constraints);
+  // For a short continuation, carry forward the previous user goal's semantic targets
+  // and actions so the planner does not degrade into a generic workflow.
+  const frameText = goalInherited ? previousUserTask.toLowerCase() : normalized;
+  const frameIntents = goalInherited
+    ? SEMANTIC_ACTIONS.filter(([, pattern]) => pattern.test(frameText)).map(([name]) => name)
+    : matchedIntents;
+  const semanticFrame = buildSemanticFrame(frameText, frameIntents, constraints);
   const asksComparison = /เปรียบเทียบ|ข้อแตกต่าง|compare|versus|\bvs\b/i.test(normalized);
   const asksExplanation = /อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i.test(normalized);
   const asksForEvidence = /หลักฐาน|ผลทดสอบ|ทดสอบ|รายงานผล|evidence|test result|ci result/i.test(normalized);
