@@ -573,8 +573,6 @@ async function handleCorePlan(request, env, requestId) {
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
   const cognition = prepareCognition({message,history});
   if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
-  const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:knowledgeContext.length,historyCount:cognition.history.length});
-
   let knowledgeContext = [];
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
   let knowledgeError = null;
@@ -591,6 +589,8 @@ async function handleCorePlan(request, env, requestId) {
       console.error("core_plan_knowledge_failed",requestId,knowledgeError);
     }
   }
+
+  const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:knowledgeContext.length,historyCount:cognition.history.length});
 
   return json({
     success:true,
