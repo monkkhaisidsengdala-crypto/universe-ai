@@ -42,3 +42,22 @@ test("developer agent bounds source size before sending it to the API", () => {
     source: "x".repeat(MAX_DEVELOPER_SOURCE_LENGTH + 1)
   }), /6,000/);
 });
+
+
+test("developer agent redacts common literal secrets before sending source", () => {
+  const source = 'const API_KEY = "AIzaSyExampleSecretValue123456";\\nconst password = supersecretpassword123;';
+  const redacted = redactSensitiveSource(source);
+  assert.doesNotMatch(redacted, /AIzaSyExampleSecretValue123456/);
+  assert.doesNotMatch(redacted, /supersecretpassword123/);
+  assert.match(redacted, /REDACTED/);
+});
+
+test("developer prompt contains redacted source rather than literal credentials", () => {
+  const prompt = buildDeveloperPrompt({
+    goal: "review",
+    filePath: "src/config.js",
+    source: 'const access_token = "ghp_1234567890abcdefghijkl";'
+  });
+  assert.doesNotMatch(prompt, /ghp_1234567890abcdefghijkl/);
+  assert.match(prompt, /REDACTED/);
+});
