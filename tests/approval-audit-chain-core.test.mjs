@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {calculateApprovalAuditHash,verifyApprovalAuditChain,APPROVAL_AUDIT_CHAIN_GENESIS} from "../approval-audit-chain-core.js";
+import {calculateApprovalAuditHash,verifyApprovalAuditChain,APPROVAL_AUDIT_CHAIN_GENESIS,MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES} from "../approval-audit-chain-core.js";
 
 const makeEntry=(sequence,previousHash,overrides={})=>({
   sequence,previousHash,id:"audit-"+sequence,requestId:"request-1",
@@ -59,4 +59,13 @@ test("approval audit chain rejects malformed metadata and non-object details",as
 test("empty chain verifies only against the genesis head and zero sequence",async()=>{
   const result=await verifyApprovalAuditChain([],{expectedSequence:0,expectedHead:APPROVAL_AUDIT_CHAIN_GENESIS});
   assert.equal(result.success,true);
+});
+
+test("core verifier rejects oversized histories before hashing entries",async()=>{
+  const entries=new Array(MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES+1);
+  const result=await verifyApprovalAuditChain(entries);
+  assert.equal(result.valid,false);
+  assert.equal(result.error,"AUDIT_CHAIN_VERIFY_LIMIT_EXCEEDED");
+  assert.equal(result.checked,0);
+  assert.equal(result.limit,MAX_APPROVAL_AUDIT_CHAIN_VERIFY_ENTRIES);
 });
