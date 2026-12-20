@@ -1577,8 +1577,8 @@ test("approval review fails closed when stored patch file metadata is malformed"
     body:JSON.stringify({operation:"review",id:"approval-corrupt",decision:"reject",reviewReason:"Reject malformed metadata"})
   }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
   const body=await response.json();
-  assert.equal(response.status,503);
-  assert.equal(body.error,"APPROVAL_GATEWAY_FAILED");
+  assert.equal(response.status,409);
+  assert.equal(body.error,"APPROVAL_STORED_METADATA_INVALID");
   assert.equal(batchCalls,0);
 });
 
