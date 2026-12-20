@@ -98,13 +98,13 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 </div>
 </section>
 <section id="roadmap" class="panel hidden"><h2 class="section-title">Roadmap หลัก</h2><div class="road">
-<div class="road-item"><div class="num">1</div><div><h3>Developer Studio & Dashboard</h3><div class="muted small">Overview, Roadmap, Modules, GitHub, Performance, Security, งานติดตาม</div><div class="bar"><i style="width:35%"></i></div></div><span class="status wait">35% · กำลังพัฒนา</span></div>
-<div class="road-item"><div class="num">2</div><div><h3>Code Workspace & Command Lab</h3><div class="muted small">ตัวแก้ไขโค้ด, command runner แบบจำกัด, diff viewer, GitHub branch/PR</div><div class="bar"><i style="width:10%"></i></div></div><span class="status todo">10% · ออกแบบ</span></div>
-<div class="road-item"><div class="num">3</div><div><h3>Sandbox & Automated Testing</h3><div class="muted small">สภาพแวดล้อมแยก, resource limits, test runner, artifact และ logs</div><div class="bar"><i style="width:5%"></i></div></div><span class="status todo">5% · วางแนวทาง</span></div>
-<div class="road-item"><div class="num">4</div><div><h3>Skills & Plugin Marketplace</h3><div class="muted small">Registry, proposal intake, security scan, permission review, human approval</div><div class="bar"><i style="width:40%"></i></div></div><span class="status wait">40% · บางส่วนใน GitHub</span></div>
-<div class="road-item"><div class="num">5</div><div><h3>AI Development Agent</h3><div class="muted small">วิเคราะห์งาน, เสนอ patch, เปิด PR, ทดสอบ, ขออนุมัติก่อนการเปลี่ยนแปลงสำคัญ</div><div class="bar"><i style="width:15%"></i></div></div><span class="status todo">15% · พื้นฐานบางส่วน</span></div>
-<div class="road-item"><div class="num">6</div><div><h3>Evaluation, Optimization & Release</h3><div class="muted small">คุณภาพคำตอบ, latency, regression, security checks, deployment verification</div><div class="bar"><i style="width:30%"></i></div></div><span class="status wait">30% · มีเครื่องมือพื้นฐาน</span></div>
-</div><p class="muted small">เปอร์เซ็นต์เป็นค่าประเมินระดับระยะจากองค์ประกอบที่มีอยู่ใน repository และหลักฐาน deployment ที่มี ไม่ใช่เปอร์เซ็นต์ความสมบูรณ์ของผลิตภัณฑ์ทั้งหมด</p></section>
+<div class="road-item"><div class="num">1</div><div><h3>Developer Studio & Dashboard</h3><div class="muted small">มีหน้าหลัก, เมนู, Command Center, Task Manager และ live CI panel · ยังต้องตรวจสอบการใช้งานจริงบนเว็บ</div></div><span class="status wait">พัฒนาต่อ</span></div>
+<div class="road-item"><div class="num">2</div><div><h3>Code Workspace & Command Lab</h3><div class="muted small">มี repository explorer แบบอ่านอย่างเดียว, local draft, diff และคำสั่ง allowlist · ยังไม่มี safe apply/commit flow</div></div><span class="status wait">บางส่วน</span></div>
+<div class="road-item"><div class="num">3</div><div><h3>Sandbox & Automated Testing</h3><div class="muted small">มี GitHub Actions และ Test Center สำหรับอ่านผล CI · ยังไม่มี isolated execution runtime</div></div><span class="status wait">CI เชื่อมต่อ · Sandbox ขาด</span></div>
+<div class="road-item"><div class="num">4</div><div><h3>Skills & Plugin Marketplace</h3><div class="muted small">มี metadata registry/catalogue · ยังต้องสร้าง permission gateway, isolated runtime และ audit</div></div><span class="status wait">Registry บางส่วน</span></div>
+<div class="road-item"><div class="num">5</div><div><h3>AI Development Agent</h3><div class="muted small">มีการวิเคราะห์ source, เสนอ unified diff และตรวจ Patch เบื้องต้น · ยังไม่มี auto-apply, commit หรือ PR automation</div></div><span class="status wait">ต้นแบบ</span></div>
+<div class="road-item"><div class="num">6</div><div><h3>Evaluation, Optimization & Release</h3><div class="muted small">มี quality checks, regression tests และ performance metrics · ต้องเพิ่ม test history, evaluation datasets และ release verification</div></div><span class="status wait">บางส่วน</span></div>
+</div><p class="muted small">แสดงสถานะเชิงคุณภาพแทนเปอร์เซ็นต์ที่ยังไม่มีเกณฑ์วัดผลร่วมกัน · จะเพิ่มความคืบหน้าเมื่อมีหลักฐานจาก CI, tests หรือ deployment จริง</p></section>
 <section id="modules" class="panel hidden"><h2 class="section-title">ทะเบียนระบบ Universe AI</h2><div class="table-wrap"><table class="table"><thead><tr><th>ระบบ</th><th>สิ่งที่มี</th><th>สถานะจริง</th><th>ขั้นต่อไป</th></tr></thead><tbody>
 <tr><td>AI Chat API</td><td>Gemini chat, Worker API</td><td><span class="status ok">Production 5.2.0 ยืนยันล่าสุด</span></td><td>ตรวจ deploy รุ่นใหม่และ latency</td></tr>
 <tr><td>Cognitive Core</td><td>Planning, reasoning workflows, context handling</td><td><span class="status wait">โค้ดบางส่วน / integration ต้องตรวจ</span></td><td>เชื่อม Worker และทดสอบ end-to-end</td></tr>
@@ -112,7 +112,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <tr><td>Performance Intelligence</td><td>Phase metrics, rolling history, token diagnostics</td><td><span class="status ok">Metrics API ใช้งานได้ตามหลักฐานเดิม</span></td><td>ทำ dashboard chart และ alert thresholds</td></tr>
 <tr><td>Skill Registry</td><td>Skill catalogue, keyword matching</td><td><span class="status wait">มี API/heuristic matching</span></td><td>วัดคุณภาพการจับคู่และเพิ่ม semantic evaluation</td></tr>
 <tr><td>Plugin Registry</td><td>Manifest validation, permissions allowlist</td><td><span class="status wait">ไม่ execute โค้ด</span></td><td>เชื่อม review workflow และ isolated tests</td></tr>
-<tr><td>Proposal Intake</td><td>Safe metadata validator</td><td><span class="status wait">PR #8 เปิดอยู่</span></td><td>CI ล่าสุด, Worker build, authenticated D1 queue</td></tr>
+<tr><td>Proposal Intake</td><td>Safe metadata validator</td><td><span class="status todo">รอตรวจสถานะจริง</span></td><td>CI ล่าสุด, Worker build, authenticated D1 queue</td></tr>
 <tr><td>Developer Studio</td><td>Dashboard UI รุ่นแรก</td><td><span class="status wait">กำลังสร้าง</span></td><td>Live monitor, auth gate, GitHub integration</td></tr>
 </tbody></table></div></section>
 <section id="release" class="panel hidden"><h2 class="section-title">GitHub & Releases</h2>
@@ -198,7 +198,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <section id="skills" class="panel hidden"><h2 class="section-title">Skills & Plugins</h2><div class="grid">
 <div class="card"><h3>Skill Registry</h3><span class="status wait">มี catalogue / heuristic matching</span><p class="muted small">รายการ Skills และกฎการจับคู่ ปัจจุบันยังไม่ใช่ semantic matching</p></div>
 <div class="card"><h3>Plugin Registry</h3><span class="status wait">ตรวจ manifest เท่านั้น</span><p class="muted small">ตรวจ schema, version, source และ permissions allowlist โดยไม่รันโค้ด</p></div>
-<div class="card"><h3>Proposal Review</h3><span class="status wait">PR #8 · CI ผ่าน</span><p class="muted small">รับข้อเสนอเป็น untrusted pending review ยังต้องเพิ่ม API, D1 persistence และ reviewer queue</p></div>
+<div class="card"><h3>Proposal Review</h3><span class="status todo">ยังไม่เชื่อม reviewer queue</span><p class="muted small">รับข้อเสนอเป็น untrusted pending review ยังต้องเพิ่ม API, D1 persistence และ reviewer queue</p></div>
 <div class="card"><h3>Approvals</h3><span class="status todo">ยังไม่เริ่ม</span><p class="muted small">อนุมัติสิทธิ์และเปิดใช้งานโดยผู้ดูแล พร้อม audit trail</p></div>
 </div></section>
 <section id="marketplace" class="panel hidden"><h2 class="section-title">Developer Marketplace</h2><div class="card"><span class="status todo">ยังไม่เชื่อมแหล่งภายนอก</span><h3 style="margin-top:12px">ค้นหาเครื่องมือและแพ็กเกจจากนักพัฒนา</h3><p class="muted small">เป้าหมาย: ค้นหา GitHub repositories, Agent Skills, MCP servers และ integration packages พร้อมข้อมูล license, maintainer, dependencies, permissions และประวัติความปลอดภัย</p><p class="muted small">ทุกการนำเข้าต้องผ่าน source review, dependency/security scan, sandbox test และ human approval ก่อนใช้งานจริง</p></div></section>
@@ -227,7 +227,7 @@ nav{display:flex;gap:7px;overflow:auto;padding:5px 0 12px;margin-bottom:12px}nav
 <tr><td>DEV-01</td><td>Repository Explorer + Patch Draft Editor</td><td>กำลังพัฒนา</td><td>ค้นหา/อ่านไฟล์, แก้ฉบับร่าง, ตรวจ Diff โดยไม่เขียน main</td></tr>
 <tr><td>DEV-02</td><td>Command Lab allowlist</td><td>ทำแล้ว · คำสั่งอ่านข้อมูลจริง</td><td>คำสั่งจำกัดขอบเขต, ไม่ใช่ shell, ไม่เปิดเผย secrets</td></tr>
 <tr><td>QA-01</td><td>Sandbox integration</td><td>วางแผน</td><td>แยก runtime และ resource/network policy</td></tr>
-<tr><td>EXT-01</td><td>Authenticated proposal queue</td><td>รอ PR #8 และออกแบบ API</td><td>D1 persistence, reviewer auth, rate limits, audit</td></tr>
+<tr><td>EXT-01</td><td>Authenticated proposal queue</td><td>ออกแบบ API, D1 persistence และ reviewer auth</td><td>D1 persistence, reviewer auth, rate limits, audit</td></tr>
 <tr><td>OPS-01</td><td>Live performance metrics</td><td>ทำแล้ว · แสดงค่าเฉลี่ย/P95</td><td>ดึงข้อมูล metrics API และแนวโน้มเมื่อมีตัวอย่างเพียงพอ</td></tr>
 </tbody></table></div></section>
 <div class="footer">Universe AI Developer Studio · Initial dashboard · ข้อมูลต้องซิงก์จาก API ก่อนใช้เป็น Live Operations Console</div>
