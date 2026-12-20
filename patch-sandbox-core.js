@@ -29,7 +29,7 @@ export function simulatePatchInMemory(patch,sources=[]){
    }
   }
   out.push(...lines.slice(cursor));const after=out.join("\n");
-  files.push({path,valid:true,beforeBytes:original.length,afterBytes:after.length,addedLines:added,removedLines:removed,changedLines:changed,hunks,changedContent:after});
+  files.push({path,valid:true,beforeContent:original,beforeBytes:original.length,afterBytes:after.length,addedLines:added,removedLines:removed,changedLines:changed,hunks,changedContent:after});
  }
  return {valid:true,stage:"simulated",files,summary:{fileCount:files.length,addedLines:files.reduce((n,x)=>n+x.addedLines,0),removedLines:files.reduce((n,x)=>n+x.removedLines,0),changedFiles:files.filter(x=>x.changedLines).length},policy:"in-memory simulation only; no code execution, filesystem writes, commits, or deployment"};
 }
