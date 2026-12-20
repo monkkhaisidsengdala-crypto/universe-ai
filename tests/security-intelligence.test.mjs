@@ -42,3 +42,15 @@ test("renders a human-readable markdown review artifact", () => {
   assert.match(markdown, /Score change: \+20/);
   assert.match(markdown, /not a security certification/);
 });
+
+test("includes module dependency impact in report and markdown", () => {
+  const report = buildSecurityReport({
+    impact: { score: 15, level: "medium", files: ["src/core.js"], addedLines: 2, deletedLines: 0 },
+    review: { validInput: true, verdict: "review", counts: { high: 0, medium: 0, low: 0 } },
+    moduleImpact: { impactedCount: 2, impactedDependents: ["src/a.js", "src/b.js"], risk: "low", graphSummary: { files: 20, edges: 14 }, recommendations: [] }
+  });
+  assert.equal(report.moduleImpact.impactedCount, 2);
+  const markdown = renderSecurityReportMarkdown(report);
+  assert.match(markdown, /Module dependency impact/);
+  assert.match(markdown, /src\/a\.js/);
+});
