@@ -877,7 +877,7 @@ test("knowledge duplicate scan fails closed when database is unavailable", async
   assert.equal(response.status,500);
   assert.equal(body.error,"DATABASE_UNAVAILABLE");
 });
-\n
+
 test("knowledge version history requires reviewer authorization", async () => {
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions?id=abc"),{DB:{}});
   const body=await response.json();
