@@ -685,6 +685,90 @@ function describeEvidence(items = []) {
 
 
 
+// 5.7.0: bounded autonomous decision policy; deterministic and model-independent.
+export function buildAutonomousDecision({
+  message,
+  knowledgeCount = 0,
+  historyCount = 0,
+  externalModelAvailable = false,
+  requestsExternalAction = false
+} = {}) {
+  const task = String(message ?? "").trim().slice(0, 12000);
+  if (!task) return { success: false, error: "กรุณาป้อนคำสั่ง" };
+  if (String(message ?? "").length > 12000) return { success: false, error: "คำสั่งยาวเกินกำหนด" };
+
+  const safeKnowledgeCount = Number.isFinite(Number(knowledgeCount))
+    ? Math.max(0, Math.min(100, Math.floor(Number(knowledgeCount)))) : 0;
+  const safeHistoryCount = Number.isFinite(Number(historyCount))
+    ? Math.max(0, Math.min(8, Math.floor(Number(historyCount)))) : 0;
+  const taskType = classifyTask(task);
+  const workflow = buildReasoningWorkflow(task);
+  const riskRules = [
+    ["destructive_change", /ลบ(ข้อมูล|ไฟล์|ฐานข้อมูล|บัญชี)|delete|drop table|destroy|wipe/i],
+    ["production_change", /deploy|production|เผยแพร่|ขึ้นระบบจริง|release to production/i],
+    ["external_communication", /ส่ง(อีเมล|ข้อความ)|send (email|message)|publish|โพสต์แทน/i],
+    ["financial_action", /โอนเงิน|ชำระเงิน|ซื้อสินค้า|transfer funds|make payment|purchase/i],
+    ["security_sensitive", /รหัสผ่าน|secret|api.?key|credential|สิทธิ์ผู้ดูแล|permission/i]
+  ];
+  const riskSignals = riskRules.filter(([, pattern]) => pattern.test(task)).map(([id]) => id);
+  const highRisk = riskSignals.length > 0 || requestsExternalAction === true;
+  const evidenceNeeded = taskType === "research" || taskType === "knowledge";
+  const evidenceAvailable = safeKnowledgeCount > 0;
+  const evidenceGap = evidenceNeeded && !evidenceAvailable;
+  const mode = highRisk ? "human_approval_required"
+    : evidenceAvailable && evidenceNeeded ? "internal_reasoning_with_retrieval"
+    : "internal_deterministic_reasoning";
+  const complexity = task.length > 700 || /ละเอียด|เชิงลึก|หลายขั้น|architecture|step.?by.?step/i.test(task)
+    ? "deep" : "standard";
+
+  return {
+    success: true,
+    engine: "universe-autonomous-brain",
+    version: "1.0.0",
+    autonomyLevel: "bounded_deterministic",
+    taskType,
+    complexity,
+    mode,
+    readiness: highRisk ? "awaiting_human_approval" : evidenceGap ? "needs_evidence" : "ready_to_plan",
+    decision: highRisk
+      ? "prepare_plan_only_and_wait_for_human_approval"
+      : evidenceGap
+        ? "continue_internal_analysis_but_disclose_evidence_gap"
+        : "proceed_with_internal_plan",
+    workflow,
+    risk: {
+      level: highRisk ? "high" : evidenceGap ? "medium" : "low",
+      signals: riskSignals,
+      requiresHumanApproval: highRisk,
+      externalActionExecuted: false
+    },
+    context: {
+      approvedKnowledgeCount: safeKnowledgeCount,
+      historyMessagesUsed: safeHistoryCount,
+      evidenceAvailable,
+      evidenceGap
+    },
+    modelPolicy: {
+      externalModelAvailable: externalModelAvailable === true,
+      required: false,
+      dependency: "none_for_classification_planning_and_policy",
+      optionalRole: "natural_language_generation_or_complex_semantic_assistance",
+      internalFallback: "deterministic_reasoning_and_approved_knowledge",
+      modelWeightsUpdated: false
+    },
+    safeguards: [
+      "ไม่ดำเนินการภายนอกหรือเปลี่ยนแปลงระบบจริงโดยอัตโนมัติ",
+      "ไม่ยกระดับข้อมูลที่ไม่มีหลักฐานให้เป็นข้อเท็จจริง",
+      "ต้องได้รับอนุมัติจากมนุษย์ก่อนการกระทำที่มีความเสี่ยง"
+    ],
+    limitations: [
+      "เป็นการตัดสินใจด้วยกฎและรูปแบบ ไม่ใช่โมเดลภาษาที่เข้าใจความหมายทั่วไป",
+      "คะแนนหรือระดับความเสี่ยงเป็น heuristic ไม่ใช่การรับรองความปลอดภัย",
+      "การวางแผนไม่เท่ากับการลงมือทำหรือยืนยันผลสำเร็จ"
+    ]
+  };
+}
+
 // 4.5.0: deterministic constraint coverage, priority scoring, and plan review.
 function evaluateConstraints(candidate, constraints) {
   const answer = String(candidate || "").toLowerCase();
@@ -1522,7 +1606,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis","Prompt and Token Diagnostics","Task-Aware Performance History"]
+    features:["Autonomous Brain Decision API","Bounded Model-Independent Reasoning","Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis","Prompt and Token Diagnostics","Task-Aware Performance History"]
   },200,requestId);
 }
 
@@ -1564,6 +1648,20 @@ export default {
         if (candidate.length > 12000) return json({success:false,error:"CANDIDATE_TOO_LONG"},413,requestId);
         if (!Array.isArray(body.constraints) || body.constraints.length === 0) return json({success:false,error:"CONSTRAINTS_REQUIRED"},400,requestId);
         return json({success:true,version:VERSION,assessment:evaluateConstraints(candidate,body.constraints)},200,requestId);
+      }
+      if (url.pathname === "/api/core/autonomy" && request.method === "POST") {
+        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const message = String(body.message ?? "").trim();
+        if (!message) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
+        if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
+        const decision = buildAutonomousDecision({
+          message,
+          knowledgeCount: Number(body.knowledgeCount) || 0,
+          historyCount: Number(body.historyCount) || 0,
+          externalModelAvailable: false,
+          requestsExternalAction: body.requestsExternalAction === true
+        });
+        return json({success:true,version:VERSION,decision,requiresModelCall:false},200,requestId);
       }
       if (url.pathname === "/api/core/reasoning" && request.method === "POST") {
         let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
