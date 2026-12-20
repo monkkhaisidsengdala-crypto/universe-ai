@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkApprovalAuditChainReadiness } from "../approval-audit-readiness-core.js";
+
+const columns = {
+  approval_requests: ["id","scope","resource","reason","status","created_at","expires_at","reviewed_at","review_nonce","patch_sha256","base_commit_sha","target_branch","files_json"],
+  approval_audit_log: ["id","request_id","event","actor","details_json","created_at"],
+  approval_audit_chain_head: ["id","sequence","head_hash"],
+  approval_audit_chain_entries: ["sequence","audit_id","previous_hash","entry_hash","canonical_json","created_at"]
+};
+const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete"];
+const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
+
+function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false } = {}) {
+  return {
+    prepare(sql) {
+      if (offline) throw new Error("offline");
+      if (sql === "SELECT 1 AS ok") return { first: async () => ({ ok: 1 }) };
+      if (sql.includes("sqlite_master")) {
+        const rows = [];
+        for (const table of Object.keys(columns)) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table});
+        for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name});
+        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name});
+        return { all: async () => ({ results: rows }) };
+      }
+      if (sql.startsWith("PRAGMA table_info")) {
+        const table = sql.match(/"([^"]+)"/)?.[1];
+        const values = (columns[table] || []).filter(name => !missing.includes("column:" + table + ":" + name));
+        return { all: async () => ({ results: values.map(name => ({name})) }) };
+      }
+      if (sql.includes("approval_audit_chain_head")) {
+        return { first: async () => missing.includes("chain:head") ? null : ({id:"global",sequence,head_hash:headHash}) };
+      }
+      throw new Error("unexpected query: " + sql);
+    }
+  };
+}
+
+test("readiness passes only when migrations 0007-0009 schema and genesis guards exist", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb());
+  assert.equal(result.ready, true);
+  assert.equal(result.activationAllowed, true);
+  assert.ok(result.checks.every(check => check.passed));
+});
+
+test("readiness fails closed when D1 binding is missing", async () => {
+  const result = await checkApprovalAuditChainReadiness(null);
+  assert.equal(result.ready, false);
+  assert.equal(result.activationAllowed, undefined);
+  assert.ok(result.checks.some(check => check.name === "d1_binding" && !check.passed));
+});
+
+test("readiness fails closed when activation flag is already enabled", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb(), {chainEnabled:true});
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "audit_chain_disabled" && !check.passed));
+});
+
+test("readiness detects missing migration 0008 columns and 0009 triggers", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({
+    missing:["column:approval_requests:patch_sha256","trigger:approval_audit_chain_reject_delete"]
+  }));
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "columns:approval_requests" && !check.passed));
+  assert.ok(result.checks.some(check => check.name === "trigger:approval_audit_chain_reject_delete" && !check.passed));
+});
+
+test("readiness rejects missing chain tables, indexes and malformed genesis", async () => {
+  const missing = await checkApprovalAuditChainReadiness(makeDb({missing:["table:approval_audit_chain_entries","index:idx_approval_patch_digest"]}));
+  assert.equal(missing.ready, false);
+  const badHead = await checkApprovalAuditChainReadiness(makeDb({sequence:2,headHash:"a".repeat(64)}));
+  assert.equal(badHead.ready, false);
+  assert.ok(badHead.checks.some(check => check.name === "chain_genesis" && !check.passed));
+});
+
+test("readiness fails closed when D1 is unreachable", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({offline:true}));
+  assert.equal(result.ready, false);
+  assert.ok(result.checks.some(check => check.name === "database_connectivity" && !check.passed));
+});
