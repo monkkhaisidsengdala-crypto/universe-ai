@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {analyzeCodeReview,formatCodeReview} from "../code-review-intelligence-core.js";
+const sandbox=(before,after,extra={})=>({valid:true,files:[{path:"src/core.js",beforeContent:before,changedContent:after,addedLines:1,removedLines:0,...extra}]});
+test("reports clean changes as review-ready but still human-reviewed",()=>{const r=analyzeCodeReview({sandbox:sandbox("const value=1;","const value=2;"),regression:{coveredChangedFiles:[{file:"src/core.js"}]}});assert.equal(r.status,"review-ready");assert.equal(r.score,100);assert.match(formatCodeReview(r),/human approval required/);});
+test("detects newly introduced empty catch and unbounded loops",()=>{const r=analyzeCodeReview({sandbox:sandbox("function run(){return 1}","function run(){try{}catch(e){} while(true){work()}}")});assert.ok(r.findings.some(x=>x.id==="error-swallowing"));assert.ok(r.findings.some(x=>x.id==="unbounded-loop"));});
+test("does not report patterns already present before patch",()=>{const r=analyzeCodeReview({sandbox:sandbox("try{}catch(e){}","try{}catch(e){}")});assert.equal(r.findings.length,0);});
+test("flags missing direct tests and regression gaps",()=>{const r=analyzeCodeReview({sandbox:sandbox("const x=1;","const x=2;"),regression:{coveredChangedFiles:[],uncoveredChangedFiles:["src/core.js"]}});assert.ok(r.findings.some(x=>x.id==="missing-direct-test"));assert.ok(r.findings.some(x=>x.id==="regression-gap"));});
+test("blocks review when sandbox is invalid",()=>{const r=analyzeCodeReview({sandbox:{valid:false}});assert.equal(r.valid,false);assert.equal(r.status,"blocked");});
+test("limits findings and keeps score bounded",()=>{const after=Array(80).fill("while(true){}").join("\\n");const r=analyzeCodeReview({sandbox:{valid:true,files:[{path:"src/core.js",beforeContent:"",changedContent:after}]}});assert.ok(r.findings.length<=40);assert.ok(r.score>=0&&r.score<=100);});
