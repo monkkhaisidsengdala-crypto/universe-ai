@@ -2,7 +2,8 @@ export const MAX_DEVELOPMENT_LESSONS = 50;
 const clean = (v,n) => String(v ?? "").replace(/[\\u0000-\\u001f\\u007f]/g," ").trim().slice(0,n);
 const norm = v => clean(v,1200).toLowerCase().replace(/\\s+/g," ");
 export function createDevelopmentMemory(input={}) {
- const source=Array.isArray(input.lessons)?input.lessons.slice(-MAX_DEVELOPMENT_LESSONS):[];
+ const value = input && typeof input === "object" ? input : {};
+ const source=Array.isArray(value.lessons)?value.lessons.slice(-MAX_DEVELOPMENT_LESSONS):[];
  return {schemaVersion:1,lessons:source.filter(x=>x&&typeof x==="object").map(x=>({id:clean(x.id,80),title:clean(x.title,120),lesson:clean(x.lesson,1200),stage:clean(x.stage,40),tags:Array.isArray(x.tags)?x.tags.map(t=>clean(t,30)).filter(Boolean).slice(0,8):[],status:["pending","approved","rejected"].includes(x.status)?x.status:"pending",createdAt:clean(x.createdAt,40),reviewedAt:clean(x.reviewedAt,40)})).filter(x=>x.id&&x.title&&x.lesson)};
 }
 export function proposeDevelopmentLesson(memory,{id,title,lesson,stage="general",tags=[],createdAt=new Date().toISOString()}={}) {
