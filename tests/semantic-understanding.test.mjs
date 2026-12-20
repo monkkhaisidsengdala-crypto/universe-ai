@@ -49,3 +49,38 @@ test("does not expose or inherit an active goal for a new explicit task",()=>{
   assert.equal(r.context.goalInherited,false);
   assert.equal(r.context.activeGoal,null);
 });
+
+
+test("builds a structured semantic frame for action, target and output",()=>{
+  const r=buildSemanticUnderstanding("ช่วยพัฒนาเว็บไซต์และ API พร้อมทดสอบ CI");
+  assert.equal(r.version,"1.2.0");
+  assert.ok(r.semanticFrame.actions.includes("create"));
+  assert.ok(r.semanticFrame.targets.includes("website"));
+  assert.ok(r.semanticFrame.targets.includes("api"));
+  assert.ok(r.semanticFrame.targets.includes("tests"));
+  assert.ok(r.semanticFrame.desiredOutputs.includes("test_evidence"));
+  assert.equal(r.signals.asksForEvidence,true);
+});
+test("extracts dependency constraints and semantic relations",()=>{
+  const r=buildSemanticUnderstanding("พัฒนาสมองกลางโดยไม่พึ่ง AI ภายนอกและใช้ความจำ");
+  assert.ok(r.constraints.includes("avoid_external_dependency"));
+  assert.ok(r.semanticFrame.targets.includes("ai_system"));
+  assert.ok(r.semanticFrame.targets.includes("memory"));
+  assert.ok(r.semanticFrame.relations.some(x=>x.type==="avoid_dependency"));
+  assert.ok(r.semanticFrame.relations.some(x=>x.type==="uses"));
+});
+test("marks compound requests as ambiguous and retains secondary actions",()=>{
+  const r=buildSemanticUnderstanding("วิเคราะห์และปรับปรุง API แล้วสร้างรายงานผลทดสอบ");
+  assert.ok(r.semanticFrame.actions.includes("analyze"));
+  assert.ok(r.semanticFrame.actions.includes("modify"));
+  assert.ok(r.semanticFrame.actions.includes("create"));
+  assert.equal(r.semanticFrame.ambiguous,true);
+  assert.equal(r.signals.asksComparison,false);
+  assert.equal(r.signals.asksForEvidence,true);
+});
+test("bounds semantic frame and reports a missing target slot",()=>{
+  const r=buildSemanticUnderstanding("ช่วยอธิบาย");
+  assert.ok(r.semanticFrame.actions.length<=5);
+  assert.ok(r.semanticFrame.targets.length<=8);
+  assert.deepEqual(r.semanticFrame.unresolvedSlots,["target"]);
+});

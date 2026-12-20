@@ -328,6 +328,46 @@ const COGNITIVE_CORE_VERSION = "1.1.0";
 const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
 
 // 5.9.0: bounded multilingual semantic frame extraction (rules, not embeddings).
+
+const SEMANTIC_ACTIONS = Object.freeze([
+  ["create", /สร้าง|ทำขึ้น|เขียน|ออกแบบ|build|create|write|design|develop|implement/i],
+  ["modify", /แก้ไข|ปรับปรุง|เปลี่ยน|เพิ่ม|ลบ|fix|change|update|modify|add|remove|improve/i],
+  ["analyze", /วิเคราะห์|ประเมิน|เปรียบเทียบ|ตรวจสอบ|analy[sz]e|evaluate|compare|inspect|review/i],
+  ["explain", /อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i],
+  ["plan", /วางแผน|แผนงาน|ขั้นตอน|roadmap|plan|steps/i],
+  ["retrieve", /ค้นหา|ค้นคว้า|หาให้|ค้นดู|search|find|look up|research/i],
+  ["continue", /^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\\s]*$/i]
+]);
+const SEMANTIC_TARGETS = Object.freeze([
+  ["website", /เว็บไซต์|เว็บแอป|website|web app/i],
+  ["api", /\\bapi\\b/i],
+  ["worker", /\\bworker\\b|เวิร์กเกอร์/i],
+  ["repository", /github|repository|repo|คลังโค้ด/i],
+  ["database", /ฐานข้อมูล|database|\\bd1\\b|\\bsql\\b/i],
+  ["ai_system", /\\bai\\b|ปัญญาประดิษฐ์|สมองกลาง|cognitive core/i],
+  ["tests", /ทดสอบ|test suite|\\bci\\b|regression/i],
+  ["memory", /ความจำ|memory|knowledge base|ฐานความรู้/i],
+  ["mobile", /มือถือ|โทรศัพท์|android|mobile/i]
+]);
+function buildSemanticFrame(text, matchedIntents, constraints) {
+  const actions = SEMANTIC_ACTIONS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name).slice(0, 5);
+  const targets = SEMANTIC_TARGETS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name).slice(0, 8);
+  const output = [];
+  if (/เว็บไซต์|เว็บแอป|website|web app/i.test(text)) output.push("website");
+  if (/โค้ด|code|script|โปรแกรม/i.test(text)) output.push("code");
+  if (/รายงาน|report|สรุป|summary/i.test(text)) output.push("report");
+  if (/แผนงาน|roadmap|แผน|plan/i.test(text)) output.push("plan");
+  if (/ทดสอบ|test|ci/i.test(text)) output.push("test_evidence");
+  const relations = [];
+  if (constraints.includes("avoid_external_dependency")) relations.push({ type: "avoid_dependency", target: "external_ai_or_service" });
+  if (targets.includes("api") && targets.includes("worker")) relations.push({ type: "connects", source: "worker", target: "api" });
+  if (targets.includes("repository") && targets.includes("tests")) relations.push({ type: "validates", source: "repository", target: "tests" });
+  if (targets.includes("ai_system") && targets.includes("memory")) relations.push({ type: "uses", source: "ai_system", target: "memory" });
+  return { actions, targets, desiredOutputs: output.slice(0, 5), relations: relations.slice(0, 8),
+    primaryAction: actions[0] || (matchedIntents[0] || "converse"),
+    ambiguous: actions.length > 1 || matchedIntents.length > 1,
+    unresolvedSlots: targets.length ? [] : ["target"] };
+}
 export function buildSemanticUnderstanding(message, history = []) {
   const raw = String(message ?? "").trim();
   if (!raw || raw.length > 12000) return { success:false, error:raw ? "MESSAGE_TOO_LONG" : "EMPTY_MESSAGE" };
@@ -375,12 +415,16 @@ export function buildSemanticUnderstanding(message, history = []) {
   const taskTypeInherited=referencesPreviousContext&&currentTaskType==="general"&&previousUserTaskType!=="general";
   const goalInherited=referencesPreviousContext&&currentTaskType==="general"&&Boolean(previousUserTask);
   const taskType=taskTypeInherited?previousUserTaskType:currentTaskType;
+  const semanticFrame = buildSemanticFrame(normalized, matchedIntents, constraints);
+  const asksComparison = /เปรียบเทียบ|ข้อแตกต่าง|compare|versus|\\bvs\\b/i.test(normalized);
+  const asksExplanation = /อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i.test(normalized);
+  const asksForEvidence = /หลักฐาน|ผลทดสอบ|รายงานผล|evidence|test result|ci result/i.test(normalized);
   return {
-    success:true,version:"1.1.0",language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
+    success:true,version:"1.2.0",semanticFrame,language,normalized,intent,alternativeIntents:matchedIntents.slice(1,4),
     taskType,entities:entities.slice(0,12),
     signals:{negation,urgency:/ด่วน|เร็วที่สุด|ทันที|urgent|asap/i.test(normalized)?"high":"normal",
       asksQuestion:/[?？]|ไหม|หรือไม่|อย่างไร|ทำไม|อะไร|เมื่อไร|where|when|why|how|what/i.test(normalized),
-      asksForAction:/ช่วย|กรุณา|โปรด|ดำเนินการ|ทำให้|สร้าง|แก้ไข|implement|please/i.test(normalized),
+      asksForAction:/ช่วย|กรุณา|โปรด|ดำเนินการ|ทำให้|สร้าง|แก้ไข|implement|please/i.test(normalized),\n      asksComparison,asksExplanation,asksForEvidence,hasMultipleActions:semanticFrame.actions.length>1,
       referencesPreviousContext,historyAvailable:historyCount>0},
     constraints,context:{historyMessagesAvailable:historyCount,hasPreviousUserMessage:Boolean(goalAnchor),previousUserTaskType,taskTypeInherited,goalInherited,activeGoal:goalInherited?previousUserTask.slice(0,240):null},
     confidence:{score:matchedIntents.length?0.72:0.45,method:"transparent_rule_coverage",isCalibrated:false},
