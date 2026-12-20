@@ -1,6 +1,6 @@
 const LEVEL_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
 
-export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, metadata = {} } = {}) {
+export function buildSecurityReport({ impact, review, moduleImpact = null, regression = null, testExecution = null, metadata = {} } = {}) {
   if (!impact || !review) throw new TypeError("impact and review results are required");
   const timestamp = metadata.timestamp || new Date().toISOString();
   const report = {
@@ -39,6 +39,18 @@ export function buildSecurityReport({ impact, review, moduleImpact = null, regre
       unresolvedImports: Array.isArray(moduleImpact.unresolvedImports) ? moduleImpact.unresolvedImports.slice(0, 50) : [],
       graphSummary: moduleImpact.graphSummary || null,
       recommendations: Array.isArray(moduleImpact.recommendations) ? moduleImpact.recommendations.slice(0, 30) : []
+    } : null,
+    testExecution: testExecution ? {
+      schemaVersion: 1,
+      status: String(testExecution.status || "unknown"),
+      selectedTests: Array.isArray(testExecution.selectedTests) ? testExecution.selectedTests.slice(0, 30) : [],
+      selectedStatus: String(testExecution.selectedStatus || "unknown"),
+      selectedExitCode: Number.isInteger(testExecution.selectedExitCode) ? testExecution.selectedExitCode : null,
+      fullSuiteStatus: String(testExecution.fullSuiteStatus || "unknown"),
+      fullSuiteExitCode: Number.isInteger(testExecution.fullSuiteExitCode) ? testExecution.fullSuiteExitCode : null,
+      durationMs: Number(testExecution.durationMs) || 0,
+      truncated: Boolean(testExecution.truncated),
+      confidence: "ci-execution-result"
     } : null,
     regression: regression ? {
       changedFiles: Array.isArray(regression.changedFiles) ? regression.changedFiles.slice(0, 50) : [],
@@ -135,6 +147,15 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
         `- Total untested-module candidates: ${report.regression.testGapAnalysis.totalGaps}`,
         ...report.regression.testGapAnalysis.prioritized.slice(0, 20).map(gap => `- [${gap.priority.toUpperCase()} ${gap.score}/100] ${gap.file}: ${gap.suggestedCases.join("; ")}`)
       ] : [])
+    ] : []),
+    ...(report.testExecution ? [
+      "",
+      "## Automated test execution",
+      `- Overall status: ${report.testExecution.status}`,
+      `- Selected regression tests: ${report.testExecution.selectedTests.length} (${report.testExecution.selectedStatus})`,
+      `- Full suite: ${report.testExecution.fullSuiteStatus}`,
+      `- Duration: ${report.testExecution.durationMs} ms`,
+      ...(report.testExecution.selectedTests.length ? report.testExecution.selectedTests.map(file => `- Executed: ${file}`) : [])
     ] : []),
     "## Limitations",
     "This is a heuristic review artifact, not a security certification or proof of absence of vulnerabilities."
