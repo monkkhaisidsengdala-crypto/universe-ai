@@ -11,11 +11,11 @@ const columns = {
 const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
 
-function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false } = {}) {
+function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 } } = {}) {
   return {
     prepare(sql) {
       if (offline) throw new Error("offline");
-      if (sql === "SELECT 1 AS ok") return { first: async () => ({ ok: 1 }) };
+      if (sql === "SELECT 1 AS ok") return { first: async () => pingResult };
       if (sql.includes("sqlite_master")) {
         const rows = [];
         for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table});
@@ -131,5 +131,15 @@ test("readiness fails closed when schema catalog result is malformed", async () 
     assert.equal(result.ready, false);
     assert.ok(result.checks.some(check => check.name === "schema_catalog" && !check.passed));
     assert.equal(result.activationAllowed, false);
+  }
+});
+
+
+test("readiness fails closed when D1 connectivity query returns no row or an unexpected value", async () => {
+  for (const pingResult of [null, {}, { ok: 0 }, { ok: "1" }]) {
+    const result = await checkApprovalAuditChainReadiness(makeDb({ pingResult }));
+    assert.equal(result.ready, false);
+    assert.equal(result.activationAllowed, false);
+    assert.ok(result.checks.some(check => check.name === "database_connectivity" && !check.passed));
   }
 });
