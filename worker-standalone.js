@@ -1,4 +1,4 @@
-/* Universe AI Worker 3.2.0 — standalone bundle. Generated from repository modules. */
+/* Universe AI Worker 3.4.0 — standalone bundle. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -324,7 +324,7 @@ const skillEngineVersion = "1.0.0";
  * Orchestrates the model, memory, skills, planning and review.
  * This is a control layer around an LLM, not a conscious mind.
  */
-const COGNITIVE_CORE_VERSION = "1.0.0";
+const COGNITIVE_CORE_VERSION = "1.1.0";
 const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
 
 function classifyTask(message) {
@@ -384,18 +384,29 @@ function reviewResponse({ answer, message } = {}) {
   const response = clean(answer, 12000);
   const question = clean(message, 12000);
   if (!response) return { success: false, error: "ไม่มีคำตอบให้ตรวจสอบ" };
+
+  // These are transparent heuristics, not a semantic truth detector.
   const checks = {
     hasAnswer: response.length > 0,
+    minimumLength: response.length >= 40,
     addressesQuestion: Boolean(question) && response.length > 20,
     uncertaintyDisclosed: /(ไม่แน่ใจ|ยังยืนยันไม่ได้|อาจ|ข้อจำกัด|cannot verify|uncertain)/i.test(response),
-    sourceClaimsNeedCitation: /(จากการวิจัย|งานวิจัยระบุ|according to|แหล่งข่าว|รายงานว่า)/i.test(response),
+    sourceClaimsNeedCitation: /(จากการวิจัย|งานวิจัยระบุ|according to|แหล่งข่าว|รายงานว่า|ผลการศึกษา)/i.test(response),
+    completionClaimsPresent: /(ดำเนินการเรียบร้อย|ทำสำเร็จแล้ว|อัปเดตเรียบร้อย|deployed successfully|completed successfully)/i.test(response),
     reviewNeeded: true
   };
   const warnings = [];
   if (!checks.addressesQuestion) warnings.push("ตรวจว่าคำตอบตอบตรงคำถามหรือไม่");
+  if (!checks.minimumLength) warnings.push("คำตอบอาจสั้นเกินไป");
   if (checks.sourceClaimsNeedCitation) warnings.push("ตรวจแหล่งอ้างอิงของข้อกล่าวอ้าง");
-  if (response.length < 40) warnings.push("คำตอบอาจสั้นเกินไป");
-  return { success: true, checks, warnings, verdict: "needs_external_or_human_validation" };
+  if (checks.completionClaimsPresent) warnings.push("ตรวจหลักฐานก่อนยืนยันว่าดำเนินการหรือ Deploy สำเร็จ");
+  if (!checks.uncertaintyDisclosed && /(น่าจะ|คาดว่า|อาจจะ|probably|likely)/i.test(response)) warnings.push("พิจารณาระบุระดับความไม่แน่นอนให้ชัดเจน");
+  return {
+    success: true, checks, warnings,
+    method: "heuristic",
+    limitation: "การตรวจนี้ไม่สามารถยืนยันความจริงหรือความเกี่ยวข้องเชิงความหมายได้ ต้องใช้การทดสอบหรือผู้ตรวจสอบภายนอก",
+    verdict: warnings.length ? "needs_review" : "heuristic_checks_passed_not_verified"
+  };
 }
 
 function createReflection({ message, answer, rating, correction = "" } = {}) {
@@ -419,7 +430,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.3.0";
+const VERSION = "3.4.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -597,10 +608,11 @@ async function handleChat(request, env, requestId) {
     memoryBlock,
     personalMemoryBlock,
     "\nประเภทงาน: " + cognition.taskType + " | ระดับการวิเคราะห์: " + cognition.complexity,
-    "\nแผนคิดวิเคราะห์: " + cognition.plan.join(" → "),
+    "\nแผนดำเนินงาน: " + cognition.plan.join(" → "),
     "\nรายการตรวจคุณภาพ: " + cognition.qualityChecklist.join(" | "),
     skillInstructions ? "\nแนวทางทักษะที่เกี่ยวข้อง:\n" + skillInstructions : "",
-    "\nข้อกำหนด: แนะนำตัวว่า Universe AI ไม่ใช่ Google AI; ห้ามอ้างความสามารถหรือฐานข้อมูลที่ไม่มีจริง; ระบุข้อจำกัดเมื่อไม่แน่ใจ; ตอบภาษาที่ผู้ใช้ใช้; แยกข้อเท็จจริงกับข้อสันนิษฐาน; ไม่เปิดเผย secrets."
+    "\nข้อกำหนด: แนะนำตัวว่า Universe AI ไม่ใช่ Google AI; ห้ามอ้างความสามารถหรือฐานข้อมูลที่ไม่มีจริง; ระบุข้อจำกัดเมื่อไม่แน่ใจ; ตอบภาษาที่ผู้ใช้ใช้; แยกข้อเท็จจริงกับข้อสันนิษฐาน; ไม่เปิดเผย secrets.",
+    "\nก่อนส่งคำตอบ ให้ตรวจภายในว่าตอบครบตามคำถามหรือไม่ มีข้อเท็จจริงใดไม่มีหลักฐานหรือไม่ มีการอ้างว่าดำเนินการสำเร็จโดยไม่มีผลยืนยันหรือไม่ และควรระบุข้อจำกัดตรงไหน; ห้ามแสดง chain-of-thought ให้สรุปเฉพาะเหตุผลที่จำเป็นต่อผู้ใช้."
   ].join("\n");
 
   contents.push({ role:"user", parts:[{ text:prompt }] });
@@ -645,7 +657,8 @@ async function handleChat(request, env, requestId) {
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
-    taskType:cognition.taskType, skillsUsed:cognition.skillContext.selected.map(s => s.id),
+    taskType:cognition.taskType, taskComplexity:cognition.complexity,
+    reasoningPlan:cognition.plan, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     review
   }, 200, requestId);
 }
@@ -686,6 +699,36 @@ async function handleKnowledge(request, env, requestId) {
   }
 }
 
+async function handleFeedbackSummary(env, requestId) {
+  if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
+  try {
+    const row = await env.DB.prepare(
+      "SELECT COUNT(*) AS total, ROUND(AVG(rating),2) AS average_rating, " +
+      "SUM(CASE WHEN rating <= 2 THEN 1 ELSE 0 END) AS low_ratings, " +
+      "SUM(CASE WHEN rating >= 4 THEN 1 ELSE 0 END) AS high_ratings " +
+      "FROM feedback"
+    ).first();
+    const total = Number(row?.total || 0);
+    const average = row?.average_rating == null ? null : Number(row.average_rating);
+    const suggestions = total < 5
+      ? ["รวบรวม Feedback เพิ่มก่อนสรุปแนวโน้ม"]
+      : average < 3
+        ? ["ตรวจตัวอย่างคำตอบที่ได้คะแนนต่ำโดยมนุษย์", "เพิ่มกรณีทดสอบในหัวข้อที่พบปัญหา"]
+        : average < 4
+          ? ["ตรวจรูปแบบคำตอบที่ยังไม่ครบถ้วน", "เพิ่มชุดทดสอบความครอบคลุม"]
+          : ["ติดตามคะแนนต่อเนื่องและทดสอบกรณีขอบ"];
+    return json({
+      success:true, feedbackSummary:{ total, averageRating:average, lowRatings:Number(row?.low_ratings || 0), highRatings:Number(row?.high_ratings || 0) },
+      suggestions, learningMode:"human_reviewed_feedback_only",
+      modelWeightsUpdated:false,
+      note:"สถิตินี้เป็นสัญญาณภาพรวม ไม่ได้พิสูจน์สาเหตุและไม่ถูกใช้ฝึกโมเดลโดยอัตโนมัติ"
+    },200,requestId);
+  } catch(error) {
+    console.error("feedback_summary_failed",requestId,safeError(error));
+    return json({success:false,error:"FEEDBACK_SUMMARY_FAILED",message:safeError(error)},500,requestId);
+  }
+}
+
 async function handleFeedback(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   let body;
@@ -714,7 +757,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Quality Self-Check","Skill Selection","D1 Knowledge Retrieval","Opt-in Long-term Memory","Human-reviewed Learning","Feedback Storage","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Learning","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -730,6 +773,7 @@ export default {
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
+      if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
       console.error("worker_unhandled_error",requestId,safeError(error));
