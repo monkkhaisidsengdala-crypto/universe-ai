@@ -51,3 +51,12 @@ test("supports scoped package names and compound permissive expressions", () => 
   assert.equal(result.packageCount, 1);
   assert.equal(result.counts.permissive, 1);
 });
+
+test("recognizes versioned SPDX copyleft suffixes such as LGPL-or-later", () => {
+  const result = reviewDependencyLicenses(lock({
+    "node_modules/a": { license: "LGPL-3.0-or-later" },
+    "node_modules/b": { license: "MIT AND GPL-3.0-only" }
+  }));
+  assert.equal(result.counts.copyleft_review, 2);
+  assert.equal(result.verdict, "manual-review");
+});
