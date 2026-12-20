@@ -699,6 +699,45 @@ async function handleKnowledge(request, env, requestId) {
   }
 }
 
+function authorizedKnowledgeReviewer(request, env) {
+  const configured = String(env.KNOWLEDGE_REVIEW_TOKEN || "");
+  const supplied = String(request.headers.get("Authorization") || "");
+  return configured.length >= 24 && supplied === "Bearer " + configured;
+}
+
+async function handleKnowledgeReview(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  if (!authorizedKnowledgeReviewer(request,env)) return json({success:false,error: env.KNOWLEDGE_REVIEW_TOKEN ? "UNAUTHORIZED" : "REVIEW_TOKEN_NOT_CONFIGURED",message:"ต้องตั้งค่า KNOWLEDGE_REVIEW_TOKEN อย่างปลอดภัยก่อนใช้งาน"}, env.KNOWLEDGE_REVIEW_TOKEN ? 401 : 503,requestId);
+  const url = new URL(request.url);
+  if (request.method === "GET") {
+    try {
+      const result = await env.DB.prepare("SELECT id,title,content,source,category,confidence,status,created_at FROM knowledge WHERE status = ? ORDER BY created_at ASC LIMIT 50").bind("pending_review").all();
+      return json({success:true,count:result.results?.length || 0,results:result.results || [],requiresHumanApproval:true},200,requestId);
+    } catch(error) {
+      console.error("knowledge_review_list_failed",requestId,safeError(error));
+      return json({success:false,error:"KNOWLEDGE_REVIEW_LIST_FAILED",message:safeError(error)},500,requestId);
+    }
+  }
+  if (request.method === "POST") {
+    let body;
+    try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+    const id = text(body.id,100);
+    const action = text(body.action,20);
+    if (!id || !["approve","reject"].includes(action)) return json({success:false,error:"INVALID_REVIEW_ACTION",message:"ต้องระบุ id และ action เป็น approve หรือ reject"},400,requestId);
+    const status = action === "approve" ? "approved" : "rejected";
+    try {
+      const result = await env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review").run();
+      const changes = Number(result.meta?.changes ?? result.changes ?? 0);
+      if (!changes) return json({success:false,error:"PENDING_ITEM_NOT_FOUND",message:"ไม่พบรายการรอตรวจสอบ หรือรายการนี้ถูกตรวจไปแล้ว"},404,requestId);
+      return json({success:true,id,status,modelWeightsUpdated:false,message:action === "approve" ? "อนุมัติความรู้แล้ว และจะพร้อมสำหรับการค้นคืน" : "ปฏิเสธความรู้แล้ว"},200,requestId);
+    } catch(error) {
+      console.error("knowledge_review_update_failed",requestId,safeError(error));
+      return json({success:false,error:"KNOWLEDGE_REVIEW_UPDATE_FAILED",message:safeError(error)},500,requestId);
+    }
+  }
+  return json({success:false,error:"METHOD_NOT_ALLOWED"},405,requestId);
+}
+
 async function handleFeedbackCorrection(request, env, requestId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
   let body;
@@ -779,7 +818,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -793,6 +832,7 @@ export default {
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
+      if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
