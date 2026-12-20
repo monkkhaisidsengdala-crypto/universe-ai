@@ -57,5 +57,5 @@ test("returns invalid for empty and oversized inputs", () => {
 test("bounds review findings and exposes counts", () => {
   const result = reviewUnifiedPatch(patch("src/a.js", "const n = Math.random();"));
   assert.equal(result.mode, "heuristic-read-only");
-  assert.equal(result.counts.medium, 1);
+  assert.equal(result.counts.medium, 2);
 });
