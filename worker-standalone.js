@@ -1,4 +1,4 @@
-/* Universe AI Worker 3.1.0 — standalone bundle. Generated from repository modules. */
+/* Universe AI Worker 3.2.0 — standalone bundle. Generated from repository modules. */
 
 /*
  * Universe AI - Learning Engine 2.0.0
@@ -707,7 +707,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Cognitive Core","Skill Selection","D1 Knowledge Retrieval","Human-reviewed Learning","Feedback Storage","Structured Diagnostics"]
+    features:["Gemini Chat","Cognitive Core","Skill Selection","D1 Knowledge Retrieval","Opt-in Long-term Memory","Human-reviewed Learning","Feedback Storage","Structured Diagnostics"]
   },200,requestId);
 }
 
