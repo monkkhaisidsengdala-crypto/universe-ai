@@ -353,7 +353,7 @@ export function buildSemanticUnderstanding(message, history = []) {
     ["artifact",/\b(repository|repo|commit|pull request|workflow|website|เว็บไซต์|โค้ด|ไฟล์|ฐานข้อมูล)\b/ig]
   ]) for(const m of normalized.matchAll(p)) add(type,m[0]);
   for(const m of [...raw.matchAll(/["“”']([^"“”']{1,120})["“”']/g)].slice(0,5)) add("quoted_term",m[1]);
-  const negation=/\b(not|never|don't|do not|without|no)\b|ไม่ต้อง|ไม่เอา|ห้าม|อย่า|ไม่ใช่|ปราศจาก/i.test(normalized);
+  const negation=/\b(not|never|don't|do not|without|no)\b|ไม่ต้อง|ไม่เอา|ไม่พึ่ง|ไม่ใช้|ห้าม|อย่า|ไม่ใช่|ปราศจาก/i.test(normalized);
   const referencesPreviousContext=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\s]*$/i.test(normalized)||/จากที่คุย|ตามแผนเดิม|งานเดิม|ที่ทำค้าง|previous|as discussed/i.test(normalized);
   const constraints=[];
   if(negation)constraints.push("contains_negation_or_prohibition");
