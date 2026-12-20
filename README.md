@@ -153,3 +153,13 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 - This reduces maximum generation headroom compared with 5.0.0 while preserving larger budgets for complex tasks.
 - A lower maximum does not guarantee a faster response: actual latency depends on generated length, provider load, network conditions, and model behavior.
 - Monitor production latency and answer quality together before making further reductions. No model weights are changed and no additional D1 migration is required.
+
+
+## Safe Plugin Registry (proposal workflow)
+
+- `plugin-engine.js` validates declarative plugin manifests, semantic versions, HTTPS sources, SHA-256 integrity metadata, and allowlisted permission scopes.
+- `tests/plugin-engine.test.mjs` covers invalid manifests, duplicate IDs, permission escalation, and non-executable registry behavior.
+- `docs/PLUGIN_DEVELOPMENT.md` documents how to review and contribute third-party developer tools and skill packages.
+- Submitted plugins remain `pending_review`. The registry does not download, install, dynamically import, or execute third-party code.
+- A catalog entry is not an active integration. Runtime adapters, scoped authorization, sandboxing, and live health checks are required before claiming a connector is operational.
+- `skill-package-engine.js` validates portable skill instruction packages as untrusted proposals; skills cannot grant tool permissions or execute scripts. See `docs/PLUGIN_DEVELOPMENT.md`.
