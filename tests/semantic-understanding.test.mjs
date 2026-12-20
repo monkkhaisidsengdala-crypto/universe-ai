@@ -158,3 +158,25 @@ test("self-evaluation flags invalid dependencies and handles empty plans", () =>
   assert.ok(evaluation.issues.includes("workflow_dependencies_invalid"));
   assert.ok(evaluation.issues.includes("plan_has_no_steps"));
 });
+
+
+import { formatSelfEvaluationSummary } from "../worker-standalone.js";
+test("formats bounded self-evaluation feedback for Thai chat responses", () => {
+  const summary = formatSelfEvaluationSummary({
+    status:"needs_attention", coverage:{targetCoverage:0.5,outputCoverage:1},
+    issues:["missing_target"], warnings:["unresolved_slot"], recommendations:["เพิ่มขั้นตอนตรวจฐานข้อมูล"]
+  }, "th");
+  assert.match(summary,/ความครอบคลุมเป้าหมาย: 50%/);
+  assert.match(summary,/ความครอบคลุมผลลัพธ์: 100%/);
+  assert.match(summary,/เพิ่มขั้นตอนตรวจฐานข้อมูล/);
+  assert.match(summary,/ไม่ใช่การยืนยันว่าทำงานสำเร็จ/);
+});
+test("formats English self-evaluation and unavailable coverage", () => {
+  const summary = formatSelfEvaluationSummary({
+    status:"review_required", coverage:{targetCoverage:null,outputCoverage:0.75},
+    issues:[],warnings:[],recommendations:[]
+  }, "en");
+  assert.match(summary,/Target coverage: n\/a/);
+  assert.match(summary,/Output coverage: 75%/);
+  assert.match(summary,/does not verify task completion/);
+});

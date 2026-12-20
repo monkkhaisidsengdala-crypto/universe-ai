@@ -882,6 +882,26 @@ export function buildAutonomousDecision({
   };
 }
 
+export function formatSelfEvaluationSummary(evaluation, language = "th") {
+  if (!evaluation || typeof evaluation !== "object") return null;
+  const thai = language === "th";
+  const pct = value => Number.isFinite(value) ? Math.round(value * 100) + "%" : (thai ? "ไม่มีข้อมูล" : "n/a");
+  const status = evaluation.status === "needs_attention" ? (thai ? "ต้องปรับแผน" : "needs attention") : (thai ? "รอตรวจทาน" : "review required");
+  const lines = [
+    thai ? "ผลตรวจแผนภายใน (heuristic)" : "Internal plan check (heuristic)",
+    (thai ? "สถานะ: " : "Status: ") + status,
+    (thai ? "ความครอบคลุมเป้าหมาย: " : "Target coverage: ") + pct(evaluation.coverage?.targetCoverage),
+    (thai ? "ความครอบคลุมผลลัพธ์: " : "Output coverage: ") + pct(evaluation.coverage?.outputCoverage)
+  ];
+  const issueCount = Array.isArray(evaluation.issues) ? evaluation.issues.length : 0;
+  const warningCount = Array.isArray(evaluation.warnings) ? evaluation.warnings.length : 0;
+  if (issueCount || warningCount) lines.push((thai ? "ประเด็นที่ต้องตรวจ: " : "Items to review: ") + (issueCount + warningCount));
+  const recommendations = Array.isArray(evaluation.recommendations) ? evaluation.recommendations.slice(0, 2) : [];
+  for (const item of recommendations) lines.push("- " + String(item).slice(0, 240));
+  lines.push(thai ? "หมายเหตุ: เป็นการตรวจความครอบคลุมด้วยกฎ ไม่ใช่การยืนยันว่าทำงานสำเร็จ" : "Note: rule-based coverage review only; it does not verify task completion.");
+  return lines.join("\n");
+}
+
 // 5.8.0: deterministic response composer for model-independent chat mode.
 export function buildInternalBrainReply({ message, decision, memories = [] } = {}) {
   const task = String(message ?? "").trim().slice(0, 12000);
@@ -1462,6 +1482,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
     requiresModelCall:false, externalActionExecuted:false, taskType:cognition.taskType,
     taskComplexity:cognition.complexity, reasoningPlan:cognition.plan,
     reasoningWorkflow:decision.workflow, autonomousDecision:decision,
+    selfEvaluation:decision.workflow.selfEvaluation, selfEvaluationSummary:formatSelfEvaluationSummary(decision.workflow.selfEvaluation, /[ก-๙]/.test(message) ? "th" : "en"),
     knowledgeUsed:memories.length, knowledgeStatus, memoryStatus,
     personalMemoryUsed:personalMemories.length, evidenceSources:describeEvidence(memories),
     performanceMetrics:{databaseMs,totalMs}, limitations:decision.limitations,
@@ -1628,6 +1649,10 @@ async function handleChat(request, env, requestId) {
   const review = reviewResponse({ answer, message });
   const evidenceAssessment = assessEvidenceSupport(answer, memories);
   const evidenceFreshness = { staleCount: evidenceSources.filter(item => item.freshness === "stale").length, unknownDateCount: evidenceSources.filter(item => item.freshness === "unknown").length };
+  const autonomousDecision = buildAutonomousDecision({
+    message, knowledgeCount: memories.length, historyCount: cognition.history.length,
+    history: cognition.history, externalModelAvailable: true
+  });
   const evaluationMs = Math.round((performance.now() - evaluationStartedAt) * 100) / 100;
   const performanceMetrics = {
     databaseMs,
@@ -1660,6 +1685,9 @@ async function handleChat(request, env, requestId) {
     historyMessagesUsed: cognition.history.length,
     reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
     evidenceSources, evidenceAssessment, evidenceFreshness,
+    autonomousDecision, reasoningWorkflow:autonomousDecision.workflow,
+    selfEvaluation:autonomousDecision.workflow.selfEvaluation,
+    selfEvaluationSummary:formatSelfEvaluationSummary(autonomousDecision.workflow.selfEvaluation, /[ก-๙]/.test(message) ? "th" : "en"),
     review
   }, 200, requestId);
 }
