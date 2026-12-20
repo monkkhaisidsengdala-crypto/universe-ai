@@ -430,7 +430,7 @@ const cognitiveCoreVersion = COGNITIVE_CORE_VERSION;
 
 
 const MODEL = "gemini-3.5-flash-lite";
-const VERSION = "3.5.0";
+const VERSION = "3.6.0";
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -535,6 +535,36 @@ async function handleMemoryList(request, env, requestId) {
     console.error("memory_read_failed",requestId,safeError(error));
     return json({success:false,error:"MEMORY_READ_FAILED",message:safeError(error)},500,requestId);
   }
+}
+
+async function handleCorePlan(request, requestId) {
+  let body;
+  try { body = await request.json(); }
+  catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+
+  const message = text(body.message,12000);
+  if (!message) return json({success:false,error:"EMPTY_MESSAGE",message:"Message is required"},400,requestId);
+  if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
+
+  const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+  const cognition = prepareCognition({message,history});
+  if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
+
+  return json({
+    success:true,
+    version:VERSION,
+    coreVersion:cognition.coreVersion,
+    taskType:cognition.taskType,
+    complexity:cognition.complexity,
+    language:cognition.task.language,
+    searchTerms:cognition.task.searchTerms,
+    reasoningPlan:cognition.plan,
+    skillsUsed:cognition.skillContext.selected.map(skill=>skill.id),
+    qualityChecklist:cognition.qualityChecklist,
+    historyMessagesUsed:cognition.history.length,
+    requiresModelCall:false,
+    note:"นี่คือแผนจาก Cognitive Core แบบ deterministic ยังไม่ใช่คำตอบจาก Gemini และไม่ได้เปิดเผย chain-of-thought"
+  },200,requestId);
 }
 
 async function handleChat(request, env, requestId) {
@@ -818,7 +848,7 @@ async function health(env, requestId) {
   }
   return json({
     success:true,name:"Universe AI API",status:"online",version:VERSION,model:MODEL,database,
-    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Structured Diagnostics"]
+    features:["Gemini Chat","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Structured Diagnostics"]
   },200,requestId);
 }
 
@@ -830,6 +860,7 @@ export default {
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
+      if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
