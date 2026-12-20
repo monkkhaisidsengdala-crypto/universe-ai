@@ -30,10 +30,18 @@ test("safe code agent requires the exact original source for in-memory simulatio
 test("safe code agent blocks a patch when source does not match",()=>{
  const result=reviewSafeCodeProposal({patch,sources:[{path:"src/example.js",content:"const value = 9;"}]});
  assert.equal(result.valid,false);
- assert.equal(result.stage,"patch-validation");
+ assert.equal(result.stage,"sandbox-validation");
  assert.equal(result.executionEnabled,false);
 });
 test("safe code agent does not accept oversized or missing patch",()=>{
  assert.equal(reviewSafeCodeProposal({patch:""}).error,"PATCH_REQUIRED");
  assert.equal(reviewSafeCodeProposal({patch:"x".repeat(24001)}).error,"PATCH_TOO_LARGE");
+});
+
+test("safe code agent blocks a patch when the supplied source is incomplete or mismatched",()=>{
+ const result=reviewSafeCodeProposal({patch,sources:[{path:"src/example.js",content:"const value = 9;"}]});
+ assert.equal(result.valid,false);
+ assert.equal(result.stage,"sandbox-validation");
+ assert.equal(result.sandbox.valid,false);
+ assert.equal(result.executionEnabled,true===false);
 });
