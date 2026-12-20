@@ -34,11 +34,11 @@ test("ignores successful jobs and rejects unsafe log links", () => {
 });
 
 test("bounds and sanitizes untrusted step names", () => {
-  const result = analyzeFailedWorkflowJobs([{ name: "bad\\njob", conclusion: "failure", steps: [
+  const result = analyzeFailedWorkflowJobs([{ name: "bad\njob", conclusion: "failure", steps: [
     { name: "x".repeat(500), conclusion: "failure" }
   ] }]);
   assert.ok(result.failedJobs[0].name.length <= 160);
-  assert.ok(!result.failedJobs[0].name.includes("\\n"));
+  assert.ok(!result.failedJobs[0].name.includes("\n"));
   assert.equal(result.failedJobs[0].failedSteps[0].name.length, 160);
 });
 
