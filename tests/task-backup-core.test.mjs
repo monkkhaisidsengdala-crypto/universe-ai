@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { exportTaskBackup, importTaskBackup, mergeTaskBackup } from "../task-backup-core.js";
 const current = [{id:"a",title:"Current title",status:"todo",source:"manual",dependsOn:[],evidence:[],history:[],blocker:null,createdAt:"x",updatedAt:"x"}];
-const incoming = [{id:"a",title:"Backup title",status:"done",source:"manual",dependsOn:[],evidence:[{summary:"verified"}],history:[],blocker:null,createdAt:"x",updatedAt:"y"},{id:"b",title:"New task",status:"todo",source:"manual",dependsOn:["a"],evidence:[],history:[],blocker:null,createdAt:"x",updatedAt:"x"}];
+const incoming = [{id:"a",title:"Backup title",status:"done",source:"manual",dependsOn:[],evidence:[{summary:"verified",recordedAt:"2026-12-20T00:00:00Z"}],history:[],blocker:null,createdAt:"x",updatedAt:"y"},{id:"b",title:"New task",status:"todo",source:"manual",dependsOn:["a"],evidence:[],history:[],blocker:null,createdAt:"x",updatedAt:"x"}];
 test("backup round trip retains task data",()=>{const data=exportTaskBackup(incoming);const parsed=importTaskBackup(data);assert.equal(parsed.valid,true);assert.deepEqual(parsed.tasks,incoming);});
 test("merge adds new IDs and safely keeps existing conflicts by default",()=>{const result=mergeTaskBackup(incoming,current);assert.equal(result.valid,true);assert.equal(result.added,1);assert.equal(result.kept,1);assert.equal(result.tasks[0].title,"Current title");});
 test("merge can explicitly replace ID conflicts",()=>{const result=mergeTaskBackup(incoming,current,{conflict:"use-import"});assert.equal(result.replaced,1);assert.equal(result.tasks[0].title,"Backup title");});
