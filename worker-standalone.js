@@ -5,6 +5,7 @@ import { validateApprovalRequest, validateStoredApprovalMetadata } from "./appro
 import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
+import { prepareApprovalAuditChainAppend, verifyApprovalAuditChainRows } from "./approval-audit-chain-store.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1531,7 +1532,17 @@ async function handleApprovals(request,env,requestId) {
           return {...row,details_json:details,auditIntegrity:valid?"valid":"invalid"};
         });
         const invalidCount=events.filter(event=>event.auditIntegrity==="invalid").length;
-        return json({success:invalidCount===0,count:events.length,events,limit:100,auditIntegrity:invalidCount===0?"valid":"invalid",invalidCount},200,requestId);
+        let chainIntegrity="disabled",chainSequence=null,chainError=null;
+        if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true") {
+          const head=await env.DB.prepare("SELECT sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").first();
+          const chainRows=await env.DB.prepare("SELECT sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at FROM approval_audit_chain_entries ORDER BY sequence ASC LIMIT 10000").all();
+          const chain=await verifyApprovalAuditChainRows(chainRows.results||[],head);
+          chainIntegrity=chain.valid?"valid":"invalid";
+          chainSequence=chain.checked;
+          chainError=chain.valid?null:chain.error;
+        }
+        const valid=invalidCount===0&&chainIntegrity!=="invalid";
+        return json({success:valid,count:events.length,events,limit:100,auditIntegrity:valid?"valid":"invalid",invalidCount,chainIntegrity,chainSequence,chainError},200,requestId);
       }
       const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
@@ -1560,12 +1571,20 @@ async function handleApprovals(request,env,requestId) {
         files:reviewedFiles
       };
       const update=env.DB.prepare("UPDATE approval_requests SET status=?,reviewed_at=?,review_nonce=? WHERE id=? AND status='pending' AND expires_at>? AND scope IS ? AND base_commit_sha IS ? AND target_branch IS ? AND patch_sha256 IS ? AND files_json IS ?").bind(status,now,nonce,id,now,pending.scope,pending.base_commit_sha,pending.target_branch,pending.patch_sha256,pending.files_json);
-      const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) SELECT ?,id,?,?,? FROM approval_requests WHERE id=? AND status=? AND review_nonce=? AND scope IS ? AND base_commit_sha IS ? AND target_branch IS ? AND patch_sha256 IS ? AND files_json IS ?").bind(crypto.randomUUID(),status,"authorized_reviewer",JSON.stringify(auditDetails),id,status,nonce,pending.scope,pending.base_commit_sha,pending.target_branch,pending.patch_sha256,pending.files_json);
-      const results=await env.DB.batch([update,audit]);
+      const auditId=crypto.randomUUID(),auditCreatedAt=new Date().toISOString();
+      const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json,created_at) SELECT ?,id,?,?,?,? FROM approval_requests WHERE id=? AND status=? AND review_nonce=? AND scope IS ? AND base_commit_sha IS ? AND target_branch IS ? AND patch_sha256 IS ? AND files_json IS ?").bind(auditId,status,"authorized_reviewer",JSON.stringify(auditDetails),auditCreatedAt,id,status,nonce,pending.scope,pending.base_commit_sha,pending.target_branch,pending.patch_sha256,pending.files_json);
+      const statements=[update,audit];
+      if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true") {
+        const chain=await prepareApprovalAuditChainAppend(env.DB,{id:auditId,requestId:id,event:status,actor:"authorized_reviewer",detailsJson:JSON.stringify(auditDetails),createdAt:auditCreatedAt});
+        statements.push(chain.statement);
+      }
+      const results=await env.DB.batch(statements);
       const changes=Number(results?.[0]?.meta?.changes??results?.[0]?.changes??0);
       const auditChanges=Number(results?.[1]?.meta?.changes??results?.[1]?.changes??0);
+      const chainChanges=env.APPROVAL_AUDIT_CHAIN_ENABLED==="true"?Number(results?.[2]?.meta?.changes??results?.[2]?.changes??0):null;
       if(!changes)return json({success:false,error:"APPROVAL_NOT_PENDING_OR_EXPIRED"},409,requestId);
       if(!auditChanges)throw new Error("approval_audit_not_written");
+      if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true"&&!chainChanges)throw new Error("approval_audit_chain_not_written");
       return json({success:true,id,status,reviewedAt:now,auditRecorded:true,executionEnabled:false,actionExecuted:false},200,requestId);
     }
     const parsed=validateApprovalRequest(body);
@@ -1578,8 +1597,19 @@ async function handleApprovals(request,env,requestId) {
     }
     const item=parsed.request,now=Date.now(),id=crypto.randomUUID(),expiresAt=now+item.expiresInHours*60*60*1000;
     const insert=env.DB.prepare("INSERT INTO approval_requests (id,scope,resource,reason,status,created_at,expires_at,patch_sha256,base_commit_sha,target_branch,files_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.scope,item.resource,item.reason,"pending",now,expiresAt,item.patchSha256||null,item.baseCommitSha||null,item.branch||null,item.files?JSON.stringify(item.files):null);
-    const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,"requested","authorized_reviewer",JSON.stringify({scope:item.scope,resource:item.resource,expiresAt,patchSha256:item.patchSha256||null,baseCommitSha:item.baseCommitSha||null,branch:item.branch||null,files:item.files||[]}));
-    await env.DB.batch([insert,audit]);
+    const auditId=crypto.randomUUID(),auditCreatedAt=new Date().toISOString();
+    const auditDetails={scope:item.scope,resource:item.resource,expiresAt,patchSha256:item.patchSha256||null,baseCommitSha:item.baseCommitSha||null,branch:item.branch||null,files:item.files||[]};
+    const audit=env.DB.prepare("INSERT INTO approval_audit_log (id,request_id,event,actor,details_json,created_at) VALUES (?,?,?,?,?,?)").bind(auditId,id,"requested","authorized_reviewer",JSON.stringify(auditDetails),auditCreatedAt);
+    const statements=[insert,audit];
+    if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true") {
+      const chain=await prepareApprovalAuditChainAppend(env.DB,{id:auditId,requestId:id,event:"requested",actor:"authorized_reviewer",detailsJson:JSON.stringify(auditDetails),createdAt:auditCreatedAt});
+      statements.push(chain.statement);
+    }
+    const results=await env.DB.batch(statements);
+    if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true") {
+      const chainChanges=Number(results?.[2]?.meta?.changes??results?.[2]?.changes??0);
+      if(!chainChanges)throw new Error("approval_audit_chain_not_written");
+    }
     return json({success:true,request:{id,...item,status:"pending",createdAt:now,expiresAt},requiresHumanApproval:true,executionEnabled:false,actionExecuted:false},201,requestId);
   } catch(error) {
     console.error("approval_gateway_failed",requestId,safeError(error));
