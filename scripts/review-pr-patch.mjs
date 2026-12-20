@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { reviewUnifiedPatch } from "../code-review-core.js";
 import { analyzePatchImpact } from "../patch-impact-core.js";
 import { buildSecurityReport, compareSecurityReports, renderSecurityReportMarkdown } from "../security-intelligence-core.js";
+import { buildTestExecutionPlan, summarizeTestExecution } from "../test-execution-core.js";
 
 const patchPath = process.argv[2];
 if (!patchPath) {
@@ -34,11 +35,30 @@ try {
   console.error("Module dependency report unavailable:", error.message);
   process.exit(1);
 }
+const executionPlan = buildTestExecutionPlan(moduleImpact.regression, moduleImpact.graphFiles || []);
+const executionStarted = Date.now();
+let selectedRun = null;
+if (executionPlan.selectedTests.length) {
+  selectedRun = spawnSync(process.execPath, ["--test", ...executionPlan.selectedTests], {
+    encoding: "utf8", timeout: 120000, maxBuffer: 1024 * 1024, shell: false,
+    env: { CI: "true", NODE_ENV: "test", PATH: process.env.PATH || "" }
+  });
+}
+const fullRun = spawnSync("npm", ["test"], {
+  encoding: "utf8", timeout: 120000, maxBuffer: 2 * 1024 * 1024, shell: false,
+  env: { CI: "true", NODE_ENV: "test", PATH: process.env.PATH || "" }
+});
+const testExecution = summarizeTestExecution(executionPlan, selectedRun, fullRun, Date.now() - executionStarted);
+console.log("Test execution intelligence: " + testExecution.status + "; selected=" + testExecution.selectedTests.length + " (" + testExecution.selectedStatus + "); full-suite=" + testExecution.fullSuiteStatus);
+if (selectedRun && selectedRun.status !== 0) console.error("Selected regression tests failed:", (selectedRun.stderr || selectedRun.stdout || "").slice(-4000));
+if (fullRun.status !== 0) console.error("Full regression suite failed:", (fullRun.stderr || fullRun.stdout || "").slice(-6000));
+
 const report = buildSecurityReport({
   impact,
   review: result,
   moduleImpact,
   regression: moduleImpact.regression,
+  testExecution,
   metadata: {
     commit: process.env.GITHUB_SHA || "local",
     pullRequest: process.env.GITHUB_PR_NUMBER || null,
@@ -75,6 +95,10 @@ for (const signal of impact.signals) {
 }
 for (const recommendation of impact.recommendations) {
   console.log(`[CHECK] ${recommendation}`);
+}
+if (testExecution.status !== "passed") {
+  console.error("Automated test execution did not pass; review is blocked.");
+  process.exit(1);
 }
 if (!impact.validInput) {
   console.error(impact.errors.join("\n"));
