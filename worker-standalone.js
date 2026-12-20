@@ -330,22 +330,22 @@ const clean = (value, max = 4000) => String(value ?? "").trim().slice(0, max);
 // 5.9.0: bounded multilingual semantic frame extraction (rules, not embeddings).
 
 const SEMANTIC_ACTIONS = Object.freeze([
-  ["create", /สร้าง|ทำขึ้น|เขียน|ออกแบบ|build|create|write|design|develop|implement/i],
+  ["create", /สร้าง|ทำขึ้น|เขียน|ออกแบบ|พัฒนา|build|create|write|design|develop|implement/i],
   ["modify", /แก้ไข|ปรับปรุง|เปลี่ยน|เพิ่ม|ลบ|fix|change|update|modify|add|remove|improve/i],
   ["analyze", /วิเคราะห์|ประเมิน|เปรียบเทียบ|ตรวจสอบ|analy[sz]e|evaluate|compare|inspect|review/i],
   ["explain", /อธิบาย|หมายถึงอะไร|คืออะไร|explain|what is|define/i],
   ["plan", /วางแผน|แผนงาน|ขั้นตอน|roadmap|plan|steps/i],
   ["retrieve", /ค้นหา|ค้นคว้า|หาให้|ค้นดู|search|find|look up|research/i],
-  ["continue", /^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\\s]*$/i]
+  ["continue", /^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\s]*$/i]
 ]);
 const SEMANTIC_TARGETS = Object.freeze([
   ["website", /เว็บไซต์|เว็บแอป|website|web app/i],
-  ["api", /\\bapi\\b/i],
-  ["worker", /\\bworker\\b|เวิร์กเกอร์/i],
+  ["api", /\bapi\b/i],
+  ["worker", /\bworker\b|เวิร์กเกอร์/i],
   ["repository", /github|repository|repo|คลังโค้ด/i],
-  ["database", /ฐานข้อมูล|database|\\bd1\\b|\\bsql\\b/i],
-  ["ai_system", /\\bai\\b|ปัญญาประดิษฐ์|สมองกลาง|cognitive core/i],
-  ["tests", /ทดสอบ|test suite|\\bci\\b|regression/i],
+  ["database", /ฐานข้อมูล|database|\bd1\b|\bsql\b/i],
+  ["ai_system", /\bai\b|ปัญญาประดิษฐ์|สมองกลาง|cognitive core/i],
+  ["tests", /ทดสอบ|test suite|\bci\b|regression/i],
   ["memory", /ความจำ|memory|knowledge base|ฐานความรู้/i],
   ["mobile", /มือถือ|โทรศัพท์|android|mobile/i]
 ]);
