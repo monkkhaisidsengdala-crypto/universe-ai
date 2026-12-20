@@ -140,87 +140,132 @@ Promise.allSettled([loadLiveStatus(),loadPerformance()]).then(results=>{
 </script>
 <script>
 (()=>{
+'use strict';
 const API='https://universe-ai-api.monkkhaisidengdala.workers.dev';
+const REPO_API='https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai';
 const input=document.getElementById('developerCommand');
 const output=document.getElementById('commandOutput');
 const state=document.getElementById('commandState');
 if(!input||!output)return;
+const commandHistory=[];let historyIndex=0;
 const tasks=[
 'Command Lab allowlisted developer console',
 'Live Worker health and Performance metrics integration',
 'Developer task tracker with verifiable acceptance criteria',
 'Code Workspace read-only repository browser',
+'Patch and diff workspace',
+'GitHub CI and release status integration',
 'Proposal intake and reviewer queue',
-'Isolated sandbox and automated test reports',
-'GitHub CI and release status integration'
+'Isolated sandbox and automated test reports'
 ];
-const write=(text)=>{output.textContent+='\n\n> '+text+'\n';output.scrollTop=output.scrollHeight};
-const setBusy=(busy)=>{state.textContent=busy?'กำลังทำงาน…':'พร้อมใช้งาน';state.className='status '+(busy?'wait':'ok')};
+const write=value=>{output.textContent+='\n\n> '+value+'\n';output.scrollTop=output.scrollHeight};
+const result=value=>{output.textContent+='\n'+value;output.scrollTop=output.scrollHeight};
+const setBusy=busy=>{if(state){state.textContent=busy?'กำลังทำงาน…':'พร้อมใช้งาน';state.className='status '+(busy?'wait':'ok')}};
 const help=()=>[
-'Universe AI Developer Console — allowlisted commands',
-'',
+'Universe AI Developer Console — available commands','',
 'help                         แสดงคำสั่งทั้งหมด',
 'system.status                ตรวจ Worker health',
 'system.check                 ตรวจ Worker + Performance API',
 'system.metrics               อ่าน Performance metrics',
-'dev.tasks                    แสดงรายการงานพัฒนา',
-'dev.plan [รายละเอียดงาน]     สร้างแผนงานพัฒนา',\n'dev.next                      แนะนำงานถัดไป',\n'dev.acceptance [งาน]          สร้างเกณฑ์รับมอบงาน',\n'dev.prompt [งาน]              สร้าง Developer Brief',
+'dev.tasks                    แสดงงานพัฒนาทั้งหมด',
+'dev.plan [รายละเอียดงาน]     สร้างแผนงาน',
+'dev.next                     แนะนำลำดับงานถัดไป',
+'dev.acceptance [งาน]         สร้างเกณฑ์รับมอบ',
+'dev.prompt [งาน]             สร้าง Developer Brief',
+'repo.tree                    แสดงไฟล์ใน GitHub repository',
+'repo.find [คำค้น]            ค้นหาชื่อไฟล์/พาธ',
+'repo.read [path]             อ่านไฟล์จาก main branch',
+'github.prs                   ดู Pull Requests ล่าสุด',
 'repo.open                    เปิด GitHub repository',
-'site.open                    เปิดเว็บไซต์ Universe AI',
-'',
-'ไม่รองรับ shell, eval, arbitrary code, secret access หรือคำสั่ง deploy'
+'site.open                    เปิดเว็บไซต์ Universe AI','',
+'คำสั่งอ่านข้อมูลจริงจาก GitHub/Worker; ไม่มี shell/eval/secret access หรือ deploy command'
 ].join('\n');
+async function getJson(url){
+ const response=await fetch(url,{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
+ if(!response.ok)throw new Error('HTTP '+response.status+' · '+url);
+ return response.json();
+}
 async function health(){
- const started=performance.now();
- const response=await fetch(API+'/',{cache:'no-store'});
- if(!response.ok)throw new Error('Worker HTTP '+response.status);
- const data=await response.json();
+ const started=performance.now(),data=await getJson(API+'/');
  return {data,latency:Math.round(performance.now()-started)};
 }
 async function metrics(){
- const response=await fetch(API+'/api/performance/metrics?limit=100',{cache:'no-store'});
- if(!response.ok)throw new Error('Metrics HTTP '+response.status);
- const data=await response.json();
+ const data=await getJson(API+'/api/performance/metrics?limit=100');
  if(!data.success)throw new Error(data.error||'Metrics API unavailable');
  return data.performanceHistory||{};
 }
+async function tree(){
+ const data=await getJson(REPO_API+'/git/trees/main?recursive=1');
+ if(data.truncated)throw new Error('Repository tree is truncated; narrow the request');
+ return data.tree.filter(item=>item.type==='blob').map(item=>item.path);
+}
 function format(value){return value===null||value===undefined?'ไม่พร้อม':Math.round(Number(value)).toLocaleString()+' ms'}
 async function run(raw){
- const value=raw.trim();
- if(!value)return;
+ const value=raw.trim();if(!value)return;
+ commandHistory.push(value);if(commandHistory.length>60)commandHistory.shift();historyIndex=commandHistory.length;
  write(value);setBusy(true);
  try{
-  const [name,...args]=value.split(/\s+/),arg=args.join(' ');
-  switch(name.toLowerCase()){
-   case 'help': output.textContent+='\n'+help();break;
+  const [name,...args]=value.split(/\s+/),arg=args.join(' '),cmd=name.toLowerCase();
+  switch(cmd){
+   case 'help':result(help());break;
    case 'system.status':{
-    const h=await health();output.textContent+='\nWorker: '+(h.data.status||'unknown')+'\nVersion: '+(h.data.version||'unknown')+'\nDatabase: '+(h.data.database||'unknown')+'\nAPI latency: '+h.latency+' ms';break;
+    const h=await health();result('Worker: '+(h.data.status||'unknown')+'\nVersion: '+(h.data.version||'unknown')+'\nDatabase: '+(h.data.database||'unknown')+'\nAPI latency: '+h.latency+' ms');break;
    }
    case 'system.check':{
-    const results=await Promise.allSettled([health(),metrics()]);
-    if(results[0].status==='fulfilled'){const h=results[0].value;output.textContent+='\n[Worker] '+(h.data.status||'unknown')+' · v'+(h.data.version||'?')+' · '+h.latency+' ms';}
-    else output.textContent+='\n[Worker] ERROR: '+results[0].reason.message;
-    if(results[1].status==='fulfilled'){const p=results[1].value;output.textContent+='\n[Metrics] samples: '+(p.sampleCount??0)+' · total avg: '+format(p.averagesMs?.total)+' · P95: '+format(p.percentilesMs?.p95)+' · trend: '+(p.trend||'unknown');}
-    else output.textContent+='\n[Metrics] ERROR: '+results[1].reason.message;
-    break;
+    const [h,p]=await Promise.allSettled([health(),metrics()]);
+    result((h.status==='fulfilled'?'[Worker] '+(h.value.data.status||'unknown')+' · v'+(h.value.data.version||'?')+' · '+h.value.latency+' ms':'[Worker] ERROR '+h.reason.message)+'\n'+(p.status==='fulfilled'?'[Metrics] samples '+(p.value.sampleCount??0)+' · avg '+format(p.value.averagesMs?.total)+' · P95 '+format(p.value.percentilesMs?.p95)+' · '+(p.value.trend||'unknown'):'[Metrics] ERROR '+p.reason.message));break;
    }
    case 'system.metrics':{
-    const p=await metrics();output.textContent+='\nSamples: '+(p.sampleCount??0)+'\nAverage total: '+format(p.averagesMs?.total)+'\nAverage Gemini: '+format(p.averagesMs?.gemini)+'\nAverage database: '+format(p.averagesMs?.database)+'\nP50: '+format(p.percentilesMs?.p50)+'\nP95: '+format(p.percentilesMs?.p95)+'\nTrend: '+(p.trend||'insufficient_history');break;
+    const p=await metrics();result('Samples: '+(p.sampleCount??0)+'\nAverage total: '+format(p.averagesMs?.total)+'\nAverage Gemini: '+format(p.averagesMs?.gemini)+'\nAverage database: '+format(p.averagesMs?.database)+'\nP50: '+format(p.percentilesMs?.p50)+'\nP95: '+format(p.percentilesMs?.p95)+'\nTrend: '+(p.trend||'insufficient_history'));break;
    }
-   case 'dev.tasks':output.textContent+='\nDevelopment backlog:\n'+tasks.map((t,i)=>(i+1)+'. '+t).join('\n');break;
+   case 'dev.tasks':result('Development backlog:\n'+tasks.map((task,index)=>(index+1)+'. '+task).join('\n'));break;
    case 'dev.plan':{
-    if(!arg){output.textContent+='\nกรุณาระบุงาน เช่น dev.plan เพิ่มระบบทดสอบ API';break}
-    output.textContent+='\nแผนเริ่มต้น: '+arg+'\n1. กำหนดขอบเขตและ acceptance criteria\n2. ตรวจโครงสร้างไฟล์และ API ที่เกี่ยวข้อง\n3. ออกแบบการเปลี่ยนแปลงแบบแยกส่วน\n4. เขียนโค้ดและ regression tests\n5. รัน CI และตรวจ Preview\n6. ตรวจผลจริงก่อน Merge/Deploy\n\nสถานะ: เป็นแผนร่าง ยังไม่มีการแก้โค้ด';break;
+    if(!arg){result('ตัวอย่าง: dev.plan เพิ่มระบบทดสอบ API');break}
+    result('แผนพัฒนา: '+arg+'\n1. ตรวจไฟล์และ API ปัจจุบัน\n2. กำหนด acceptance criteria และ edge cases\n3. ออกแบบการเปลี่ยนแปลง\n4. ลงมือแก้โค้ดและเพิ่ม tests\n5. ตรวจผลทดสอบ\n6. รวมและเผยแพร่ขึ้นเว็บไซต์จริง\nสถานะ: แผนร่าง ยังไม่ได้แก้ไฟล์');break;
    }
-   case 'repo.open':window.open('https://github.com/monkkhaisidsengdala-crypto/universe-ai','_blank','noopener');output.textContent+='\nเปิด GitHub repository แล้ว';break;
-   case 'site.open':window.open('https://universe-ai.pages.dev/','_blank','noopener');output.textContent+='\nเปิดเว็บไซต์ Universe AI แล้ว';break;
-   default:output.textContent+='\nไม่รู้จักคำสั่ง: '+name+'\nพิมพ์ help เพื่อดูคำสั่งที่รองรับ';
+   case 'dev.next':result('ลำดับงานแนะนำ:\n1. ทำ Command Lab ให้เสถียร\n2. ขยาย Code Workspace ให้ค้นหาและอ่านไฟล์ได้\n3. เพิ่ม Patch Editor และ Diff Viewer\n4. เชื่อม GitHub PR/CI\n5. สร้าง Automated Test Runner\n6. เชื่อม Proposal Queue และ Skills Registry');break;
+   case 'dev.acceptance':{
+    if(!arg){result('ตัวอย่าง: dev.acceptance Code Workspace');break}
+    result('Acceptance criteria — '+arg+'\n- มีหน้าจอใช้งานบน Developer Studio\n- มี loading, empty, success และ error states\n- ตรวจ input และจัดการข้อผิดพลาด\n- มี tests ครอบคลุมกรณีหลักและขอบเขต\n- ตรวจผลบนเว็บไซต์จริงหลังเผยแพร่');break;
+   }
+   case 'dev.prompt':{
+    if(!arg){result('ตัวอย่าง: dev.prompt เพิ่ม GitHub CI monitor');break}
+    result('DEVELOPER BRIEF\nProject: Universe AI\nTask: '+arg+'\nInspect existing architecture first; implement inside Developer Studio; reuse dependencies; define acceptance criteria; add regression tests; update documentation and UI; verify production result after publishing.\nDeliverables: code, tests, changelog, and verified deployment status.');break;
+   }
+   case 'repo.tree':{
+    const paths=await tree();result('Repository files ('+paths.length+'):\n'+paths.slice(0,250).join('\n')+(paths.length>250?'\n… แสดง 250 รายการแรก':'')+'\n\nใช้ repo.read [path] เพื่ออ่านไฟล์');break;
+   }
+   case 'repo.find':{
+    if(!arg){result('ตัวอย่าง: repo.find worker');break}
+    const paths=await tree(),q=arg.toLowerCase(),matches=paths.filter(path=>path.toLowerCase().includes(q));
+    result('พบ '+matches.length+' ไฟล์ที่ตรงกับ "'+arg+'":\n'+(matches.slice(0,100).join('\n')||'ไม่พบไฟล์'));break;
+   }
+   case 'repo.read':{
+    if(!arg){result('ตัวอย่าง: repo.read worker-standalone.js');break}
+    if(arg.startsWith('/')||arg.includes('..')||arg.includes('://'))throw new Error('Invalid repository path');
+    const paths=await tree();if(!paths.includes(arg))throw new Error('ไม่พบไฟล์ใน main branch: '+arg);
+    const response=await fetch('https://raw.githubusercontent.com/monkkhaisidsengdala-crypto/universe-ai/main/'+arg,{cache:'no-store'});
+    if(!response.ok)throw new Error('อ่านไฟล์ไม่สำเร็จ HTTP '+response.status);
+    const content=await response.text();result('FILE: '+arg+' · '+content.length+' chars\n'+content.slice(0,14000)+(content.length>14000?'\n… ตัดการแสดงผลที่ 14,000 ตัวอักษร':''));
+    break;
+   }
+   case 'github.prs':{
+    const prs=await getJson(REPO_API+'/pulls?state=all&per_page=20');
+    result('Recent Pull Requests:\n'+prs.map(pr=>'#'+pr.number+' ['+pr.state+(pr.merged_at?' · merged':'')+'] '+pr.title+' · '+pr.head.ref).join('\n'));break;
+   }
+   case 'repo.open':window.open('https://github.com/monkkhaisidsengdala-crypto/universe-ai','_blank','noopener');result('เปิด GitHub repository');break;
+   case 'site.open':window.open('https://universe-ai.pages.dev/','_blank','noopener');result('เปิดเว็บไซต์ Universe AI');break;
+   default:result('ไม่รู้จักคำสั่ง: '+name+'\nพิมพ์ help เพื่อดูคำสั่ง');
   }
- }catch(error){output.textContent+='\nERROR: '+(error?.message||'ไม่สามารถดำเนินการได้');}
- finally{setBusy(false);output.scrollTop=output.scrollHeight;}
+ }catch(error){result('ERROR: '+(error?.message||'ไม่สามารถดำเนินการได้'))}
+ finally{setBusy(false);output.scrollTop=output.scrollHeight}
 }
 document.getElementById('runDeveloperCommand')?.addEventListener('click',()=>{const value=input.value;input.value='';run(value)});
-input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();document.getElementById('runDeveloperCommand').click()}else if(event.key==='ArrowUp'){event.preventDefault();if(historyIndex>0){historyIndex--;input.value=commandHistory[historyIndex]||''}}else if(event.key==='ArrowDown'){event.preventDefault();if(historyIndex<commandHistory.length-1){historyIndex++;input.value=commandHistory[historyIndex]||''}else{historyIndex=commandHistory.length;input.value=''}}});
+input.addEventListener('keydown',event=>{
+ if(event.key==='Enter'){event.preventDefault();document.getElementById('runDeveloperCommand').click()}
+ else if(event.key==='ArrowUp'){event.preventDefault();if(historyIndex>0){historyIndex--;input.value=commandHistory[historyIndex]||''}}
+ else if(event.key==='ArrowDown'){event.preventDefault();if(historyIndex<commandHistory.length-1){historyIndex++;input.value=commandHistory[historyIndex]||''}else{historyIndex=commandHistory.length;input.value=''}}
+});
 document.querySelectorAll('[data-command]').forEach(button=>button.addEventListener('click',()=>run(button.dataset.command)));
 document.getElementById('clearCommandOutput')?.addEventListener('click',()=>{output.textContent='Console cleared. Type help to continue.'});
 })();
