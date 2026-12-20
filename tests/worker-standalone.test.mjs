@@ -905,6 +905,7 @@ test("knowledge approval records the first version only when the snapshot insert
       assert.match(items[0].sql,/UPDATE knowledge SET status/);
       assert.match(items[1].sql,/INSERT INTO knowledge_versions/);
       assert.match(items[1].sql,/COALESCE\(MAX\(version\),0\)\+1/);
+      assert.match(items[1].sql,/NOT EXISTS \\(SELECT 1 FROM knowledge_versions WHERE knowledge_id=knowledge\\.id\\)/);
       return [{meta:{changes:1}},{meta:{changes:1}}];
     }
   };
