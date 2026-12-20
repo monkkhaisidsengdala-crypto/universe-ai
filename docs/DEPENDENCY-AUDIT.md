@@ -28,3 +28,16 @@ The audit queries npm's configured advisory service and fails for high or critic
 ## Next hardening step
 
 Commit and review a project-owned `package-lock.json`. Then use `npm ci --ignore-scripts` in CI and audit that exact committed dependency tree. Review license obligations separately before distribution.
+
+## License metadata review
+
+The Developer Studio Security & Audit panel includes a read-only scanner for npm lockfile package metadata. It groups declared SPDX-like license strings into common permissive identifiers, copyleft identifiers that require human review, unknown identifiers, and missing metadata.
+
+This is a triage aid only:
+- It reads the `license` field from npm lockfile package entries; it does not fetch or inspect each package's LICENSE/NOTICE files.
+- It does not interpret every valid SPDX expression or custom license reference.
+- It does not determine whether a license is compatible with the project's distribution model.
+- Bundled optional platform packages may appear even when they are not used in a particular deployment target.
+- A copyleft flag is not automatically a violation. Review the exact license terms, linking/distribution model, notices, and applicable exceptions.
+
+A committed, reviewed `package-lock.json` is required before the dashboard can run this scan against the repository's canonical dependency resolution.
