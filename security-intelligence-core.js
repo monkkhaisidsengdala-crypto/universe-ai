@@ -130,7 +130,7 @@ export function renderSecurityReportMarkdown(report, comparison = null) {
       `- Selected tests: ${report.regression.selectedTests.length}`,
       `- Direct-import coverage estimate: ${report.regression.coverage === null ? "n/a" : report.regression.coverage + "%"}`,
       ...(report.regression.selectedTests.length ? report.regression.selectedTests.map(file => `- Run: ${file}`) : ["- No affected test file selected."]),
-      ...(report.regression.uncoveredChangedFiles.length ? report.regression.uncoveredChangedFiles.map(file => `- Test gap to review: ${file}`) : ["- No direct-import test gaps detected."])
+      ...(report.regression.uncoveredChangedFiles.length ? report.regression.uncoveredChangedFiles.map(file => `- Test gap to review: ${file}`) : ["- No direct-import test gaps detected."]),
       ...(report.regression.testGapAnalysis ? [
         `- Total untested-module candidates: ${report.regression.testGapAnalysis.totalGaps}`,
         ...report.regression.testGapAnalysis.prioritized.slice(0, 20).map(gap => `- [${gap.priority.toUpperCase()} ${gap.score}/100] ${gap.file}: ${gap.suggestedCases.join("; ")}`)
