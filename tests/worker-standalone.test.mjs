@@ -1565,6 +1565,34 @@ test("approval rejection audit retains exact patch metadata without executing ac
   assert.deepEqual(auditDetails.files,["src/rejected.js"]);
 });
 
+test("concurrent approval reviews produce only one state transition and audit", async () => {
+  let consumed=false;
+  let auditInsertions=0;
+  const db={
+    prepare(){return {bind(){return {first:async()=>({scope:"cloudflare.deploy",base_commit_sha:null,target_branch:null,patch_sha256:null,files_json:null})};}};},
+    async batch(items){
+      if(!consumed) {
+        consumed=true;
+        auditInsertions++;
+        return [{meta:{changes:1}},{meta:{changes:1}}];
+      }
+      return [{meta:{changes:0}},{meta:{changes:0}}];
+    }
+  };
+  const makeReview=()=>new Request("https://example.test/api/approvals/review",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-race",decision:"approve",reviewReason:"Concurrent reviewer decision"})
+  });
+  const env={DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)};
+  const responses=await Promise.all([worker.fetch(makeReview(),env),worker.fetch(makeReview(),env)]);
+  const bodies=await Promise.all(responses.map(response=>response.json()));
+  assert.deepEqual(responses.map(response=>response.status).sort(),[200,409]);
+  assert.equal(bodies.filter(body=>body.status==="approved").length,1);
+  assert.equal(bodies.filter(body=>body.error==="APPROVAL_NOT_PENDING_OR_EXPIRED").length,1);
+  assert.equal(auditInsertions,1);
+});
+
 test("approval review requires a meaningful audit reason", async () => {
   const db={prepare(){throw new Error("database_must_not_be_touched");}};
   const response=await worker.fetch(new Request("https://example.test/api/approvals/review",{
