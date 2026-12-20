@@ -32,3 +32,7 @@ The impact score is informational and does not independently approve or block a 
 For pull requests, the Node.js 22 job writes a versioned JSON report and a readable Markdown summary to the runner temporary directory. The workflow uploads these files as a GitHub Actions artifact with a 30-day retention period. The report contains the commit and pull request references, heuristic impact score, affected paths, recommendations, and static review finding counts.
 
 The comparison helper accepts a prior schema-version-1 report and computes score, severity-band, finding-count, and changed-file deltas. The current workflow does not automatically fetch or select a previous artifact as a baseline; comparisons require a trusted baseline report to be supplied explicitly. Artifact retention is finite and is not a permanent audit database.
+
+## Regression test intelligence
+
+The static analyzer selects test files that directly or transitively import changed modules, and reports changed files without a directly importing test. The percentage is only a direct-import heuristic, not measured code coverage. It does not execute only the selected tests: CI continues to run the full regression suite. Treat the selection as a review aid and confirm behavioral coverage manually.
