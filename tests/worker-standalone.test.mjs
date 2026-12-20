@@ -24,11 +24,11 @@ function mockDb() {
   };
 }
 
-test("health reports cognitive core 3.4.0 and database availability", async () => {
+test("health reports cognitive core 3.5.0 and database availability", async () => {
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "3.4.0");
+  assert.equal(body.version, "3.5.0");
   assert.equal(body.database, "connected");
   assert.ok(body.features.includes("Feedback Aggregation"));
 });
@@ -60,7 +60,7 @@ test("chat exposes task plan and transparent heuristic review", async () => {
     }), { DB: mockDb(), GEMINI_API_KEY: "test-key" });
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.version, "3.4.0");
+    assert.equal(body.version, "3.5.0");
     assert.equal(body.taskType, "planning");
     assert.equal(body.taskComplexity, "standard");
     assert.ok(Array.isArray(body.reasoningPlan));
@@ -69,4 +69,32 @@ test("chat exposes task plan and transparent heuristic review", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("feedback correction enters pending human review without model training", async () => {
+  let inserted = null;
+  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Universe AI คืออะไร", correctedAnswer: "Universe AI เป็นผู้ช่วยที่ใช้ Gemini ร่วมกับระบบความจำและฐานความรู้ของตนเอง" })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "pending_review");
+  assert.equal(body.modelWeightsUpdated, false);
+  assert.ok(inserted);
+  assert.match(inserted.sql, /INSERT INTO knowledge/);
+  assert.equal(inserted.values[5], 0.5);
+  assert.equal(inserted.values[6], "pending_review");
+});
+
+test("feedback correction rejects too-short corrected answers", async () => {
+  const db = { prepare() { throw new Error("database must not be called"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "test", correctedAnswer: "short" })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "CORRECTION_TOO_SHORT");
 });
