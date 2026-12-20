@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { analyzeTestRootCause } from "../test-root-cause-core.js";
 
 test("classifies assertion failures and captures bounded evidence", () => {
-  const result = analyzeTestRootCause({ fullResult: { status: 1, stdout: "not ok 4 - rejects invalid input\\n  AssertionError: expected false to equal true" }, changedFiles: ["src/api.js"] });
+  const result = analyzeTestRootCause({ fullResult: { status: 1, stdout: "not ok 4 - rejects invalid input\n  AssertionError: expected false to equal true" }, changedFiles: ["src/api.js"] });
   assert.equal(result.status, "failure-evidence-analyzed");
   assert.ok(result.likelyClasses.includes("assertion"));
   assert.ok(result.failures[0].excerpts.some(line => line.includes("AssertionError")));
@@ -29,7 +29,7 @@ test("does not invent a cause when there is no failure evidence", () => {
 });
 
 test("bounds related paths and log excerpts", () => {
-  const result = analyzeTestRootCause({ fullResult: { status: 1, stdout: Array(100).fill("not ok - failing assertion").join("\\n") }, changedFiles: Array.from({length:100},(_,i)=>"src/"+i+".js") });
+  const result = analyzeTestRootCause({ fullResult: { status: 1, stdout: Array(100).fill("not ok - failing assertion").join("\n") }, changedFiles: Array.from({length:100},(_,i)=>"src/"+i+".js") });
   assert.ok(result.relatedFiles.length <= 50);
   assert.ok(result.failures[0].excerpts.length <= 5);
 });
