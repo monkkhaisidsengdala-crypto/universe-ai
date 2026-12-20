@@ -11,42 +11,72 @@ const columns = {
 const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
 
-function database() {
+function database({ headCount = 1, entryCount = 0 } = {}) {
   return {
     prepare(sql) {
-      if(sql==="SELECT 1 AS ok") return {first:async()=>({ok:1})};
-      if(sql.includes("sqlite_master")) return {all:async()=>({results:[
-        ...Object.keys(columns).map(name=>({type:"table",name})),
-        {type:"table",name:"d1_migrations"},
-        ...triggers.map(name=>({type:"trigger",name})),
-        ...indexes.map(name=>({type:"index",name}))
-      ]})};
-      if(sql.startsWith("PRAGMA table_info")) {
-        const table=sql.match(/"([^"]+)"/)?.[1];
-        return {all:async()=>({results:(columns[table]||[]).map(name=>({name}))})};
+      if (sql === "SELECT 1 AS ok") return { first: async () => ({ ok: 1 }) };
+      if (sql.includes("sqlite_master")) return { all: async () => ({ results: [
+        ...Object.keys(columns).map(name => ({ type: "table", name })),
+        { type: "table", name: "d1_migrations" },
+        ...triggers.map(name => ({ type: "trigger", name })),
+        ...indexes.map(name => ({ type: "index", name }))
+      ] }) };
+      if (sql.startsWith("PRAGMA table_info")) {
+        const table = sql.match(/"([^"]+)"/)?.[1];
+        return { all: async () => ({ results: (columns[table] || []).map(name => ({ name })) }) };
       }
-      if(sql.includes("FROM d1_migrations")) return {all:async()=>({results:["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql"].map(name=>({name}))})};
-      if(sql.includes("approval_audit_chain_head")) return {first:async()=>({id:"global",sequence:0,head_hash:"0".repeat(64)})};
-      throw new Error("unexpected query "+sql);
+      if (sql.includes("FROM d1_migrations")) return { all: async () => ({ results:
+        ["0007_approval_gateway.sql", "0008_patch_bound_approvals.sql", "0009_approval_audit_hash_chain.sql"].map(name => ({ name }))
+      }) };
+      if (sql.includes("COUNT(*) AS count FROM approval_audit_chain_head")) {
+        return { first: async () => ({ count: headCount }) };
+      }
+      if (sql.includes("COUNT(*) AS count FROM approval_audit_chain_entries")) {
+        return { first: async () => ({ count: entryCount }) };
+      }
+      if (sql.includes("FROM approval_audit_chain_head WHERE id='global'")) {
+        return { first: async () => ({ id: "global", sequence: 0, head_hash: "0".repeat(64) }) };
+      }
+      throw new Error("unexpected query " + sql);
     }
   };
 }
 
-test("GET readiness endpoint returns ready without enabling the chain",async()=>{
-  const response=await worker.fetch(new Request("https://unit.test/api/approvals/readiness"),{DB:database()});
-  const body=await response.json();
-  assert.equal(response.status,200);
-  assert.equal(body.ready,true);
-  assert.equal(body.activationAllowed,false);
-  assert.ok(body.checks.every(check=>check.passed));
+test("GET readiness endpoint returns ready without enabling the chain", async () => {
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), { DB: database() });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ready, true);
+  assert.equal(body.activationAllowed, false);
+  assert.ok(body.checks.every(check => check.passed));
 });
 
-test("GET readiness endpoint returns 503 when the activation flag is enabled",async()=>{
-  const response=await worker.fetch(new Request("https://unit.test/api/approvals/readiness"),{
-    DB:database(),APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+test("GET readiness endpoint returns 503 when the activation flag is enabled", async () => {
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), {
+    DB: database(), APPROVAL_AUDIT_CHAIN_ENABLED: "true"
   });
-  const body=await response.json();
-  assert.equal(response.status,503);
-  assert.equal(body.ready,false);
-  assert.ok(body.checks.some(check=>check.name==="audit_chain_disabled"&&!check.passed));
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.ready, false);
+  assert.ok(body.checks.some(check => check.name === "audit_chain_disabled" && !check.passed));
+});
+
+test("GET readiness endpoint fails closed when genesis has duplicate heads", async () => {
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), {
+    DB: database({ headCount: 2 })
+  });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.ready, false);
+  assert.ok(body.checks.some(check => check.name === "chain_genesis" && !check.passed));
+});
+
+test("GET readiness endpoint fails closed when genesis already has chain entries", async () => {
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness"), {
+    DB: database({ entryCount: 1 })
+  });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.ready, false);
+  assert.ok(body.checks.some(check => check.name === "chain_genesis" && !check.passed));
 });
