@@ -1,4 +1,5 @@
 import { transitionProgressTask } from './task-progress-core.js';
+import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
 
 (() => {
   'use strict';
@@ -25,9 +26,14 @@ import { transitionProgressTask } from './task-progress-core.js';
     } catch { return []; }
   }
 
+  function publishProgress() {
+    window.dispatchEvent(new CustomEvent('universe:task-progress', { detail: { summary: summarizeTaskProgress(tasks) } }));
+  }
+
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(tasks.slice(0, 200)));
+      publishProgress();
       status.textContent = 'บันทึกในเบราว์เซอร์นี้แล้ว';
       status.className = 'status ok';
     } catch {

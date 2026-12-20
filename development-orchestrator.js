@@ -1,5 +1,6 @@
 import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory } from "./development-orchestrator-core.js";
 import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLesson, searchApprovedDevelopmentLessons, summarizeDevelopmentMemory } from "./development-memory-core.js";
+import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE_KEY } from "./task-orchestrator-bridge-core.js";
 
 (() => {
   "use strict";
@@ -48,17 +49,21 @@ import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLes
     node.type = "button"; node.className = "btn"; node.textContent = label; node.disabled = disabled;
     node.addEventListener("click", action); return node;
   }
+  function readTaskProgress() {
+    try { return summarizeTaskProgress(JSON.parse(localStorage.getItem(TASK_PROGRESS_STORAGE_KEY) || "[]")); }
+    catch { return summarizeTaskProgress([]); }
+  }
   function render() {
     stagesNode.replaceChildren();
     if (!workflow) {
-      summaryNode.textContent = "ยังไม่มี Workflow · เริ่มจากเป้าหมายหรือแผนที่สร้างใน AI Command Center";
+      summaryNode.textContent = "ยังไม่มี Workflow · เริ่มจากเป้าหมายหรือแผนที่สร้างใน AI Command Center" + " · " + formatTaskProgressSummary(readTaskProgress());
       progress.textContent = "0%";
       completeButton.disabled = true; addTasksButton.disabled = true;
       return;
     }
     const summary = summarizeDevelopmentWorkflow(workflow);
     const health = analyzeWorkflowBlockers(workflow);
-    summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้");
+    summaryNode.textContent = summary.completed + "/" + summary.total + " ขั้นตอน · ขั้นถัดไป: " + summary.nextTitle + (health.blockers.length ? " · มี " + health.blockers.length + " จุดติดขัด" : " · ไม่พบ blocker ที่บันทึกไว้") + " · " + formatTaskProgressSummary(readTaskProgress());
     renderMemory();
     priorityNode.replaceChildren();
     const prioritized = prioritizeDevelopmentTasks(workflow.planSteps);
@@ -176,6 +181,7 @@ import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLes
     save(); render();
     setStatus("ได้รับหลักฐานอัตโนมัติจาก " + type + " และอัปเดต Workflow แล้ว", "ok");
   }
+  window.addEventListener("universe:task-progress", () => { render(); });
   window.addEventListener("universe:patch-validated", event => handleAutomatedEvidence("patch-validation", event));
   window.addEventListener("universe:code-reviewed", event => handleAutomatedEvidence("code-review", event));
   window.addEventListener("universe:ci-result", event => handleAutomatedEvidence("regression-tests", event));
