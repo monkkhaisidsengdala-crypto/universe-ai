@@ -1605,6 +1605,29 @@ function summarizeCommitCiEvidence(result, language = "th") {
     (language === "th" ? "ยังไม่มีหลักฐานยืนยัน" : "unavailable");
   const sha = result.commitSha || "";
   const url = result.evidence?.runUrl || "";
+  const errors = {
+    GITHUB_RATE_LIMITED: language === "th"
+      ? "GitHub จำกัดจำนวนคำขอชั่วคราว ควรรอก่อนตรวจซ้ำ" : "GitHub rate limit reached; wait before retrying.",
+    GITHUB_ACCESS_DENIED: language === "th"
+      ? "GitHub ปฏิเสธการเข้าถึงหลักฐาน CI ตรวจสอบสิทธิ์การเข้าถึง repository" : "GitHub denied access to CI evidence; check repository access.",
+    GITHUB_RESOURCE_NOT_FOUND: language === "th"
+      ? "ไม่พบ workflow หรือข้อมูล CI ที่ร้องขอ" : "The requested workflow or CI resource was not found.",
+    GITHUB_SERVER_ERROR: language === "th"
+      ? "เซิร์ฟเวอร์ GitHub ขัดข้องชั่วคราว สามารถลองใหม่ได้" : "GitHub returned a temporary server error; retry may help.",
+    GITHUB_HTTP_STATUS_UNAVAILABLE: language === "th"
+      ? "ไม่สามารถรับสถานะ HTTP จาก GitHub ได้" : "GitHub did not provide an HTTP status.",
+    GITHUB_API_REQUEST_FAILED: language === "th"
+      ? "การเชื่อมต่อ GitHub ล้มเหลวหรือหมดเวลา" : "GitHub request failed or timed out."
+  };
+  const errorHint = errors[result.error] || "";
+  const retry = Number.isFinite(result.retryAfterSeconds)
+    ? (language === "th" ? " · ลองใหม่หลัง " + result.retryAfterSeconds + " วินาที" : " · Retry after " + result.retryAfterSeconds + " seconds")
+    : result.retryable ? (language === "th" ? " · สามารถลองใหม่ภายหลัง" : " · Retry later") : "";
+  if (errorHint) {
+    return (language === "th"
+      ? "ตรวจสอบหลักฐาน CI ของ Commit " + sha.slice(0,12) + " ไม่สำเร็จ: " + errorHint
+      : "Could not retrieve CI evidence for commit " + sha.slice(0,12) + ": " + errorHint) + retry;
+  }
   return language === "th"
     ? "หลักฐาน CI ของ Commit " + sha.slice(0,12) + ": " + status +
       " (Node.js 22/24) · เป็นผลตรวจจาก GitHub Actions ไม่ใช่การรับรองความปลอดภัย" + (url ? " · " + url : "")

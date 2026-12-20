@@ -1167,3 +1167,26 @@ test("GitHub CI lookup distinguishes access denial from temporary server failure
   assert.equal(unavailable.stage,"jobs");
   assert.equal(unavailable.retryable,true);
 });
+
+
+test("chat explains GitHub rate limits in Thai and English summaries", async () => {
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async(url) => {
+    if(String(url).includes("api.github.com")) return new Response("{}", {
+      status:403,headers:{"x-ratelimit-remaining":"0","retry-after":"45"}
+    });
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ผลตรวจรับทราบ"}]}}]}),{status:200});
+  };
+  try {
+    const sha="c".repeat(40);
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"ตรวจสอบ CI ของ commit "+sha})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.commitCiEvidence.error,"GITHUB_RATE_LIMITED");
+    assert.match(body.commitCiEvidenceSummary,/จำกัดจำนวนคำขอ/);
+    assert.match(body.commitCiEvidenceSummary,/45 วินาที/);
+  } finally { globalThis.fetch=originalFetch; }
+});
