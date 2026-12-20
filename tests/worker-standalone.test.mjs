@@ -944,3 +944,28 @@ test("knowledge version diff validates version numbers", async () => {
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"INVALID_VERSION_RANGE");
 });
+
+
+test("knowledge version rollback requires explicit confirmation", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:1})}),{DB:{},KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"ROLLBACK_CONFIRMATION_REQUIRED");
+});
+
+test("knowledge version rollback restores approved snapshot and creates a new history entry", async () => {
+  const statements=[];
+  const db={prepare(sql){return{sql,bind(...values){statements.push({sql,values});return{sql,values};}};},async batch(items){
+    assert.equal(items.length,2);
+    assert.match(items[0].sql,/UPDATE knowledge SET title=/);
+    assert.match(items[1].sql,/change_type\) SELECT .*'rollback'/);
+    assert.deepEqual(items[0].values.slice(-3),["knowledge-1","knowledge-1",2]);
+    assert.deepEqual(items[1].values.slice(1),["knowledge-1","knowledge-1","knowledge-1",2]);
+    return [{meta:{changes:1}},{meta:{changes:1}}];
+  }};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions/rollback",{method:"POST",headers:{Authorization:"Bearer test-review-token-1234567890","Content-Type":"application/json"},body:JSON.stringify({knowledgeId:"knowledge-1",version:2,confirm:"ROLLBACK"})}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.restoredFromVersion,2);
+  assert.equal(body.newVersionCreated,true);
+  assert.equal(body.historyPreserved,true);
+});
