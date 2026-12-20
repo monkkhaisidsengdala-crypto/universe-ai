@@ -229,3 +229,64 @@ export function summarizeGateHistory(workflow) {
     }))
   };
 }
+
+
+const ADAPTIVE_FAILURE_CATEGORIES = new Set(["transient", "dependency", "configuration", "unknown"]);
+const MAX_ADAPTIVE_HISTORY = 20;
+const cleanTaskIds = value => Array.isArray(value)
+  ? [...new Set(value.filter(id => typeof id === "string" && id.length > 0 && id.length <= 128))].slice(0, 200)
+  : [];
+
+export function recordAdaptivePlanAnalysis(workflow, result, recordedAt = new Date().toISOString()) {
+  if (!workflow || !Array.isArray(workflow.stages) || result?.valid !== true
+    || typeof result.failedTaskId !== "string" || !result.failedTaskId
+    || !ADAPTIVE_FAILURE_CATEGORIES.has(result.failureCategory)) {
+    return { valid: false, reason: "ผลวิเคราะห์แผนไม่ถูกต้องหรือไม่มี Workflow" };
+  }
+  const event = {
+    failedTaskId: clean(result.failedTaskId, 128),
+    failedTaskTitle: clean(result.failedTaskTitle, 160),
+    failureCategory: result.failureCategory,
+    failureReason: clean(result.failureReason, 240),
+    directImpactTaskIds: cleanTaskIds(result.directImpactTaskIds),
+    indirectImpactTaskIds: cleanTaskIds(result.indirectImpactTaskIds),
+    independentReadyTaskIds: cleanTaskIds(result.independentReadyTaskIds),
+    retryRecommended: result.retryRecommended === true,
+    approvalRequired: true,
+    stateChanged: false,
+    recordedAt: clean(recordedAt, 40)
+  };
+  const history = Array.isArray(workflow.adaptivePlanHistory) ? workflow.adaptivePlanHistory : [];
+  return {
+    valid: true,
+    workflow: {
+      ...workflow,
+      adaptivePlanHistory: [...history, event].slice(-MAX_ADAPTIVE_HISTORY),
+      updatedAt: event.recordedAt
+    },
+    event
+  };
+}
+
+export function summarizeAdaptivePlanHistory(workflow) {
+  const history = Array.isArray(workflow?.adaptivePlanHistory)
+    ? workflow.adaptivePlanHistory.slice(-MAX_ADAPTIVE_HISTORY) : [];
+  const counts = { transient: 0, dependency: 0, configuration: 0, unknown: 0 };
+  history.forEach(item => {
+    if (ADAPTIVE_FAILURE_CATEGORIES.has(item.failureCategory)) counts[item.failureCategory]++;
+  });
+  return {
+    total: history.length,
+    categories: counts,
+    recent: history.slice(-5).reverse().map(item => ({
+      failedTaskId: clean(item.failedTaskId, 128),
+      failedTaskTitle: clean(item.failedTaskTitle, 160),
+      failureCategory: ADAPTIVE_FAILURE_CATEGORIES.has(item.failureCategory) ? item.failureCategory : "unknown",
+      directImpactCount: cleanTaskIds(item.directImpactTaskIds).length,
+      indirectImpactCount: cleanTaskIds(item.indirectImpactTaskIds).length,
+      independentReadyCount: cleanTaskIds(item.independentReadyTaskIds).length,
+      retryRecommended: item.retryRecommended === true,
+      recordedAt: clean(item.recordedAt, 40)
+    }))
+  };
+}

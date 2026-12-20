@@ -219,3 +219,46 @@ test("detects recurring gate failure patterns in bounded history", () => {
   assert.equal(history.resolved, 2);
   assert.ok(history.totalEvents <= 20);
 });
+
+
+import { recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory } from "../development-orchestrator-core.js";
+
+test("records bounded adaptive failure analysis without changing workflow stages", () => {
+  let workflow = createDevelopmentWorkflow({ goal: "adaptive recovery" }).workflow;
+  const originalStages = JSON.stringify(workflow.stages);
+  const result = {
+    valid: true, failedTaskId: "task-a", failedTaskTitle: "Build API",
+    failureCategory: "dependency", failureReason: "Required package missing",
+    directImpactTaskIds: ["task-b"], indirectImpactTaskIds: ["task-c"],
+    independentReadyTaskIds: ["task-d"], retryRecommended: false,
+    approvalRequired: true, stateChanged: false
+  };
+  const recorded = recordAdaptivePlanAnalysis(workflow, result, "2026-12-20T13:00:00Z");
+  assert.equal(recorded.valid, true);
+  workflow = recorded.workflow;
+  assert.equal(JSON.stringify(workflow.stages), originalStages);
+  assert.equal(workflow.adaptivePlanHistory.length, 1);
+  const summary = summarizeAdaptivePlanHistory(workflow);
+  assert.equal(summary.total, 1);
+  assert.equal(summary.categories.dependency, 1);
+  assert.equal(summary.recent[0].directImpactCount, 1);
+  assert.equal(summary.recent[0].indirectImpactCount, 1);
+  assert.equal(summary.recent[0].independentReadyCount, 1);
+});
+
+test("rejects malformed adaptive analysis and caps history at twenty entries", () => {
+  const workflow = createDevelopmentWorkflow({ goal: "bounded adaptive history" }).workflow;
+  assert.equal(recordAdaptivePlanAnalysis(workflow, { valid: true }).valid, false);
+  let current = workflow;
+  for (let index = 0; index < 25; index++) {
+    const result = recordAdaptivePlanAnalysis(current, {
+      valid: true, failedTaskId: "task-" + index, failureCategory: "unknown",
+      directImpactTaskIds: [], indirectImpactTaskIds: [], independentReadyTaskIds: [],
+      retryRecommended: false
+    }, "2026-12-20T13:00:00Z");
+    assert.equal(result.valid, true);
+    current = result.workflow;
+  }
+  assert.equal(current.adaptivePlanHistory.length, 20);
+  assert.equal(summarizeAdaptivePlanHistory(current).total, 20);
+});

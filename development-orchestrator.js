@@ -1,4 +1,4 @@
-import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory } from "./development-orchestrator-core.js";
+import { createDevelopmentWorkflow, completeDevelopmentStage, summarizeDevelopmentWorkflow, applyAutomatedWorkflowEvidence, prioritizeDevelopmentTasks, analyzeWorkflowBlockers, recordWorkflowGateFailure, summarizeGateHistory, recordAdaptivePlanAnalysis, summarizeAdaptivePlanHistory } from "./development-orchestrator-core.js";
 import { createDevelopmentMemory, proposeDevelopmentLesson, reviewDevelopmentLesson, searchApprovedDevelopmentLessons, summarizeDevelopmentMemory } from "./development-memory-core.js";
 import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE_KEY } from "./task-orchestrator-bridge-core.js";
 
@@ -79,6 +79,15 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     historyNode.append(historySummary);
     gateHistory.recurringPatterns.forEach(pattern => { const line = document.createElement("p"); line.className = "small"; line.textContent = "พบรูปแบบซ้ำ: " + pattern; historyNode.append(line); });
     gateHistory.recent.forEach(item => { const line = document.createElement("p"); line.className = "small muted"; line.textContent = item.status + " · " + item.stage + " · " + item.summary + (item.resolution ? " → " + item.resolution : ""); historyNode.append(line); });
+    const adaptiveHistory = summarizeAdaptivePlanHistory(workflow);
+    const adaptiveSummary = document.createElement("p"); adaptiveSummary.className = "small muted";
+    adaptiveSummary.textContent = "วิเคราะห์ความล้มเหลว " + adaptiveHistory.total + " ครั้ง · ชั่วคราว " + adaptiveHistory.categories.transient + " · dependency " + adaptiveHistory.categories.dependency + " · ตั้งค่า " + adaptiveHistory.categories.configuration + " · ไม่ทราบ " + adaptiveHistory.categories.unknown;
+    historyNode.append(adaptiveSummary);
+    adaptiveHistory.recent.forEach(item => {
+      const line = document.createElement("p"); line.className = "small muted";
+      line.textContent = "Adaptive · " + item.failedTaskTitle + " · ผลกระทบตรง " + item.directImpactCount + " / ต่อเนื่อง " + item.indirectImpactCount + " · งานอิสระ " + item.independentReadyCount + (item.retryRecommended ? " · เสนอพิจารณา retry" : " · เสนอวิเคราะห์สาเหตุ");
+      historyNode.append(line);
+    });
     health.blockers.forEach(blocker => {
       const line = document.createElement("p"); line.className = "small";
       line.textContent = "ติดขัด: " + blocker.summary + " · " + blocker.recommendation;
@@ -181,6 +190,21 @@ import { summarizeTaskProgress, formatTaskProgressSummary, TASK_PROGRESS_STORAGE
     save(); render();
     setStatus("ได้รับหลักฐานอัตโนมัติจาก " + type + " และอัปเดต Workflow แล้ว", "ok");
   }
+  window.addEventListener("universe:adaptive-plan", event => {
+    if (!workflow) {
+      setStatus("วิเคราะห์แล้ว แต่ยังไม่มี Development Workflow สำหรับบันทึกประวัติ", "wait");
+      return;
+    }
+    const recorded = recordAdaptivePlanAnalysis(workflow, event.detail);
+    if (!recorded.valid) {
+      setStatus(recorded.reason, "bad");
+      return;
+    }
+    workflow = recorded.workflow;
+    if (!save()) return;
+    render();
+    setStatus("บันทึกผล Adaptive Plan ในประวัติแล้ว · ไม่มีการเปลี่ยนสถานะงานหรือสั่งดำเนินการ", "ok");
+  });
   window.addEventListener("universe:task-progress", () => { render(); });
   window.addEventListener("universe:patch-validated", event => handleAutomatedEvidence("patch-validation", event));
   window.addEventListener("universe:code-reviewed", event => handleAutomatedEvidence("code-review", event));
