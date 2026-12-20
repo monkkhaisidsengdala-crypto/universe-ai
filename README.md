@@ -180,3 +180,12 @@ Successful chat responses include server-side phase timings in milliseconds: dat
 ## Security hardening (Worker 5.6.0)
 
 Gemini upstream failures return stable public error codes and generic user-facing messages. Provider error text and network exception details are retained only in server-side logs and are not returned in API response bodies. Regression tests cover both upstream HTTP errors and network exceptions.
+
+
+## Autonomous Tool Orchestrator (1.0.0)
+
+- `GET /api/tools/catalog` lists built-in allowlisted tool descriptors and read/write risk.
+- `POST /api/tools/plan` accepts a goal and optional tool IDs, returning a bounded plan with approval requirements.
+- Unknown tool IDs and oversized requests are rejected. Arbitrary URLs, shell commands, code, and executable payloads are not accepted.
+- This release is plan-only: it does not invoke GitHub, mutate D1, execute code, merge changes, or deploy. Runtime adapters, scoped authorization, audit logging, and enforced approval are required before execution.
+- Human approval is required for write operations; automatic deployment and arbitrary code execution remain disabled.

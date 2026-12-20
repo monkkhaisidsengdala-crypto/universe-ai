@@ -1,4 +1,5 @@
 import { createProgressTasks, transitionProgressTask, rollbackProgressTask, summarizeProgress } from "./task-progress-core.js";
+import { buildToolPlan, listOrchestratorTools } from "./autonomous-tool-orchestrator.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -2222,6 +2223,13 @@ export default {
         return json(result,status,requestId);
       }
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
+      if (url.pathname === "/api/tools/catalog" && request.method === "GET") return json({success:true,version:VERSION,orchestratorVersion:"1.0.0",tools:listOrchestratorTools(),executionEnabled:false},200,requestId);
+      if (url.pathname === "/api/tools/plan" && request.method === "POST") {
+        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const plan = buildToolPlan(body.goal, body.tools ?? null);
+        if (!plan.success) return json(plan,plan.error === "GOAL_TOO_LONG" ? 413 : 400,requestId);
+        return json(plan,200,requestId);
+      }
       if (url.pathname === "/api/skills" && request.method === "GET") {
         return json({success:true,version:VERSION,skillEngineVersion:"1.0.0",skills:listSkills(),count:SKILLS.length,executableCodeLoaded:false},200,requestId);
       }

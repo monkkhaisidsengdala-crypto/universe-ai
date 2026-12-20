@@ -1271,3 +1271,20 @@ test("task progress API rejects stale writes and invalid profile identifiers", a
   assert.equal((await invalid.json()).error,"INVALID_PROFILE_ID");
 });
 
+
+test("tool orchestrator exposes a safe catalogue and creates plan-only tool plans",async()=>{
+ const catalogResponse=await worker.fetch(new Request("https://example.test/api/tools/catalog"),{});
+ const catalog=await catalogResponse.json();
+ assert.equal(catalogResponse.status,200);assert.equal(catalog.executionEnabled,false);
+ assert.ok(catalog.tools.some(tool=>tool.id==="repository.proposal"&&tool.mode==="write"));
+ const response=await worker.fetch(new Request("https://example.test/api/tools/plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal:"ตรวจสอบ GitHub CI และพัฒนาโค้ด Universe AI"})}),{});
+ const body=await response.json();assert.equal(response.status,200);
+ assert.ok(body.selectedToolIds.includes("ci.evidence"));assert.ok(body.selectedToolIds.includes("repository.proposal"));
+ assert.equal(body.execution.performed,false);assert.equal(body.execution.mode,"plan_only");
+ assert.equal(body.safety.arbitraryCodeExecution,false);assert.equal(body.safety.automaticDeployment,false);assert.equal(body.safety.humanApprovalRequired,true);
+});
+test("tool orchestrator rejects unknown tools and oversized goals",async()=>{
+ const send=body=>worker.fetch(new Request("https://example.test/api/tools/plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),{});
+ let response=await send({goal:"test",tools:["shell.exec"]});assert.equal(response.status,400);assert.equal((await response.json()).error,"UNKNOWN_TOOL");
+ response=await send({goal:"x".repeat(4001)});assert.equal(response.status,413);assert.equal((await response.json()).error,"GOAL_TOO_LONG");
+});
