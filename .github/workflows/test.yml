@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -33,6 +35,14 @@ jobs:
         run: npm run quality
       - name: Run automated regression tests
         run: npm test
+      - name: Review pull request patch for high-risk patterns
+        if: github.event_name == 'pull_request' && matrix.node-version == 22
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch origin "$BASE_REF" --depth=1
+          git diff --no-ext-diff --unified=3 "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/universe-ai-pr.patch"
+          node scripts/review-pr-patch.mjs "$RUNNER_TEMP/universe-ai-pr.patch"
       - name: Resolve dependency tree without lifecycle scripts and audit advisories
         if: matrix.node-version == 22
         run: |
