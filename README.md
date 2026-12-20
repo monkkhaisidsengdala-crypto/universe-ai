@@ -10,6 +10,11 @@ Universe AI is a mobile-friendly AI chat frontend connected to a Cloudflare Work
 - Knowledge endpoint: `GET /api/knowledge`
 - Knowledge submission: `POST /api/learn`
 - Feedback endpoint: `POST /api/feedback`
+- Quality diagnostics: `GET /api/quality/diagnostics`
+- Quality trend: `GET /api/quality/metrics`
+- Quality reflection intake: `POST /api/quality/reflection`
+- Knowledge conflict scan: `GET /api/knowledge/conflicts`
+- Human-reviewed improvement proposal: `POST /api/learning/proposals`
 
 ## Architecture
 
@@ -41,6 +46,17 @@ The format follows the open Agent Skills pattern. Skills are task instructions, 
 **Integration status:** the skills and learning utilities are committed to GitHub, but the live Cloudflare Worker is deployed separately and does not automatically import repository modules. A Worker update is still required before these skills affect live chat responses. Do not claim live integration until the Worker is updated and tested.
 
 Knowledge records remain pending human review. Feedback does not fine-tune Gemini or update model weights automatically.
+
+## Quality Intelligence (4.2.0)
+
+- Error intelligence groups low-rated feedback by task type and highlights comments that mention errors or delays. These are review signals, not automatic root-cause diagnoses.
+- Knowledge conflict scanning compares up to 100 approved records for similar titles with opposite polarity or differing numeric claims. It reports possible conflicts only; it never resolves or edits knowledge automatically.
+- Feedback-based improvement proposals and quality reflections are written to the existing `knowledge` table with `pending_review` status. A reviewer must approve them through the protected knowledge review API.
+- Quality metrics compare the latest 25 feedback ratings with the preceding 25 available ratings. This is a descriptive trend signal, not a controlled experiment.
+- Regression protection is provided by the GitHub Actions test suite (`npm test`) on pushes and pull requests.
+- The Worker reads only approved knowledge for normal retrieval. Pending proposals and reflections are not used as answer context.
+
+All improvement workflows require human review. They do not fine-tune Gemini or modify model weights.
 
 ## Deploy frontend
 
