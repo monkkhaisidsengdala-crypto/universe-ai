@@ -1,4 +1,4 @@
-# Approval Audit Chain pre-activation runbook (migrations 0007–0009)
+# Approval Audit Chain pre-activation runbook (migrations 0007–0010)
 
 ## Purpose and safety boundary
 
@@ -19,7 +19,8 @@ Hard rules:
 |---|---|---|---|
 | 1 | `migrations/0007_approval_gateway.sql` | Approval requests and legacy audit log | Creates `approval_requests`, `approval_audit_log`, and their indexes |
 | 2 | `migrations/0008_patch_bound_approvals.sql` | Bind approvals to reviewed code | Adds patch digest, base commit, target branch, and files metadata to `approval_requests` |
-| 3 | `migrations/0009_approval_audit_hash_chain.sql` | Hash-chain storage and SQLite guards | Creates global genesis head, chain entries, indexes, append sequencing and append-only triggers; does not backfill or activate Worker writes |
+| 3 | `migrations/0009_approval_audit_hash_chain.sql` | Hash-chain storage and SQLite guards | Creates global genesis head, chain entries, indexes, append sequencing and entry append-only triggers; does not backfill or activate Worker writes |
+| 4 | `migrations/0010_protect_approval_audit_chain_head.sql` | Protect the singleton chain head | Allows head advancement only when it matches the next appended entry; prevents head deletion |
 
 Migration 0008 uses `ALTER TABLE ADD COLUMN` without `IF NOT EXISTS`; do not reapply it blindly. Confirm the live schema before deciding whether it has already been applied.
 
@@ -29,8 +30,8 @@ Migration 0008 uses `ALTER TABLE ADD COLUMN` without `IF NOT EXISTS`; do not rea
 2. Compare the D1 database name and ID with `wrangler.jsonc` (`universe-ai-memory`, ID `73771612-9ff5-45c7-9b2b-36957d77d545`). Treat a mismatch as a hard stop; do not edit the config to force a match without an approved change.
 3. Confirm the deployed Worker name and environment. The repository config names `universe-ai-api`; this is not proof that it is deployed.
 4. Confirm the D1 binding uses the default `d1_migrations` bookkeeping table (the current `wrangler.jsonc` does not override `migrations_table`). If the configured table differs, stop: update the readiness inspector and tests to the explicitly configured table before proceeding.
-4. Verify the production secret/configuration state without printing secret values. Confirm the audit-chain flag is absent or explicitly false.
-5. Record operator, UTC timestamp, account, database name/ID, Worker environment, current deployment version/commit, and evidence links.
+5. Verify the production secret/configuration state without printing secret values. Confirm the audit-chain flag is absent or explicitly false.
+6. Record operator, UTC timestamp, account, database name/ID, Worker environment, current deployment version/commit, and evidence links.
 
 **STOP** if account, database ID, environment, or current deployment cannot be independently confirmed.
 
@@ -46,7 +47,7 @@ No migration should proceed until backup evidence and target identity are record
 
 ## Phase 2 — apply migrations in order
 
-Use the confirmed production target and Wrangler configuration. First inspect the pending migration list and confirm that migrations 0007–0009 are the only pending migrations in the intended sequence; confirm all earlier migrations are already recorded. The D1 migration ledger is the provenance source and uses the configured bookkeeping table (default: `d1_migrations`).
+Use the confirmed production target and Wrangler configuration. First inspect the pending migration list and confirm that migrations 0007–0010 are the only pending migrations in the intended sequence; confirm all earlier migrations are already recorded. The D1 migration ledger is the provenance source and uses the configured bookkeeping table (default: `d1_migrations`).
 
 ```sh
 npx wrangler d1 migrations list universe-ai-memory --remote
@@ -54,9 +55,9 @@ npx wrangler d1 migrations apply universe-ai-memory --remote
 npx wrangler d1 migrations list universe-ai-memory --remote
 ```
 
-These commands are operational examples, **not an instruction to run now**. Use them only after Phase 0–1 are signed off and the pending list has been independently reviewed. Wrangler applies pending migrations in numeric order and records their names in `d1_migrations`; it does not provide a safe single-file apply option for this sequence. Stop if any migration other than 0007–0009 is pending, if an earlier migration is unrecorded, or if the live schema suggests any of these migrations was manually/partially applied. Migration 0008 is non-idempotent; do not retry it blindly.
+These commands are operational examples, **not an instruction to run now**. Use them only after Phase 0–1 are signed off and the pending list has been independently reviewed. Wrangler applies pending migrations in numeric order and records their names in `d1_migrations`; it does not provide a safe single-file apply option for this sequence. Stop if any migration other than 0007–0010 is pending, if an earlier migration is unrecorded, or if the live schema suggests any of these migrations was manually/partially applied. Migration 0008 is non-idempotent; do not retry it blindly.
 
-After the apply operation, capture the command output and verify that the D1 migration ledger records the exact filenames `0007_approval_gateway.sql`, `0008_patch_bound_approvals.sql`, and `0009_approval_audit_hash_chain.sql`. Confirm with a read-only query: `SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql') ORDER BY name;` The result must contain all three names. Then query the resulting schema. Never manually insert bookkeeping rows to manufacture provenance.
+After the apply operation, capture the command output and verify that the D1 migration ledger records the exact filenames `0007_approval_gateway.sql`, `0008_patch_bound_approvals.sql`, `0009_approval_audit_hash_chain.sql`, and `0010_protect_approval_audit_chain_head.sql`. Confirm with a read-only query: `SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql','0010_protect_approval_audit_chain_head.sql') ORDER BY name;` The result must contain all four names. Then query the resulting schema. Never manually insert bookkeeping rows to manufacture provenance.
 
 ## Phase 3 — verify schema readiness
 
@@ -65,11 +66,11 @@ Run the repository's readiness endpoint/check against the same D1 binding and de
 Expected conditions:
 
 - D1 binding responds to `SELECT 1`.
-- The configured D1 migration bookkeeping table records all three exact migration filenames; missing ledger entries are a hard failure, even if the schema objects appear to exist.
+- The configured D1 migration bookkeeping table records all four exact migration filenames; missing ledger entries are a hard failure, even if the schema objects appear to exist.
 - Migration 0007 tables and columns exist.
 - Migration 0008 patch-binding columns exist.
 - Migration 0009 chain head and entry tables exist.
-- All four chain triggers exist: validate append, advance head, reject update, reject delete.
+- All six chain triggers exist: validate append, advance head, reject entry update, reject entry delete, validate head advancement, reject head deletion.
 - Required indexes exist.
 - Global head is exactly sequence `0` with the all-zero 64-character genesis hash for a newly created, empty chain.
 - `APPROVAL_AUDIT_CHAIN_ENABLED` is not true.
@@ -95,7 +96,7 @@ Activation is a separate change, not part of this migration run. Require all of 
 
 - Correct production Cloudflare account, Worker, D1 database name and ID.
 - Verified, retrievable backup and rollback/restore owner.
-- Migrations 0007, 0008 and 0009 verified against the production D1 schema.
+- Migrations 0007, 0008, 0009 and 0010 verified against the production D1 schema.
 - Readiness check fully green and activation flag still disabled during preflight.
 - Functional tests and exact-commit CI evidence passing.
 - Audit-chain integrity verifier passes for the actual retained history, not only the empty genesis state.
@@ -124,6 +125,7 @@ Record in the change/incident ticket:
 - Migration 0007 result/evidence:
 - Migration 0008 result/evidence:
 - Migration 0009 result/evidence:
+- Migration 0010 result/evidence:
 - Readiness check output:
 - Chain verification output and checked sequence:
 - Node 22/24 CI run URL and commit:
