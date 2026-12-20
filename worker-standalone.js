@@ -338,6 +338,24 @@ function classifyTask(message) {
   return "general";
 }
 
+// Bound conversational context by total characters, preserving the newest content.
+// This limits worst-case prompt growth without changing the latest user intent.
+function boundHistoryContext(history, maxChars = 4800) {
+  if (!Array.isArray(history) || !history.length) return [];
+  const limit = Math.max(0, Math.min(Number(maxChars) || 4800, 12000));
+  let remaining = limit;
+  const selected = [];
+  for (let i = history.length - 1; i >= 0 && selected.length < 8 && remaining > 0; i--) {
+    const item = history[i];
+    const content = clean(item?.content ?? item?.message, 2000);
+    if (!content) continue;
+    const kept = content.length > remaining ? content.slice(-remaining) : content;
+    selected.unshift({ role: item?.role === "assistant" ? "assistant" : "user", content: kept });
+    remaining -= kept.length;
+  }
+  return selected;
+}
+
 function prepareCognition({ message, memories = [], history = [], skillLimit = 3 } = {}) {
   const task = clean(message, 12000);
   if (!task) return { success: false, error: "กรุณาป้อนคำถาม" };
@@ -351,12 +369,7 @@ function prepareCognition({ message, memories = [], history = [], skillLimit = 3
         source: clean(item?.source, 200)
       })).filter(item => item.title || item.content)
     : [];
-  const safeHistory = Array.isArray(history)
-    ? history.slice(-8).map(item => ({
-        role: item?.role === "assistant" ? "assistant" : "user",
-        content: clean(item?.content ?? item?.message, 2000)
-      })).filter(item => item.content)
-    : [];
+  const safeHistory = boundHistoryContext(history, 4800);
   const complexity = task.length > 700 || /ทำแผน|วางแผน.*ละเอียด|แบบละเอียด|รายละเอียดเชิงลึก|ออกแบบระบบ|วิเคราะห์เชิงลึก|เปรียบเทียบ|แก้ปัญหาหลายขั้น|step.?by.?step|architecture|debug/i.test(task)
     ? "deep" : "standard";
   const strategies = {
@@ -1394,6 +1407,8 @@ async function health(env, requestId) {
     features:["Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis","Prompt and Token Diagnostics","Task-Aware Performance History"]
   },200,requestId);
 }
+
+export { boundHistoryContext };
 
 export default {
   async fetch(request, env) {
