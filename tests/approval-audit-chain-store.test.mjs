@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {prepareApprovalAuditChainAppend,verifyApprovalAuditChainRows} from "../approval-audit-chain-store.js";
 import {APPROVAL_AUDIT_CHAIN_GENESIS} from "../approval-audit-chain-core.js";
 
-function makeDb() {
-  const state={sequence:0,head_hash:APPROVAL_AUDIT_CHAIN_GENESIS,rows:[]};
+function makeDb(sequence=0,headHash=APPROVAL_AUDIT_CHAIN_GENESIS) {
+  const state={sequence,head_hash:headHash};
   return {
     state,
     prepare(sql) {
@@ -54,10 +54,8 @@ test("D1 audit append rejects malformed audit records before writing",async()=>{
 });
 
 test("D1 chain row verification checks row bindings and the retained head",async()=>{
-  const db=makeDb();
-  const first=await prepareApprovalAuditChainAppend(db,record("audit-1"));
-  const secondDb={...db,state:{...db.state,sequence:1,head_hash:first.entry.entryHash}};
-  const second=await prepareApprovalAuditChainAppend(secondDb,record("audit-2","approved"));
+  const first=await prepareApprovalAuditChainAppend(makeDb(),record("audit-1"));
+  const second=await prepareApprovalAuditChainAppend(makeDb(1,first.entry.entryHash),record("audit-2","approved"));
   const rows=[first,second].map(({entry})=>({
     sequence:entry.sequence,audit_id:entry.id,previous_hash:entry.previousHash,
     entry_hash:entry.entryHash,canonical_json:entry.canonicalJson,created_at:entry.createdAt
@@ -71,8 +69,7 @@ test("D1 chain row verification checks row bindings and the retained head",async
 });
 
 test("D1 chain row verification fails closed on mismatched stored columns",async()=>{
-  const db=makeDb();
-  const entry=await prepareApprovalAuditChainAppend(db,record("audit-1"));
+  const entry=await prepareApprovalAuditChainAppend(makeDb(),record("audit-1"));
   const row={sequence:1,audit_id:"different-id",previous_hash:entry.entry.previousHash,
     entry_hash:entry.entry.entryHash,canonical_json:entry.entry.canonicalJson,created_at:entry.entry.createdAt};
   const result=await verifyApprovalAuditChainRows([row],{sequence:1,head_hash:entry.entry.entryHash});
