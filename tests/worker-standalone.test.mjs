@@ -1304,3 +1304,20 @@ test("reasoning endpoint attaches a bounded tool plan without executing tools",a
  assert.equal(body.executionEnabled,false);
  assert.equal(body.requiresModelCall,false);
 });
+
+
+test("GitHub read adapter returns bounded commit and exact-SHA workflow evidence",async()=>{
+ const sha="a".repeat(40);
+ const fetchImpl=async url=>new Response(JSON.stringify(url.includes("/commits/")?{
+  sha,commit:{message:"safe commit"},author:{login:"developer"},html_url:"https://github.com/example/repo/commit/"+sha
+ }:{workflow_runs:[{id:123,name:"Universe AI tests",head_sha:sha,event:"push",status:"completed",conclusion:"success",html_url:"https://github.com/example/repo/actions/runs/123"},{id:124,head_sha:"b".repeat(40),name:"unrelated"}]}),{status:200,headers:{"Content-Type":"application/json"}});
+ const result=await fetchGitHubReadSnapshot(sha,{fetchImpl});
+ assert.equal(result.success,true);assert.equal(result.commit.sha,sha);
+ assert.equal(result.workflowRuns.length,1);assert.equal(result.workflowRuns[0].id,123);
+ assert.equal(result.readOnly,true);assert.equal(result.mutationsPerformed,false);
+});
+test("GitHub read adapter rejects malformed SHA without network access",async()=>{
+ let called=false;
+ const result=await fetchGitHubReadSnapshot("main",{fetchImpl:async()=>{called=true;throw new Error("must not call");}});
+ assert.equal(result.error,"INVALID_COMMIT_SHA");assert.equal(called,false);
+});

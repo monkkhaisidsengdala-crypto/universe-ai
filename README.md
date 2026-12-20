@@ -196,3 +196,11 @@ Gemini upstream failures return stable public error codes and generic user-facin
 - `POST /api/core/reasoning` now returns both the reasoning workflow and an allowlisted tool plan for the same user goal.
 - The response explicitly reports `executionEnabled: false`; this integration only proposes tools and never invokes adapters or changes external state.
 - Regression coverage verifies CI evidence and repository-proposal selection while asserting that no execution occurs.
+
+
+## GitHub read-only adapter (1.0.0)
+
+- `GET /api/github/commit?sha=<40-character-commit-sha>` returns a bounded commit summary and workflow runs for that exact SHA.
+- The adapter uses a fixed repository allowlist, HTTPS GitHub API endpoints, an eight-second timeout, and rejects malformed or mismatched SHAs.
+- The adapter is read-only: it cannot create branches, write files, merge pull requests, access secrets, or deploy.
+- An optional `GITHUB_TOKEN` may be configured server-side for rate limits; never send tokens from clients.
