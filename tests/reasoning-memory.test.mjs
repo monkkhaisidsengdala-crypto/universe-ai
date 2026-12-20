@@ -11,7 +11,7 @@ test("reasoning endpoint returns an ordered dependency-validated workflow", asyn
   }), {});
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.version, "4.4.0");
+  assert.equal(body.version, "4.5.0");
   assert.equal(body.workflow.taskType, "engineering");
   assert.equal(body.workflow.executionMode, "plan_only");
   assert.equal(body.workflow.validation.valid, true);
