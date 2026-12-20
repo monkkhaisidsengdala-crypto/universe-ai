@@ -2,11 +2,11 @@ export const APPROVAL_SCOPES=Object.freeze(["github.repository.write","github.pu
 const PATCH_SCOPES=new Set(["github.repository.write","github.pull_request.create"]);
 const isSafeApprovalBranch = value => {
  const branch=String(value??"");
- if(!branch||branch.length>200||branch.startsWith("-")||branch.startsWith("/")||branch.endsWith("/")||branch.endsWith(".")||branch==="@"||branch.includes("..")||branch.includes("//")||branch.includes("@{")||/[\\u0000-\\u0020\\u007f~^:?*\\\\\\[]/.test(branch))return false;
+ if(!branch||branch.length>200||branch.startsWith("-")||branch.startsWith("/")||branch.endsWith("/")||branch.endsWith(".")||branch==="@"||branch.includes("..")||branch.includes("//")||branch.includes("@{")||/[\u0000-\u0020\u007f~^:?*\\\[]/.test(branch))return false;
  return branch.split("/").every(part=>part&&!part.startsWith(".")&&!part.endsWith(".lock"));
 };
 const isSafeApprovalPath = value => {
- if(typeof value!=="string"||!value||value.length>240||value.startsWith("/")||value.includes("\\\\")||/[\\u0000-\\u001f\\u007f]/.test(value))return false;
+ if(typeof value!=="string"||!value||value.length>240||value.startsWith("/")||value.includes("\\")||/[\u0000-\u001f\u007f]/.test(value))return false;
  return value.split("/").every(part=>part&&part!=="."&&part!==".."&&part.toLowerCase()!==".git");
 };
 export function validateApprovalRequest(input={}) {
