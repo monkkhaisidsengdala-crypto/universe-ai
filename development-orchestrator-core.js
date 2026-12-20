@@ -92,7 +92,23 @@ export function applyAutomatedWorkflowEvidence(workflow, { type, success, summar
   const proof = url ? detail + " · " + url : detail;
   const completed = completeDevelopmentStage(workflow, stageId, proof, completedAt);
   if (!completed.valid) return completed;
-  return { ...completed, workflow: { ...completed.workflow, lastGateFailure: null } };
+  const history = Array.isArray(workflow.gateHistory) ? workflow.gateHistory.slice(-19) : [];
+  const unresolvedIndex = history.map((item, index) => ({ item, index })).reverse()
+    .find(entry => entry.item.type === type && entry.item.status === "open");
+  if (unresolvedIndex) {
+    history[unresolvedIndex.index] = {
+      ...history[unresolvedIndex.index],
+      status: "resolved",
+      resolution: detail,
+      resolvedAt: clean(completedAt, 40),
+      resolutionReference: url
+    };
+  }
+  history.push({
+    type: String(type), stage: stageId, status: "verified",
+    summary: detail, reference: url, recordedAt: clean(completedAt, 40)
+  });
+  return { ...completed, workflow: { ...completed.workflow, lastGateFailure: null, gateHistory: history.slice(-20) } };
 }
 
 
@@ -172,6 +188,10 @@ export function recordWorkflowGateFailure(workflow, { type, summary, reference =
     valid: true,
     workflow: {
       ...workflow,
+      gateHistory: [...(Array.isArray(workflow.gateHistory) ? workflow.gateHistory : []), {
+        type: String(type), stage: stageId, status: "open", summary: detail,
+        reference: clean(reference, 300), recordedAt: clean(recordedAt, 40)
+      }].slice(-20),
       lastGateFailure: {
         type: String(type),
         stage: stageId,
@@ -181,5 +201,31 @@ export function recordWorkflowGateFailure(workflow, { type, summary, reference =
       },
       updatedAt: clean(recordedAt, 40)
     }
+  };
+}
+
+
+export function summarizeGateHistory(workflow) {
+  const history = Array.isArray(workflow?.gateHistory) ? workflow.gateHistory.slice(-20) : [];
+  const failures = history.filter(item => item.status === "open" || item.status === "resolved");
+  const verified = history.filter(item => item.status === "verified").length;
+  const resolved = failures.filter(item => item.status === "resolved").length;
+  const open = failures.filter(item => item.status === "open").length;
+  const keys = failures.map(item => String(item.type) + ":" + String(item.summary).trim().toLowerCase());
+  const repeated = [...new Set(keys.filter((key, index) => keys.indexOf(key) !== index))];
+  return {
+    totalEvents: history.length,
+    verified,
+    resolved,
+    open,
+    recurringPatterns: repeated.slice(0, 10),
+    recent: history.slice(-5).reverse().map(item => ({
+      type: clean(item.type, 40),
+      stage: clean(item.stage, 40),
+      status: item.status === "resolved" || item.status === "verified" ? item.status : "open",
+      summary: clean(item.summary, 200),
+      resolution: clean(item.resolution, 200),
+      recordedAt: clean(item.recordedAt, 40)
+    }))
   };
 }
