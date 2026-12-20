@@ -1351,18 +1351,26 @@ async function handleKnowledgeReview(request, env, requestId) {
     if (!id || !["approve","reject"].includes(action)) return json({success:false,error:"INVALID_REVIEW_ACTION",message:"ต้องระบุ id และ action เป็น approve หรือ reject"},400,requestId);
     const status = action === "approve" ? "approved" : "rejected";
     try {
-      let changes = 0;
+      let changes = 0, versionCreated = false, versioningUnavailable = false;
       if (action === "approve") {
         const update = env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review");
         const snapshot = env.DB.prepare("INSERT INTO knowledge_versions (id,knowledge_id,version,title,content,source,category,confidence,status,change_type) SELECT ?,id,(SELECT COALESCE(MAX(version),0)+1 FROM knowledge_versions WHERE knowledge_id=knowledge.id),title,content,source,category,confidence,status,'approved' FROM knowledge WHERE id=? AND status='approved'").bind(crypto.randomUUID(),id);
-        const results = await env.DB.batch([update,snapshot]);
-        changes = Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
+        try {
+          const results = await env.DB.batch([update,snapshot]);
+          changes = Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
+          versionCreated = changes > 0;
+        } catch(batchError) {
+          if (!/no such table: ?knowledge_versions/i.test(String(batchError?.message || batchError))) throw batchError;
+          const result = await env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review").run();
+          changes = Number(result.meta?.changes ?? result.changes ?? 0);
+          versioningUnavailable = changes > 0;
+        }
       } else {
         const result = await env.DB.prepare("UPDATE knowledge SET status = ? WHERE id = ? AND status = ?").bind(status,id,"pending_review").run();
         changes = Number(result.meta?.changes ?? result.changes ?? 0);
       }
       if (!changes) return json({success:false,error:"PENDING_ITEM_NOT_FOUND",message:"ไม่พบรายการรอตรวจสอบ หรือรายการนี้ถูกตรวจไปแล้ว"},404,requestId);
-      return json({success:true,id,status,versionCreated:action === "approve",modelWeightsUpdated:false,message:action === "approve" ? "อนุมัติความรู้แล้ว และบันทึกเวอร์ชันแรกเรียบร้อย" : "ปฏิเสธความรู้แล้ว"},200,requestId);
+      return json({success:true,id,status,versionCreated,versioningUnavailable,modelWeightsUpdated:false,message:action === "approve" ? (versionCreated ? "อนุมัติความรู้แล้ว และบันทึกเวอร์ชันแรกเรียบร้อย" : "อนุมัติความรู้แล้ว แต่ยังไม่ได้เปิดใช้ตารางประวัติเวอร์ชัน") : "ปฏิเสธความรู้แล้ว"},200,requestId);
     } catch(error) {
       console.error("knowledge_review_update_failed",requestId,safeError(error));
       return json({success:false,error:"KNOWLEDGE_REVIEW_UPDATE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
