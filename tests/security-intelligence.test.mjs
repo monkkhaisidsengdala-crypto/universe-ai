@@ -109,3 +109,16 @@ test("records actual automated test execution in report and markdown", () => {
   assert.match(markdown, /Automated test execution/);
   assert.match(markdown, /Full suite: passed/);
 });
+
+test("compares test execution recovery and recurring failure areas across runs", () => {
+  const previous = makeReport(30, "medium");
+  previous.testExecution = { status: "failed" };
+  previous.testFailure = { status: "failure-needs-triage", likelyAreas: ["security", "api"], failedStages: ["full-suite"] };
+  const current = makeReport(15, "low");
+  current.testExecution = { status: "passed" };
+  current.testFailure = { status: "no-failure-detected", likelyAreas: ["api"], failedStages: [] };
+  const comparison = compareSecurityReports(previous, current);
+  assert.equal(comparison.testExecution.improved, true);
+  assert.deepEqual(comparison.testFailure.resolvedAreas, ["security"]);
+  assert.deepEqual(comparison.testFailure.resolvedFailedStages, ["full-suite"]);
+});
