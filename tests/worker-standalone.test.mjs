@@ -958,6 +958,8 @@ test("knowledge version rollback restores approved snapshot and creates a new hi
     assert.equal(items.length,2);
     assert.match(items[0].sql,/UPDATE knowledge SET title=/);
     assert.match(items[1].sql,/change_type\) SELECT .*'rollback'/);
+    assert.match(items[0].sql,/WHERE id=\? AND status='approved'/);
+    assert.match(items[1].sql,/FROM knowledge WHERE id=\? AND status='approved'/);
     assert.deepEqual(items[0].values.slice(-3),["knowledge-1","knowledge-1",2]);
     assert.deepEqual(items[1].values.slice(1),["knowledge-1","knowledge-1","knowledge-1",2]);
     return [{meta:{changes:1}},{meta:{changes:1}}];
