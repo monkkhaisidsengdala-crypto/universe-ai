@@ -65,6 +65,19 @@ test("GET readiness endpoint rejects a configured token below the minimum length
   assert.equal((await response.json()).error, "UNAUTHORIZED");
 });
 
+test("GET readiness endpoint fails closed when the D1 binding is unavailable", async () => {
+  const token = "test-review-token-0123456789-abcdef0123456789";
+  const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", {
+    headers: { Authorization: "Bearer " + token }
+  }), { APPROVAL_REVIEW_TOKEN: token });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(body.ready, false);
+  assert.equal(body.activationAllowed, false);
+  assert.ok(body.checks.some(check => check.name === "d1_binding" && !check.passed));
+});
+
 test("GET readiness endpoint returns ready without enabling the chain", async () => {
   const response = await worker.fetch(new Request("https://unit.test/api/approvals/readiness", { headers: { Authorization: "Bearer test-review-token-0123456789-abcdef0123456789" } }), { DB: database(), APPROVAL_REVIEW_TOKEN: "test-review-token-0123456789-abcdef0123456789" });
   const body = await response.json();
