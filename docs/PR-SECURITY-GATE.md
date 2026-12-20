@@ -40,3 +40,12 @@ The static analyzer selects test files that directly or transitively import chan
 ## Test gap prioritization
 
 The regression analyzer ranks modules without a direct test import using path-name signals and the number of known dependents, then suggests test dimensions (for example authorization, invalid inputs, persistence failures, or prompt boundaries). It also inventories repository JavaScript modules without direct test imports. These are review candidates, not proof that a module is untested: integration tests, indirect test harnesses, runtime-loaded modules, or non-JavaScript tests may cover them. Scores are heuristic priorities, not measured defect probability or code coverage.
+
+
+## Automated test execution intelligence
+
+For pull requests, the review runner derives a bounded list of affected test files from the static local-module graph. It accepts only existing graph-selected files under the recognized test directories and test/spec filename conventions, caps the selected set at 30, and invokes Node's test runner with an argument array and `shell: false`. It then runs the complete `npm test` suite and records both outcomes and elapsed time in the JSON/Markdown security evidence artifact.
+
+The runner uses fixed commands only; it does not execute commands supplied by a contributor or a generated AI patch. A selected-test or full-suite failure blocks the PR review job. If no affected tests are identified, the selected stage is marked not-applicable while the full suite still runs. The workflow already runs quality checks and the full suite before the PR review step, so this additional full-suite run is deliberate evidence captured in the review artifact.
+
+The selected-test list remains a static-import heuristic and may miss runtime-loaded or indirect coverage. Test execution results prove only that the recorded commands completed in that CI environment; they are not a guarantee of correctness or security.
