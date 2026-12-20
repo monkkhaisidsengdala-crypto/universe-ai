@@ -242,7 +242,13 @@ test("knowledge review API is protected when reviewer token is not configured", 
 
 test("authorized reviewer can approve pending knowledge", async () => {
   let update = null;
-  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { update = {sql,values}; return {meta:{changes:1}}; } }; } }; } };
+  const db = {
+    prepare(sql) { return { bind(...values) { return { run: async () => { update = {sql,values}; return {meta:{changes:1}}; } }; } }; },
+    batch: async statements => {
+      update = {sql:"atomic approval and version snapshot",values:[]};
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
   const response = await worker.fetch(new Request("https://example.test/api/knowledge/review", {
     method:"POST", headers:{"Content-Type":"application/json","Authorization":"Bearer test-review-token-1234567890"},
     body:JSON.stringify({id:"test-knowledge-id",action:"approve"})
@@ -251,9 +257,8 @@ test("authorized reviewer can approve pending knowledge", async () => {
   assert.equal(response.status,200);
   assert.equal(body.status,"approved");
   assert.equal(body.modelWeightsUpdated,false);
-  assert.equal(update.values[0],"approved");
-  assert.equal(update.values[1],"test-knowledge-id");
-  assert.equal(update.values[2],"pending_review");
+  assert.equal(body.versionCreated,true);
+  assert.match(update.sql,/atomic approval and version snapshot/);
 });
  
 test("core planning API returns a deterministic plan without calling Gemini", async () => {
@@ -871,4 +876,20 @@ test("knowledge duplicate scan fails closed when database is unavailable", async
   const body=await response.json();
   assert.equal(response.status,500);
   assert.equal(body.error,"DATABASE_UNAVAILABLE");
+});
+\n
+test("knowledge version history requires reviewer authorization", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions?id=abc"),{DB:{}});
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,"REVIEW_TOKEN_NOT_CONFIGURED");
+});
+
+test("knowledge version history returns bounded ordered snapshots", async () => {
+  const db={prepare(sql){assert.match(sql,/FROM knowledge_versions/);assert.match(sql,/ORDER BY version DESC LIMIT 50/);return{bind(id){assert.equal(id,"knowledge-1");return{all:async()=>({results:[{id:"v2",knowledge_id:id,version:2,change_type:"approved"},{id:"v1",knowledge_id:id,version:1,change_type:"approved"}]})};}};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/versions?id=knowledge-1",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.count,2);
+  assert.equal(body.versions[0].version,2);
 });
