@@ -29,9 +29,18 @@ Universe AI is a mobile-friendly AI chat frontend connected to a Cloudflare Work
 - Evidence quality scoring.
 - Feedback validation and improvement suggestions.
 
-Important: this module is a library in the repository. It is **not yet imported by the live Worker**, so changes to this file alone do not change live API behavior. The Worker currently has its own keyword expansion and API handlers. Integration requires a separate Worker update and deployment.
+## Modular Agent Skills
 
-Knowledge is never automatically approved by the learning utilities. Review proposed records before approving them in D1.
+The repository now includes an extensible Agent Skills layer:
+- `skill-engine.js`: allowlisted skill metadata, task matching, and progressive instruction selection.
+- `skills/*/SKILL.md`: portable skill packs for communication, research, knowledge curation, feedback analysis, and software engineering.
+- `tests/skill-engine.test.mjs`: Node.js tests for skill selection and safety invariants.
+
+The format follows the open Agent Skills pattern. Skills are task instructions, not model weights or executable plug-ins. The registry never evaluates downloaded scripts. Review third-party licenses, dependencies, source, and security before adapting external skills.
+
+**Integration status:** the skills and learning utilities are committed to GitHub, but the live Cloudflare Worker is deployed separately and does not automatically import repository modules. A Worker update is still required before these skills affect live chat responses. Do not claim live integration until the Worker is updated and tested.
+
+Knowledge records remain pending human review. Feedback does not fine-tune Gemini or update model weights automatically.
 
 ## Deploy frontend
 
