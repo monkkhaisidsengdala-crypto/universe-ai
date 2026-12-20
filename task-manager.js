@@ -1,6 +1,5 @@
 import { transitionProgressTask } from './task-progress-core.js';
 import { summarizeTaskProgress } from './task-orchestrator-bridge-core.js';
-import { exportTaskBackup, importTaskBackup } from './task-backup-core.js';
 
 (() => {
   'use strict';
@@ -12,9 +11,6 @@ import { exportTaskBackup, importTaskBackup } from './task-backup-core.js';
   const filter = document.getElementById('taskManagerFilter');
   const summary = document.getElementById('taskManagerSummary');
   const createFromPlan = document.getElementById('taskManagerCreatePlan');
-  const exportButton = document.getElementById('taskManagerExport');
-  const importButton = document.getElementById('taskManagerImport');
-  const importFile = document.getElementById('taskManagerImportFile');
   if (!list || !form || !input || !status || !filter || !summary || !createFromPlan) return;
 
   const allowed = new Set(['todo', 'in_progress', 'blocked', 'done']);
@@ -135,43 +131,6 @@ import { exportTaskBackup, importTaskBackup } from './task-backup-core.js';
     input.value = '';
     save();
     render();
-  });
-
-  exportButton?.addEventListener('click', () => {
-    const backup = exportTaskBackup(tasks);
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'universe-ai-task-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-    link.click();
-    URL.revokeObjectURL(url);
-    status.textContent = 'สร้างไฟล์สำรองแล้ว · ' + backup.tasks.length + ' งาน';
-    status.className = 'status ok';
-  });
-
-  importButton?.addEventListener('click', () => importFile?.click());
-  importFile?.addEventListener('change', async () => {
-    const file = importFile.files?.[0];
-    if (!file) return;
-    try {
-      if (file.size > 1024 * 1024) throw new Error('ไฟล์สำรองใหญ่เกิน 1 MB');
-      const parsed = JSON.parse(await file.text());
-      const result = importTaskBackup(parsed);
-      if (!result.valid) throw new Error(result.reason);
-      const replace = window.confirm('นำเข้า ' + result.tasks.length + ' งานแทนรายการปัจจุบัน ' + tasks.length + ' งานหรือไม่?');
-      if (!replace) return;
-      tasks = result.tasks;
-      save();
-      render();
-      status.textContent = 'กู้คืนงานสำเร็จ ' + tasks.length + ' รายการ';
-      status.className = 'status ok';
-    } catch (error) {
-      status.textContent = 'กู้คืนไม่สำเร็จ: ' + String(error.message || 'ไฟล์ไม่ถูกต้อง').slice(0, 180);
-      status.className = 'status bad';
-    } finally {
-      importFile.value = '';
-    }
   });
 
   filter.addEventListener('change', render);

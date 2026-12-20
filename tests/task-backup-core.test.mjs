@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { exportTaskBackup, importTaskBackup } from "../task-backup-core.js";
 
 const sample = [
-  { id: "a", title: "Plan", status: "done", dependsOn: [], evidence: [{ summary: "CI passed", recordedAt: "2026-12-20" }], history: [{ from: "todo", to: "done", at: "2026-12-20" }], createdAt: "2026-12-20", updatedAt: "2026-12-20" },
-  { id: "b", title: "Build", status: "in_progress", dependsOn: ["a"], evidence: [], history: [], createdAt: "2026-12-20", updatedAt: "2026-12-20" }
+  { id: "a", title: "Plan", status: "done", source: "manual", blocker: null, dependsOn: [], evidence: [{ summary: "CI passed", recordedAt: "2026-12-20" }], history: [{ from: "todo", to: "done", at: "2026-12-20" }], createdAt: "2026-12-20", updatedAt: "2026-12-20" },
+  { id: "b", title: "Build", status: "in_progress", source: "manual", blocker: null, dependsOn: ["a"], evidence: [], history: [], createdAt: "2026-12-20", updatedAt: "2026-12-20" }
 ];
 
 test("round-trips task status, dependencies, evidence and history", () => {
