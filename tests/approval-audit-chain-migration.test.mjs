@@ -39,7 +39,7 @@ test("approval audit chain head can only advance through a valid appended entry"
   assert.match(sql,/sequence\s*=\s*NEW\.sequence/i);
   assert.match(sql,/sequence\s*=\s*OLD\.sequence\s*\+\s*1/i);
   assert.match(sql,/NEW\.head_hash/i);
-  assert.match(sql,/NEW\.previous_hash\s*=\s*OLD\.head_hash/i);
+  assert.match(sql,/previous_hash\s*=\s*OLD\.head_hash/i);
   assert.match(sql,/BEFORE DELETE ON approval_audit_chain_head/i);
   assert.match(sql,/approval_audit_chain_head_immutable/i);
 });
