@@ -1388,6 +1388,22 @@ function similarityScore(a,b){const A=new Set(normalize(a).split(" ").filter(x=>
 function detectKnowledgeDuplicates(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],titleSimilarity=similarityScore(a.title,b.title),contentSimilarity=similarityScore(a.content,b.content),exactTitle=normalize(a.title)===normalize(b.title);if(!((exactTitle&&contentSimilarity>=0.65)||(titleSimilarity>=0.85&&contentSimilarity>=0.85)))continue;pairs.push({first:{id:a.id,title:a.title},second:{id:b.id,title:b.title},signals:{titleSimilarity:Number(titleSimilarity.toFixed(2)),contentSimilarity:Number(contentSimilarity.toFixed(2)),exactTitle},status:"possible_duplicate",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
 
 
+
+async function handleKnowledgeVersionDiff(request,env,requestId){
+  if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
+  const url=new URL(request.url),id=text(url.searchParams.get("id"),100),from=Number(url.searchParams.get("from")),to=Number(url.searchParams.get("to"));
+  if(!id||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<1||to<1||from===to)return json({success:false,error:"INVALID_VERSION_RANGE",message:"ต้องระบุ id และ from/to เป็นเวอร์ชันจำนวนเต็มบวกที่ต่างกัน"},400,requestId);
+  try{
+    const result=await env.DB.prepare("SELECT version,title,content,source,category,confidence,status FROM knowledge_versions WHERE knowledge_id=? AND version IN (?,?)").bind(id,from,to).all();
+    const rows=result.results||[],a=rows.find(x=>Number(x.version)===from),b=rows.find(x=>Number(x.version)===to);
+    if(!a||!b)return json({success:false,error:"VERSION_NOT_FOUND"},404,requestId);
+    const fields=["title","content","source","category","confidence","status"],changes=[];
+    for(const field of fields)if(String(a[field]??"")!==String(b[field]??""))changes.push({field,from:a[field]??null,to:b[field]??null});
+    return json({success:true,knowledgeId:id,fromVersion:from,toVersion:to,changed:changes.length>0,changeCount:changes.length,changes,readOnly:true},200,requestId);
+  }catch(e){console.error("knowledge_version_diff_failed",requestId,safeError(e));return json({success:false,error:"VERSION_DIFF_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);}
+}
+
 async function handleKnowledgeVersions(request,env,requestId){
   if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED",message:"ต้องยืนยันสิทธิ์ผู้ตรวจสอบก่อนเข้าถึงประวัติเวอร์ชัน"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
@@ -1518,6 +1534,7 @@ export default {
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
+      if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
       if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
       if (url.pathname === "/api/core/assess" && request.method === "POST") {
