@@ -238,3 +238,39 @@ test("rejects a failed test matrix even when the workflow evidence job runs succ
 test("does not treat missing CI evidence as a pass",()=>{
   assert.equal(assessCommitCiEvidence(null,{repository:"repo",commitSha:"a".repeat(40)}).status,"unavailable");
 });
+
+import { fetchCommitCiEvidence } from "../worker-standalone.js";
+test("fetches live GitHub Actions evidence for an exact commit and both Node matrix jobs",async()=>{
+  const sha="c".repeat(40);
+  const calls=[];
+  const fetchImpl=async(url,options)=>{
+    calls.push({url,options});
+    if(url.includes("/actions/runs?")) return new Response(JSON.stringify({workflow_runs:[{
+      id:987,run_number:12,path:".github/workflows/test.yml",event:"push",head_sha:sha,
+      status:"completed",conclusion:"success",html_url:"https://github.com/monkkhaisidsengdala-crypto/universe-ai/actions/runs/987"
+    }]}),{status:200});
+    return new Response(JSON.stringify({jobs:[22,24].map(version=>({
+      name:"Node.js "+version+" quality and regression",status:"completed",conclusion:"success"
+    }))}),{status:200});
+  };
+  const result=await fetchCommitCiEvidence(sha,{fetchImpl});
+  assert.equal(result.success,true);
+  assert.equal(result.assessment.status,"passed");
+  assert.equal(result.assessment.verified,false);
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(call=>call.url.startsWith("https://api.github.com/repos/monkkhaisidsengdala-crypto/universe-ai/")));
+});
+test("rejects malformed commit SHA before making a GitHub request",async()=>{
+  let called=false;
+  const result=await fetchCommitCiEvidence("not-a-sha",{fetchImpl:async()=>{called=true;}});
+  assert.equal(result.error,"INVALID_COMMIT_SHA");
+  assert.equal(called,false);
+});
+test("reports unavailable evidence when GitHub has no matching push run",async()=>{
+  const result=await fetchCommitCiEvidence("d".repeat(40),{
+    fetchImpl:async()=>new Response(JSON.stringify({workflow_runs:[]}),{status:200})
+  });
+  assert.equal(result.success,true);
+  assert.equal(result.assessment.status,"unavailable");
+  assert.equal(result.assessment.passed,false);
+});

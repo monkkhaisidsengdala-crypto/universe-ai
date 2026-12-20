@@ -1009,6 +1009,71 @@ function buildSemanticFocusSteps(semanticFrame, previousStepId) {
   }));
 }
 
+const CI_REPOSITORY = "monkkhaisidsengdala-crypto/universe-ai";
+const CI_WORKFLOW_PATH = ".github/workflows/test.yml";
+
+// Read-only, repository-pinned GitHub Actions lookup. Never accepts a repository URL.
+export async function fetchCommitCiEvidence(commitSha, { fetchImpl = fetch } = {}) {
+  const sha = String(commitSha ?? "").trim().toLowerCase();
+  if (!/^[a-f0-9]{40}$/.test(sha)) {
+    return { success:false, error:"INVALID_COMMIT_SHA" };
+  }
+  const headers = {
+    "Accept":"application/vnd.github+json",
+    "X-GitHub-Api-Version":"2022-11-28",
+    "User-Agent":"Universe-AI-CI-Evidence"
+  };
+  const base = "https://api.github.com/repos/" + CI_REPOSITORY;
+  try {
+    const runsResponse = await fetchImpl(base + "/actions/runs?head_sha=" + sha + "&per_page=20", { headers });
+    if (!runsResponse.ok) return { success:false, error:"GITHUB_RUNS_UNAVAILABLE", upstreamStatus:runsResponse.status };
+    const runsPayload = await runsResponse.json();
+    const candidates = (Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [])
+      .filter(run => run && run.head_sha === sha && run.event === "push" &&
+        String(run.path || "").endsWith(CI_WORKFLOW_PATH))
+      .sort((a,b) => Number(b.run_number || 0) - Number(a.run_number || 0));
+    const run = candidates[0];
+    if (!run || !Number.isSafeInteger(run.id)) {
+      return {
+        success:true, repository:CI_REPOSITORY, commitSha:sha,
+        assessment:assessCommitCiEvidence(null,{repository:CI_REPOSITORY,commitSha:sha})
+      };
+    }
+    const jobsResponse = await fetchImpl(base + "/actions/runs/" + run.id + "/jobs?per_page=100", { headers });
+    if (!jobsResponse.ok) return { success:false, error:"GITHUB_JOBS_UNAVAILABLE", upstreamStatus:jobsResponse.status };
+    const jobsPayload = await jobsResponse.json();
+    const jobs = Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];
+    const matrixJobs = [22,24].map(version => {
+      const name = "Node.js " + version + " quality and regression";
+      const matches = jobs.filter(job => job?.name === name);
+      if (matches.length !== 1) return { name, status:"missing-or-duplicate", conclusion:"unknown" };
+      return { name, status:matches[0].status, conclusion:matches[0].conclusion || "unknown" };
+    });
+    const evidence = {
+      evidenceType:"universe-ai-github-actions-ci",
+      repository:CI_REPOSITORY,
+      workflowPath:run.path,
+      workflowRunId:run.id,
+      runUrl:run.html_url,
+      event:run.event,
+      headSha:run.head_sha,
+      runStatus:run.status,
+      runConclusion:run.conclusion,
+      expectedNodeVersions:[22,24],
+      matrixJobs
+    };
+    return {
+      success:true,
+      repository:CI_REPOSITORY,
+      commitSha:sha,
+      evidence,
+      assessment:assessCommitCiEvidence(evidence,{repository:CI_REPOSITORY,commitSha:sha})
+    };
+  } catch {
+    return { success:false, error:"GITHUB_API_REQUEST_FAILED" };
+  }
+}
+
 export function assessCommitCiEvidence(evidence, { repository, commitSha } = {}) {
   const unavailable = { status: "unavailable", verified: false, passed: false, reasons: ["ci_evidence_missing"] };
   if (!evidence || typeof evidence !== "object") return unavailable;
@@ -1983,6 +2048,13 @@ export default {
     if (request.method === "OPTIONS") return new Response(null,{status:204,headers:HEADERS});
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
+      if (url.pathname === "/api/ci/evidence" && request.method === "GET") {
+        const sha = url.searchParams.get("sha") || "";
+        const result = await fetchCommitCiEvidence(sha);
+        const status = result.error === "INVALID_COMMIT_SHA" ? 400 :
+          result.error ? 502 : 200;
+        return json(result,status,requestId);
+      }
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
       if (url.pathname === "/api/skills" && request.method === "GET") {
         return json({success:true,version:VERSION,skillEngineVersion:"1.0.0",skills:listSkills(),count:SKILLS.length,executableCodeLoaded:false},200,requestId);
