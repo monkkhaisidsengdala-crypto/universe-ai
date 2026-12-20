@@ -31,7 +31,7 @@ The impact score is informational and does not independently approve or block a 
 
 For pull requests, the Node.js 22 job writes a versioned JSON report and a readable Markdown summary to the runner temporary directory. The workflow uploads these files as a GitHub Actions artifact with a 30-day retention period. The report contains the commit and pull request references, heuristic impact score, affected paths, recommendations, and static review finding counts.
 
-The comparison helper accepts a prior schema-version-1 report and computes score, severity-band, finding-count, and changed-file deltas. The current workflow does not automatically fetch or select a previous artifact as a baseline; comparisons require a trusted baseline report to be supplied explicitly. Artifact retention is finite and is not a permanent audit database.
+The workflow attempts to retrieve a non-expired evidence artifact from the most recent completed run associated with the same pull request, including completed runs whose conclusion was failure. This enables recovery comparisons as well as successful-run comparisons. It compares score, severity-band, finding-count, changed-file, test-status, error-pattern, persistent test-gap, and selected-test deltas. Artifact retention is finite and is not a permanent audit database; the first run or missing artifact has no baseline.
 
 ## Regression test intelligence
 
@@ -70,3 +70,7 @@ This is log-pattern triage only. It does not prove the causal code path, identif
 The PR evidence runner now passes root-cause log classifications, changed paths, impacted dependents, and statically selected tests to `fix-proposal-core.js`. It produces bounded, category-specific review suggestions and regression test dimensions, plus acceptance criteria. The report stores these proposals for human review.
 
 This generator is deterministic guidance based on log patterns and path metadata; it is not a generative AI diagnosis, does not prove causality, and does not author or apply source patches. It does not execute the suggested test cases separately. The existing CI-selected tests and full suite remain the actual executed evidence. A maintainer must verify the diagnosis, author or review the tests, inspect the patch, and approve any change.
+
+## Cross-run regression pattern intelligence
+
+When a prior artifact is available, the report compares recurring and newly observed failure-stage/error-class pairs, resolved patterns, persistent and newly observed test-gap candidates, resolved gaps, and selected tests appearing in both runs. This is a comparison of bounded report metadata, not a permanent defect database or proof that a particular code change caused a failure. A missing/expired artifact, GitHub API limitations, or unavailable pull-request association means the comparison is omitted.
