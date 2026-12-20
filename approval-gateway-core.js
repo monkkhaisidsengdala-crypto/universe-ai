@@ -1,5 +1,14 @@
 export const APPROVAL_SCOPES=Object.freeze(["github.repository.write","github.pull_request.create","github.pull_request.merge","cloudflare.deploy"]);
 const PATCH_SCOPES=new Set(["github.repository.write","github.pull_request.create"]);
+const isSafeApprovalBranch = value => {
+ const branch=String(value??"");
+ if(!branch||branch.length>200||branch.startsWith("-")||branch.startsWith("/")||branch.endsWith("/")||branch.endsWith(".")||branch==="@"||branch.includes("..")||branch.includes("//")||branch.includes("@{")||/[\\u0000-\\u0020\\u007f~^:?*\\\\\\[]/.test(branch))return false;
+ return branch.split("/").every(part=>part&&!part.startsWith(".")&&!part.endsWith(".lock"));
+};
+const isSafeApprovalPath = value => {
+ if(typeof value!=="string"||!value||value.length>240||value.startsWith("/")||value.includes("\\\\")||/[\\u0000-\\u001f\\u007f]/.test(value))return false;
+ return value.split("/").every(part=>part&&part!=="."&&part!==".."&&part.toLowerCase()!==".git");
+};
 export function validateApprovalRequest(input={}) {
  const scope=String(input.scope??"").trim(),resource=String(input.resource??"").trim(),reason=String(input.reason??"").trim();
  const expiresInHours=input.expiresInHours===undefined?24:Number(input.expiresInHours);
@@ -13,8 +22,8 @@ export function validateApprovalRequest(input={}) {
   const files=Array.isArray(input.files)?[...new Set(input.files.map(x=>String(x).trim()))].sort():[];
   if(!/^[a-f0-9]{64}$/.test(patchSha256))return {success:false,error:"INVALID_PATCH_DIGEST",message:"ต้องระบุ SHA-256 digest ของ Patch"};
   if(!/^[a-f0-9]{40}$/.test(baseCommitSha))return {success:false,error:"INVALID_BASE_COMMIT",message:"ต้องระบุ Base Commit SHA เต็ม 40 ตัวอักษร"};
-  if(!/^[A-Za-z0-9._/-]{1,200}$/.test(branch)||branch.startsWith("/")||branch.endsWith("/")||branch.includes(".."))return {success:false,error:"INVALID_TARGET_BRANCH",message:"Branch ไม่ถูกต้อง"};
-  if(!files.length||files.length>100||files.some(x=>!x||x.length>240||x.startsWith("/")||x.includes("\\")||/[\u0000-\u001f]/.test(x)||x.split("/").some(part=>!part||part==="."||part==="..")))return {success:false,error:"INVALID_PATCH_FILES",message:"ต้องระบุรายการไฟล์ Patch ที่ถูกต้อง 1–100 ไฟล์"};
+   if(!isSafeApprovalBranch(branch))return {success:false,error:"INVALID_TARGET_BRANCH",message:"Branch ไม่ถูกต้อง"};
+   if(!files.length||files.length>100||files.some(x=>!isSafeApprovalPath(x)))return {success:false,error:"INVALID_PATCH_FILES",message:"ต้องระบุรายการไฟล์ Patch ที่ถูกต้อง 1–100 ไฟล์"};
   Object.assign(request,{patchSha256,baseCommitSha,branch,files});
  }
  return {success:true,request};
@@ -28,15 +37,15 @@ export function validateStoredApprovalMetadata(row={}) {
   try { files=JSON.parse(row.files_json); } catch { return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"}; }
   if(!Array.isArray(files))return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
  }
- if(files.length>100||files.some(file=>typeof file!=="string"||!file||file.length>240||file.startsWith("/")||file.includes("\\")||/[\u0000-\u001f]/.test(file)||file.split("/").some(part=>!part||part==="."||part===".."))||new Set(files).size!==files.length)
+ if(files.length>100||files.some(file=>!isSafeApprovalPath(file))||new Set(files).size!==files.length)
   return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
  const sortedFiles=[...files].sort();
  if(JSON.stringify(files)!==JSON.stringify(sortedFiles))return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
  if(PATCH_SCOPES.has(scope)) {
   if(!/^[a-f0-9]{64}$/.test(String(row.patch_sha256??""))||
      !/^[a-f0-9]{40}$/.test(String(row.base_commit_sha??""))||
-     !/^[A-Za-z0-9._/-]{1,200}$/.test(String(row.target_branch??""))||
-     String(row.target_branch).startsWith("/")||String(row.target_branch).endsWith("/")||String(row.target_branch).includes("..")||
+     !isSafeApprovalBranch(row.target_branch)||
+
      !files.length)
    return {success:false,error:"APPROVAL_STORED_METADATA_INVALID"};
  }
