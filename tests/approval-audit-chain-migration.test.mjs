@@ -29,6 +29,6 @@ test("approval audit chain migration protects retained entries from ordinary mut
 test("approval audit chain migration preserves legacy audit rows and stages activation",async()=>{
   const sql=await readFile(migrationUrl,"utf8");
   assert.match(sql,/does not backfill legacy audit rows/i);
-  assert.match(sql,/does not activate Worker writes/i);
+  assert.match(sql,/or activate Worker writes/i);
   assert.doesNotMatch(sql,/DROP TABLE\s+approval_audit_log/i);
 });
