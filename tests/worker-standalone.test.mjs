@@ -26,12 +26,15 @@ function mockDb() {
   };
 }
 
-test("health reports cognitive core 3.5.0 and database availability", async () => {
+test("health reports database availability and degraded internal fallback without Gemini", async () => {
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.version, "5.6.0");
   assert.equal(body.database, "connected");
+  assert.equal(body.status, "degraded");
+  assert.equal(body.modelProvider, "internal_fallback");
+  assert.equal(body.modelProviderConfigured, false);
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
   assert.ok(body.features.includes("Context Intelligence"));
@@ -44,6 +47,19 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   assert.ok(body.features.includes("Knowledge Conflict Detection"));
   assert.ok(body.features.includes("Continuous Quality Metrics"));
   assert.ok(body.features.includes("Regression Protection"));
+});
+
+test("health reports online only when D1 and Gemini are configured", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), {
+    DB: mockDb(),
+    GEMINI_API_KEY: "configured-test-key"
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "online");
+  assert.equal(body.database, "connected");
+  assert.equal(body.modelProvider, "gemini");
+  assert.equal(body.modelProviderConfigured, true);
 });
 
 test("memory API hides internal database errors from public responses", async () => {
