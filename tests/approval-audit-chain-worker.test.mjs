@@ -203,5 +203,5 @@ test("approval audit read fails closed when a chain entry disagrees with its lin
   assert.equal(response.status,503);
   assert.equal(body.success,false);
   assert.equal(body.chainIntegrity,"invalid");
-  assert.equal(body.chainError,"APPROVAL_AUDIT_CHAIN_LEGACY_LOG_MISMATCH");
+  assert.equal(body.chainError,"AUDIT_CHAIN_LEGACY_LOG_MISMATCH");
 });
