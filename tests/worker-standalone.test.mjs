@@ -1753,7 +1753,10 @@ test("internal fallback actually includes retrieved personal memory in its respo
   const db = {
     prepare(sql) {
       return {
-        bind() {
+        bind(...values) {
+          if (/FROM user_memories/i.test(sql)) {
+            assert.equal(values[0], profileId, "personal memory reads must be scoped to the caller profile");
+          }
           return {
             all: async () => /FROM user_memories/i.test(sql)
               ? { results: [{ id: "memory-1", content: memoryContent, created_at: "2026-12-22T10:00:00Z" }] }
