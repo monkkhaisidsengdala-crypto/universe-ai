@@ -54,7 +54,7 @@ test("accepts normal patches above the former 24k limit and rejects extreme inpu
   assert.equal(reviewUnifiedPatch("").validInput, false);
   assert.equal(reviewUnifiedPatch("x".repeat(24001)).validInput, false, "malformed input still fails validation");
   const largeValidPatch = Array.from({ length: 12 }, (_, index) =>
-    patch(`src/module-${index}.js`, `export const value${index} = ${index};`)
+    patch(`src/module-${index}.js`, `export const value${index} = ${index};\n${"// context ".repeat(240)}`)
   ).join("\\n");
   const result = reviewUnifiedPatch(largeValidPatch);
   assert.equal(result.validInput, true);
