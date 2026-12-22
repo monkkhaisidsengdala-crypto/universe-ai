@@ -40,7 +40,7 @@ const triggerTables = {
   approval_audit_chain_head_reject_delete: "approval_audit_chain_head"
 };
 
-function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 }, headCount = 1, entryCount = 0, duplicateMigration = null } = {}) {
+function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 }, headCount = 1, entryCount = 0, duplicateMigration = null, uniqueAuditId = true } = {}) {
   return {
     prepare(sql) {
       if (offline) throw new Error("offline");
@@ -51,6 +51,12 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
         for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name,tbl_name:triggerTables[name]});
         for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name]});
         return { all: async () => ({ results: rows }) };
+      }
+      if (sql === 'PRAGMA index_list("approval_audit_chain_entries")') {
+        return { all: async () => ({ results: uniqueAuditId ? [{ name: "sqlite_autoindex_approval_audit_chain_entries_2", unique: 1, partial: 0 }] : [{ name: "idx_approval_audit_chain_audit_id", unique: 0, partial: 0 }] }) };
+      }
+      if (sql.startsWith("PRAGMA index_info(")) {
+        return { all: async () => ({ results: [{ seqno: 0, cid: 1, name: "audit_id" }] }) };
       }
       if (sql.startsWith("PRAGMA table_info")) {
         const table = sql.match(/"([^"]+)"/)?.[1];
@@ -87,6 +93,16 @@ test("readiness passes only when migrations 0007-0010 schema and genesis guards 
   assert.equal(result.ready, true);
   assert.equal(result.activationAllowed, false);
   assert.ok(result.checks.every(check => check.passed));
+});
+
+
+test("readiness rejects a missing or non-unique audit_id constraint", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({ uniqueAuditId: false }));
+  assert.equal(result.ready, false);
+  assert.equal(result.activationAllowed, false);
+  assert.ok(result.checks.some(check =>
+    check.name === "constraint:approval_audit_chain_entries.audit_id_unique" && !check.passed
+  ));
 });
 
 test("readiness fails closed when D1 binding is missing", async () => {
