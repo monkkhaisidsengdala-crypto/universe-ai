@@ -29,12 +29,21 @@ const REQUIRED_MIGRATIONS = [
   "0010_protect_approval_audit_chain_head.sql"
 ];
 
-const REQUIRED_INDEXES = [
-  "idx_approval_requests_status_created",
-  "idx_approval_audit_request_created",
-  "idx_approval_patch_digest",
-  "idx_approval_audit_chain_audit_id"
-];
+const REQUIRED_INDEXES = Object.freeze({
+  idx_approval_requests_status_created: "approval_requests",
+  idx_approval_audit_request_created: "approval_audit_log",
+  idx_approval_patch_digest: "approval_requests",
+  idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
+});
+
+const REQUIRED_TRIGGER_TABLES = Object.freeze({
+  approval_audit_chain_validate_append: "approval_audit_chain_entries",
+  approval_audit_chain_advance_head: "approval_audit_chain_entries",
+  approval_audit_chain_reject_update: "approval_audit_chain_entries",
+  approval_audit_chain_reject_delete: "approval_audit_chain_entries",
+  approval_audit_chain_head_validate_advance: "approval_audit_chain_head",
+  approval_audit_chain_head_reject_delete: "approval_audit_chain_head"
+});
 
 async function readRows(db, sql) {
   const result = await db.prepare(sql).all();
@@ -71,13 +80,13 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   let objects;
   try {
     objects = await readRows(db,
-      "SELECT type, name FROM sqlite_master WHERE type IN ('table','index','trigger')");
+      "SELECT type, name, tbl_name FROM sqlite_master WHERE type IN ('table','index','trigger')");
   } catch {
     add("schema_catalog", false, "Could not inspect SQLite schema catalog");
     return { success: true, ready: false, activationAllowed: false, checks };
   }
 
-  if (!objects.every(item => item && typeof item.type === "string" && typeof item.name === "string")) {
+  if (!objects.every(item => item && typeof item.type === "string" && typeof item.name === "string" && typeof item.tbl_name === "string")) {
     add("schema_catalog", false, "SQLite schema catalog contains malformed entries");
     return { success: true, ready: false, activationAllowed: false, checks };
   }
@@ -112,12 +121,17 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   }
 
   for (const trigger of REQUIRED_TRIGGERS) {
-    add("trigger:" + trigger, objects.some(item => item.type === "trigger" && item.name === trigger),
-      objects.some(item => item.type === "trigger" && item.name === trigger) ? "Required database guard is present" : "Required database guard is missing");
+    const expectedTable = REQUIRED_TRIGGER_TABLES[trigger];
+    const present = objects.some(item => item.type === "trigger" && item.name === trigger && item.tbl_name === expectedTable);
+    add("trigger:" + trigger, present, present
+      ? "Required database guard is attached to " + expectedTable
+      : "Required database guard is missing or attached to the wrong table");
   }
-  for (const index of REQUIRED_INDEXES) {
-    const present = objects.some(item => item.type === "index" && item.name === index);
-    add("index:" + index, present, present ? "Required index is present" : "Required index is missing or is not an index");
+  for (const [index, expectedTable] of Object.entries(REQUIRED_INDEXES)) {
+    const present = objects.some(item => item.type === "index" && item.name === index && item.tbl_name === expectedTable);
+    add("index:" + index, present, present
+      ? "Required index is attached to " + expectedTable
+      : "Required index is missing, has the wrong type, or is attached to the wrong table");
   }
 
   try {
