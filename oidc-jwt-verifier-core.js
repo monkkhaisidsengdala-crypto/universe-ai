@@ -37,12 +37,16 @@ export async function verifyOidcJwt(token, {
     throw new Error("IDENTITY_CONFIG_MISSING");
   }
   if (!jwks || !Array.isArray(jwks.keys)) throw new Error("JWKS_INVALID");
+  if (!Number.isFinite(nowSeconds) || !Number.isFinite(clockSkewSeconds) || clockSkewSeconds < 0 || clockSkewSeconds > 300) {
+    throw new Error("VERIFIER_TIME_CONFIG_INVALID");
+  }
 
   const parts = token.split(".");
   if (parts.length !== 3) throw new Error("INVALID_TOKEN");
   const header = decodeJsonSegment(parts[0]);
   const claims = decodeJsonSegment(parts[1]);
-  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid ||
+      (header.crit !== undefined && (!Array.isArray(header.crit) || header.crit.length > 0))) {
     throw new Error("TOKEN_ALGORITHM_REJECTED");
   }
 
@@ -50,7 +54,8 @@ export async function verifyOidcJwt(token, {
     candidate && candidate.kid === header.kid &&
     (!candidate.use || candidate.use === "sig") &&
     (!candidate.alg || candidate.alg === "RS256") &&
-    (!candidate.kty || candidate.kty === "RSA")
+    candidate.kty === "RSA" &&
+    (!candidate.key_ops || candidate.key_ops.includes("verify"))
   );
   if (!key) throw new Error("SIGNING_KEY_NOT_FOUND");
 
