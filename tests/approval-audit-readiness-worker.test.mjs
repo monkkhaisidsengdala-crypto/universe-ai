@@ -50,6 +50,12 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
         ...triggers.map(name => ({ type: "trigger", name, tbl_name: triggerTables[name] })),
         ...indexes.map(name => ({ type: "index", name, tbl_name: indexTables[name] }))
       ] }) };
+      if (sql.startsWith("PRAGMA index_list")) return { all: async () => ({ results: [
+        { seq: 0, name: "sqlite_autoindex_approval_audit_chain_entries_2", unique: 1, origin: "u", partial: 0 }
+      ] }) };
+      if (sql.startsWith("PRAGMA index_info")) return { all: async () => ({ results: [
+        { seqno: 0, cid: 1, name: "audit_id" }
+      ] }) };
       if (sql.startsWith("PRAGMA table_info")) {
         const table = sql.match(/"([^"]+)"/)?.[1];
         return { all: async () => ({ results: (columns[table] || []).map(name => ({
