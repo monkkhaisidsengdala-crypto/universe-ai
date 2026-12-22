@@ -1708,7 +1708,7 @@ test("approval audit read parses details and flags malformed or unsupported even
     headers:{Authorization:"Bearer "+"x".repeat(32)}
   }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
   const body=await response.json();
-  assert.equal(response.status,200);
+  assert.equal(response.status,503);
   assert.equal(body.success,false);
   assert.equal(body.auditIntegrity,"invalid");
   assert.equal(body.invalidCount,2);
