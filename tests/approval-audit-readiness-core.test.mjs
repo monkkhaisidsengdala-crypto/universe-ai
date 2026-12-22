@@ -16,6 +16,21 @@ const indexTables = {
   idx_approval_patch_digest: "approval_requests",
   idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
 };
+const columnShapes = {
+  approval_audit_chain_head: {
+    id: { type: "TEXT", notnull: 0, pk: 1 },
+    sequence: { type: "INTEGER", notnull: 1, pk: 0 },
+    head_hash: { type: "TEXT", notnull: 1, pk: 0 }
+  },
+  approval_audit_chain_entries: {
+    sequence: { type: "INTEGER", notnull: 0, pk: 1 },
+    audit_id: { type: "TEXT", notnull: 1, pk: 0 },
+    previous_hash: { type: "TEXT", notnull: 1, pk: 0 },
+    entry_hash: { type: "TEXT", notnull: 1, pk: 0 },
+    canonical_json: { type: "TEXT", notnull: 1, pk: 0 },
+    created_at: { type: "TEXT", notnull: 1, pk: 0 }
+  }
+};
 const triggerTables = {
   approval_audit_chain_validate_append: "approval_audit_chain_entries",
   approval_audit_chain_advance_head: "approval_audit_chain_entries",
@@ -40,7 +55,10 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
       if (sql.startsWith("PRAGMA table_info")) {
         const table = sql.match(/"([^"]+)"/)?.[1];
         const values = (columns[table] || []).filter(name => !missing.includes("column:" + table + ":" + name));
-        return { all: async () => ({ results: values.map(name => ({name})) }) };
+        return { all: async () => ({ results: values.map(name => ({
+          name,
+          ...(columnShapes[table]?.[name] || { type: "TEXT", notnull: 0, pk: 0 })
+        })) }) };
       }
       if (sql.includes("FROM d1_migrations")) {
         if (missing.includes("table:d1_migrations")) throw new Error("migration ledger missing");
@@ -247,4 +265,26 @@ test("readiness does not accept a same-named table as a required index", async (
   const result = await checkApprovalAuditChainReadiness(db);
   assert.equal(result.ready, false);
   assert.ok(result.checks.some(check => check.name === "index:idx_approval_patch_digest" && !check.passed));
+});
+
+
+test("readiness rejects incorrect chain-critical column types and primary keys", async () => {
+  const db = makeDb();
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (sql !== 'PRAGMA table_info("approval_audit_chain_head")') return statement;
+    return {
+      all: async () => {
+        const result = await statement.all();
+        return { results: result.results.map(column =>
+          column.name === "sequence" ? { ...column, type: "TEXT" } : column
+        ) };
+      }
+    };
+  };
+  const result = await checkApprovalAuditChainReadiness(db);
+  assert.equal(result.ready, false);
+  assert.equal(result.activationAllowed, false);
+  assert.ok(result.checks.some(check => check.name === "columns:approval_audit_chain_head" && !check.passed));
 });
