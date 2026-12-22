@@ -1,7 +1,7 @@
 import test from "node:test";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-import worker from "../worker-standalone.js";
+import worker, { buildInternalBrainReply } from "../worker-standalone.js";
 import { fetchGitHubReadSnapshot } from "../github-read-adapter.js";
 
 function mockDb() {
@@ -1744,4 +1744,36 @@ test("approval audit read reports a valid empty audit log",async()=>{
   assert.equal(body.auditIntegrity,"valid");
   assert.equal(body.invalidCount,0);
   assert.deepEqual(body.events,[]);
+});
+
+
+test("internal fallback actually includes retrieved personal memory in its response", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174000";
+  const memoryContent = "Universe AI ใช้ Cloudflare Worker และ D1 สำหรับระบบความจำ";
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => /FROM user_memories/i.test(sql)
+              ? { results: [{ id: "memory-1", content: memoryContent, created_at: "2026-12-22T10:00:00Z" }] }
+              : { results: [] }
+          };
+        },
+        all: async () => ({ results: [] }),
+        first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "internal", message: "Universe AI", profileId })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, "internal");
+  assert.equal(body.personalMemoryUsed, 1);
+  assert.match(body.answer, /ความจำส่วนตัวที่เกี่ยวข้อง/);
+  assert.match(body.answer, /Cloudflare Worker และ D1/);
 });
