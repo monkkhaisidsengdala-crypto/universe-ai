@@ -56,7 +56,7 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
         ...Object.keys(columns).map(name => ({ type: "table", name, tbl_name: name })),
         { type: "table", name: "d1_migrations", tbl_name: "d1_migrations" },
         ...triggers.map(name => ({ type: "trigger", name, tbl_name: triggerTables[name], sql: triggerSql[name] })),
-        ...indexes.map(name => ({ type: "index", name, tbl_name: indexTables[name] }))
+        ...indexes.map(name => ({ type: "index", name, tbl_name: indexTables[name], sql: indexSql[name] }))
       ] }) };
       if (sql.startsWith("PRAGMA index_list")) return { all: async () => ({ results: [
         { seq: 0, name: "sqlite_autoindex_approval_audit_chain_entries_2", unique: 1, origin: "u", partial: 0 }
