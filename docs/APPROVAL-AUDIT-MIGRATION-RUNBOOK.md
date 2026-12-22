@@ -71,7 +71,7 @@ Expected conditions:
 - Migration 0008 patch-binding columns exist.
 - Migration 0009 chain head and entry tables exist.
 - All six chain triggers exist: validate append, advance head, reject entry update, reject entry delete, validate head advancement, reject head deletion.
-- Required indexes exist.
+- Required indexes exist with the exact ordered columns from migrations 0007–0009 (`status, created_at`; `request_id, created_at`; `patch_sha256, base_commit_sha`; and unique `audit_id`). A same-named index on different columns is not sufficient.
 - Global head is exactly sequence `0` with the all-zero 64-character genesis hash for a newly created, empty chain.
 - `APPROVAL_AUDIT_CHAIN_ENABLED` is not true.
 
