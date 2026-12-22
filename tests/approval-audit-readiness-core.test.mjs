@@ -16,6 +16,12 @@ const indexTables = {
   idx_approval_patch_digest: "approval_requests",
   idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
 };
+const indexSql = {
+  idx_approval_requests_status_created: "CREATE INDEX idx_approval_requests_status_created ON approval_requests(status, created_at DESC)",
+  idx_approval_audit_request_created: "CREATE INDEX idx_approval_audit_request_created ON approval_audit_log(request_id, created_at DESC)",
+  idx_approval_patch_digest: "CREATE INDEX idx_approval_patch_digest ON approval_requests(patch_sha256, base_commit_sha)",
+  idx_approval_audit_chain_audit_id: "CREATE INDEX idx_approval_audit_chain_audit_id ON approval_audit_chain_entries(audit_id)"
+};
 const columnShapes = {
   approval_audit_chain_head: {
     id: { type: "TEXT", notnull: 0, pk: 1 },
