@@ -917,7 +917,7 @@ export function formatSelfEvaluationSummary(evaluation, language = "th") {
 }
 
 // 5.8.0: deterministic response composer for model-independent chat mode.
-export function buildInternalBrainReply({ message, decision, memories = [] } = {}) {
+export function buildInternalBrainReply({ message, decision, memories = [], personalMemories = [] } = {}) {
   const task = String(message ?? "").trim().slice(0, 12000);
   if (!task || !decision?.success) return { success: false, error: "INVALID_INTERNAL_BRAIN_INPUT" };
   const thai = /[ก-๙]/.test(task);
@@ -935,6 +935,13 @@ export function buildInternalBrainReply({ message, decision, memories = [] } = {
   else if (Array.isArray(memories) && memories.length) {
     lines.push("", thai ? "ความรู้ภายในที่ค้นพบ:" : "Retrieved internal knowledge:");
     for (const item of memories.slice(0, 3)) lines.push("- " + String(item.title || "Untitled") + (item.source ? " (" + String(item.source) + ")" : ""));
+  }
+  if (Array.isArray(personalMemories) && personalMemories.length) {
+    lines.push("", thai ? "ความจำส่วนตัวที่เกี่ยวข้อง:" : "Relevant personal memories:");
+    for (const item of personalMemories.slice(0, 3)) {
+      const content = String(item?.content || "").trim().slice(0, 600);
+      if (content) lines.push("- " + content);
+    }
   }
   lines.push("", thai
     ? "สถานะ: เป็นการวิเคราะห์และวางแผนแบบ deterministic ยังไม่ได้ดำเนินการเปลี่ยนแปลงระบบหรือยืนยันผลภายนอก"
@@ -1884,7 +1891,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
   const decision = buildAutonomousDecision({ message, knowledgeCount:memories.length,
     historyCount:cognition.history.length, history:cognition.history, externalModelAvailable:Boolean(env.GEMINI_API_KEY) });
-  const composed = buildInternalBrainReply({message,decision,memories});
+  const composed = buildInternalBrainReply({message,decision,memories,personalMemories});
   if (!composed.success) return json({success:false,error:"INTERNAL_REASONING_FAILED"},500,requestId);
   const totalMs = Math.round((performance.now() - requestStartedAt) * 100) / 100;
   return json({
