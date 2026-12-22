@@ -53,6 +53,39 @@ const REQUIRED_INDEXES = Object.freeze({
   idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
 });
 
+const REQUIRED_TRIGGER_GUARDS = Object.freeze({
+  approval_audit_chain_validate_append: [
+    "BEFORE INSERT ON APPROVAL_AUDIT_CHAIN_ENTRIES",
+    "SEQUENCE = NEW.SEQUENCE - 1",
+    "HEAD_HASH = NEW.PREVIOUS_HASH",
+    "RAISE(ABORT"
+  ],
+  approval_audit_chain_advance_head: [
+    "AFTER INSERT ON APPROVAL_AUDIT_CHAIN_ENTRIES",
+    "SET SEQUENCE = NEW.SEQUENCE",
+    "HEAD_HASH = NEW.ENTRY_HASH"
+  ],
+  approval_audit_chain_reject_update: [
+    "BEFORE UPDATE ON APPROVAL_AUDIT_CHAIN_ENTRIES",
+    "RAISE(ABORT"
+  ],
+  approval_audit_chain_reject_delete: [
+    "BEFORE DELETE ON APPROVAL_AUDIT_CHAIN_ENTRIES",
+    "RAISE(ABORT"
+  ],
+  approval_audit_chain_head_validate_advance: [
+    "BEFORE UPDATE ON APPROVAL_AUDIT_CHAIN_HEAD",
+    "SEQUENCE = OLD.SEQUENCE + 1",
+    "ENTRY_HASH = NEW.HEAD_HASH",
+    "PREVIOUS_HASH = OLD.HEAD_HASH",
+    "RAISE(ABORT"
+  ],
+  approval_audit_chain_head_reject_delete: [
+    "BEFORE DELETE ON APPROVAL_AUDIT_CHAIN_HEAD",
+    "RAISE(ABORT"
+  ]
+});
+
 const REQUIRED_TRIGGER_TABLES = Object.freeze({
   approval_audit_chain_validate_append: "approval_audit_chain_entries",
   approval_audit_chain_advance_head: "approval_audit_chain_entries",
@@ -97,7 +130,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   let objects;
   try {
     objects = await readRows(db,
-      "SELECT type, name, tbl_name FROM sqlite_master WHERE type IN ('table','index','trigger')");
+      "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','index','trigger')");
   } catch {
     add("schema_catalog", false, "Could not inspect SQLite schema catalog");
     return { success: true, ready: false, activationAllowed: false, checks };
@@ -176,10 +209,13 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
 
   for (const trigger of REQUIRED_TRIGGERS) {
     const expectedTable = REQUIRED_TRIGGER_TABLES[trigger];
-    const present = objects.some(item => item.type === "trigger" && item.name === trigger && item.tbl_name === expectedTable);
+    const object = objects.find(item => item.type === "trigger" && item.name === trigger && item.tbl_name === expectedTable);
+    const normalizedSql = typeof object?.sql === "string" ? object.sql.toUpperCase().replace(/\\s+/g, " ") : "";
+    const guardsValid = REQUIRED_TRIGGER_GUARDS[trigger].every(fragment => normalizedSql.includes(fragment));
+    const present = Boolean(object && guardsValid);
     add("trigger:" + trigger, present, present
-      ? "Required database guard is attached to " + expectedTable
-      : "Required database guard is missing or attached to the wrong table");
+      ? "Required database guard definition is attached to " + expectedTable
+      : "Required database guard is missing, altered, or attached to the wrong table");
   }
   for (const [index, expectedTable] of Object.entries(REQUIRED_INDEXES)) {
     const present = objects.some(item => item.type === "index" && item.name === index && item.tbl_name === expectedTable);
