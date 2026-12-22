@@ -47,8 +47,8 @@ const REQUIRED_MIGRATIONS = [
 ];
 
 const REQUIRED_INDEXES = Object.freeze({
-  idx_approval_requests_status_created: { table: "approval_requests", columns: ["status", "created_at"] },
-  idx_approval_audit_request_created: { table: "approval_audit_log", columns: ["request_id", "created_at"] },
+  idx_approval_requests_status_created: { table: "approval_requests", columns: ["status", "created_at DESC"] },
+  idx_approval_audit_request_created: { table: "approval_audit_log", columns: ["request_id", "created_at DESC"] },
   idx_approval_patch_digest: { table: "approval_requests", columns: ["patch_sha256", "base_commit_sha"] },
   idx_approval_audit_chain_audit_id: { table: "approval_audit_chain_entries", columns: ["audit_id"] }
 });
@@ -223,7 +223,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     const object = objects.find(item => item.type === "index" && item.name === index &&
       item.tbl_name === expected.table);
     const normalizedSql = typeof object?.sql === "string"
-      ? object.sql.toUpperCase().replace(/["\x60\[\]]/g, "").replace(/\\s+/g, " ")
+      ? object.sql.toUpperCase().replace(/["\x60\[\]]/g, "").replace(/\s+/g, " ")
       : "";
     const expectedDefinition = "ON " + expected.table.toUpperCase() +
       " (" + expected.columns.join(", ").toUpperCase() + ")";
