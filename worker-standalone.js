@@ -6,6 +6,7 @@ import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 import { prepareApprovalAuditChainAppend, verifyApprovalAuditChainRows } from "./approval-audit-chain-store.js";
+import { authenticateCloudflareAccess } from "./cloudflare-access-auth.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1356,11 +1357,9 @@ function summarizeMemoryTopics(rows) {
   })).filter(item => item.count > 0);
 }
 
-async function handleMemoryInsights(request, env, requestId) {
+async function handleMemoryInsights(request, env, requestId, profileId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
-  const url = new URL(request.url);
-  const profileId = validProfileId(url.searchParams.get("profileId"));
-  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  if (!profileId) return json({success:false,error:"ACCESS_IDENTITY_REQUIRED"},401,requestId);
   try {
     const result = await env.DB.prepare(
       "SELECT id,content,created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
@@ -1377,6 +1376,27 @@ async function handleMemoryInsights(request, env, requestId) {
   } catch(error) {
     console.error("memory_insights_failed",requestId,safeError(error));
     return json({success:false,error:"MEMORY_INSIGHTS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);
+  }
+}
+
+async function resolveAccessProfileId(request, env) {
+  const authentication = await authenticateCloudflareAccess(request, env);
+  if (!authentication.success) return authentication;
+  if (!env.DB) return { success: false, status: 503, error: "DATABASE_UNAVAILABLE" };
+  try {
+    const { issuer, subject } = authentication.identity;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO user_identity_map (issuer, subject, profile_id) VALUES (?, ?, ?)"
+    ).bind(issuer, subject, crypto.randomUUID()).run();
+    const row = await env.DB.prepare(
+      "SELECT profile_id FROM user_identity_map WHERE issuer = ? AND subject = ? LIMIT 1"
+    ).bind(issuer, subject).first();
+    const profileId = validProfileId(row?.profile_id);
+    if (!profileId) return { success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE" };
+    return { success: true, profileId };
+  } catch (error) {
+    console.error("access_identity_mapping_failed", safeError(error));
+    return { success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE" };
   }
 }
 
@@ -1423,11 +1443,9 @@ async function retrieveLongTermMemory(db, profileId, message) {
 }
 
 
-async function handleTaskProgress(request, env, requestId) {
+async function handleTaskProgress(request, env, requestId, profileId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},503,requestId);
-  const url = new URL(request.url);
-  const profileId = validProfileId(url.searchParams.get("profileId"));
-  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  if (!profileId) return json({success:false,error:"ACCESS_IDENTITY_REQUIRED"},401,requestId);
   const table = "task_progress_snapshots";
   try {
     if (request.method === "GET") {
@@ -1624,11 +1642,9 @@ async function handleApprovals(request,env,requestId) {
   }
 }
 
-async function handleMemoryList(request, env, requestId) {
+async function handleMemoryList(request, env, requestId, profileId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
-  const url = new URL(request.url);
-  const profileId = validProfileId(url.searchParams.get("profileId"));
-  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  if (!profileId) return json({success:false,error:"ACCESS_IDENTITY_REQUIRED"},401,requestId);
   try {
     const result = await env.DB.prepare(
       "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
@@ -1932,13 +1948,20 @@ async function handleChat(request, env, requestId) {
   const message = text(rawMessage);
   if (!message) return json({ success:false, error:"EMPTY_MESSAGE", message:"Message is required" }, 400, requestId);
   const commitCiEvidence = await getRequestedCommitCiEvidence(message);
+  // A browser-supplied profileId is never an identity credential. Personal memory
+  // is enabled only after verifying the Cloudflare Access assertion server-side.
+  let profileId = null;
+  if (request.headers.get("cf-access-jwt-assertion")) {
+    const identity = await resolveAccessProfileId(request, env);
+    if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+    profileId = identity.profileId;
+  }
   // Explicit internal mode is model-free; it is also the fallback when no provider key exists.
   if (body.mode === "internal" || !env.GEMINI_API_KEY) {
-    return handleInternalBrainChat({ message, history: body.history, profileId: validProfileId(body.profileId), commitCiEvidence }, env, requestId, requestStartedAt);
+    return handleInternalBrainChat({ message, history: body.history, profileId, commitCiEvidence }, env, requestId, requestStartedAt);
   }
 
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
-  const profileId = validProfileId(body.profileId);
   const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\s*[:：-]?\s*(.+)$/is);
   let memorySaved = false;
   let personalMemories = [];
@@ -2425,12 +2448,24 @@ export default {
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
-      if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
+      if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleTaskProgress(request,env,requestId,identity.profileId);
+      }
       if (url.pathname === "/api/code-agent/review" && request.method === "POST") return handleSafeCodeReview(request,requestId);
       if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
-      if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
-      if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
+      if (url.pathname === "/api/memory" && request.method === "GET") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleMemoryList(request,env,requestId,identity.profileId);
+      }
+      if (url.pathname === "/api/memory/insights" && request.method === "GET") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleMemoryInsights(request,env,requestId,identity.profileId);
+      }
       if (url.pathname === "/api/core/assess" && request.method === "POST") {
         let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
         const candidate = String(body.candidate ?? "").trim();
