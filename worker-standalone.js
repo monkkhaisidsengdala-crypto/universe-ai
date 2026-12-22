@@ -2340,8 +2340,12 @@ async function health(env, requestId) {
     try { await env.DB.prepare("SELECT 1").first(); database = "connected"; }
     catch(error) { database = "error"; console.error("health_db_failed",requestId,safeError(error)); }
   }
+  const modelProviderConfigured = typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim().length > 0;
+  const ready = database === "connected" && modelProviderConfigured;
   return json({
-    success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
+    success:true,name:"Universe AI API",status:ready ? "online" : "degraded",version:VERSION,model:MODEL,database,
+    modelProvider: modelProviderConfigured ? "gemini" : "internal_fallback",
+    modelProviderConfigured,
     features:["Autonomous Brain Decision API","Bounded Model-Independent Reasoning","Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis","Prompt and Token Diagnostics","Task-Aware Performance History"]
   },200,requestId);
 }
