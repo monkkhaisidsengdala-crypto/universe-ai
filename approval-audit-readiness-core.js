@@ -114,8 +114,13 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
       "SELECT name FROM d1_migrations WHERE name IN ('0007_approval_gateway.sql','0008_patch_bound_approvals.sql','0009_approval_audit_hash_chain.sql','0010_protect_approval_audit_chain_head.sql')");
     const appliedNames = new Set(applied.map(item => item.name));
     const missing = REQUIRED_MIGRATIONS.filter(name => !appliedNames.has(name));
-    add("migration_provenance", missing.length === 0,
-      missing.length ? "D1 migration ledger is missing: " + missing.join(", ") : "D1 migration ledger records all required migrations 0007-0010");
+    const duplicates = REQUIRED_MIGRATIONS.filter(name => applied.filter(item => item.name === name).length !== 1 && appliedNames.has(name));
+    const passed = missing.length === 0 && duplicates.length === 0;
+    const details = [];
+    if (missing.length) details.push("D1 migration ledger is missing: " + missing.join(", "));
+    if (duplicates.length) details.push("D1 migration ledger contains duplicate records: " + duplicates.join(", "));
+    add("migration_provenance", passed,
+      passed ? "D1 migration ledger records each required migration 0007-0010 exactly once" : details.join("; "));
   } catch {
     add("migration_provenance", false, "D1 migration ledger is unavailable; schema shape alone does not prove migration application");
   }
