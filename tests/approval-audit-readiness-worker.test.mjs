@@ -10,16 +10,30 @@ const columns = {
 };
 const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete","approval_audit_chain_head_validate_advance","approval_audit_chain_head_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
+const indexTables = {
+  idx_approval_requests_status_created: "approval_requests",
+  idx_approval_audit_request_created: "approval_audit_log",
+  idx_approval_patch_digest: "approval_requests",
+  idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
+};
+const triggerTables = {
+  approval_audit_chain_validate_append: "approval_audit_chain_entries",
+  approval_audit_chain_advance_head: "approval_audit_chain_entries",
+  approval_audit_chain_reject_update: "approval_audit_chain_entries",
+  approval_audit_chain_reject_delete: "approval_audit_chain_entries",
+  approval_audit_chain_head_validate_advance: "approval_audit_chain_head",
+  approval_audit_chain_head_reject_delete: "approval_audit_chain_head"
+};
 
 function database({ headCount = 1, entryCount = 0 } = {}) {
   return {
     prepare(sql) {
       if (sql === "SELECT 1 AS ok") return { first: async () => ({ ok: 1 }) };
       if (sql.includes("sqlite_master")) return { all: async () => ({ results: [
-        ...Object.keys(columns).map(name => ({ type: "table", name })),
-        { type: "table", name: "d1_migrations" },
-        ...triggers.map(name => ({ type: "trigger", name })),
-        ...indexes.map(name => ({ type: "index", name }))
+        ...Object.keys(columns).map(name => ({ type: "table", name, tbl_name: name })),
+        { type: "table", name: "d1_migrations", tbl_name: "d1_migrations" },
+        ...triggers.map(name => ({ type: "trigger", name, tbl_name: triggerTables[name] })),
+        ...indexes.map(name => ({ type: "index", name, tbl_name: indexTables[name] }))
       ] }) };
       if (sql.startsWith("PRAGMA table_info")) {
         const table = sql.match(/"([^"]+)"/)?.[1];
