@@ -47,10 +47,10 @@ const REQUIRED_MIGRATIONS = [
 ];
 
 const REQUIRED_INDEXES = Object.freeze({
-  idx_approval_requests_status_created: "approval_requests",
-  idx_approval_audit_request_created: "approval_audit_log",
-  idx_approval_patch_digest: "approval_requests",
-  idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
+  idx_approval_requests_status_created: { table: "approval_requests", columns: ["status", "created_at"] },
+  idx_approval_audit_request_created: { table: "approval_audit_log", columns: ["request_id", "created_at"] },
+  idx_approval_patch_digest: { table: "approval_requests", columns: ["patch_sha256", "base_commit_sha"] },
+  idx_approval_audit_chain_audit_id: { table: "approval_audit_chain_entries", columns: ["audit_id"] }
 });
 
 const REQUIRED_TRIGGER_GUARDS = Object.freeze({
@@ -219,11 +219,18 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
       ? "Required database guard definition is attached to " + expectedTable
       : "Required database guard is missing, altered, or attached to the wrong table");
   }
-  for (const [index, expectedTable] of Object.entries(REQUIRED_INDEXES)) {
-    const present = objects.some(item => item.type === "index" && item.name === index && item.tbl_name === expectedTable);
+  for (const [index, expected] of Object.entries(REQUIRED_INDEXES)) {
+    const object = objects.find(item => item.type === "index" && item.name === index &&
+      item.tbl_name === expected.table);
+    const normalizedSql = typeof object?.sql === "string"
+      ? object.sql.toUpperCase().replace(/["\x60\[\]]/g, "").replace(/\\s+/g, " ")
+      : "";
+    const expectedDefinition = "ON " + expected.table.toUpperCase() +
+      " (" + expected.columns.join(", ").toUpperCase() + ")";
+    const present = Boolean(object && normalizedSql.includes(expectedDefinition));
     add("index:" + index, present, present
-      ? "Required index is attached to " + expectedTable
-      : "Required index is missing, has the wrong type, or is attached to the wrong table");
+      ? "Required index columns and order match " + expected.table
+      : "Required index is missing, altered, or has incorrect table/column order");
   }
 
   try {
