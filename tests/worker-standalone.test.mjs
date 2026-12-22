@@ -1774,6 +1774,6 @@ test("internal fallback actually includes retrieved personal memory in its respo
   assert.equal(response.status, 200);
   assert.equal(body.mode, "internal");
   assert.equal(body.personalMemoryUsed, 1);
-  assert.match(body.answer, /ความจำส่วนตัวที่เกี่ยวข้อง/);
+  assert.match(body.answer, /Relevant personal memories:/);
   assert.match(body.answer, /Cloudflare Worker และ D1/);
 });
