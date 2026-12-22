@@ -10,6 +10,21 @@ const columns = {
 };
 const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete","approval_audit_chain_head_validate_advance","approval_audit_chain_head_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
+const columnShapes = {
+  approval_audit_chain_head: {
+    id: { type: "TEXT", notnull: 0, pk: 1 },
+    sequence: { type: "INTEGER", notnull: 1, pk: 0 },
+    head_hash: { type: "TEXT", notnull: 1, pk: 0 }
+  },
+  approval_audit_chain_entries: {
+    sequence: { type: "INTEGER", notnull: 0, pk: 1 },
+    audit_id: { type: "TEXT", notnull: 1, pk: 0 },
+    previous_hash: { type: "TEXT", notnull: 1, pk: 0 },
+    entry_hash: { type: "TEXT", notnull: 1, pk: 0 },
+    canonical_json: { type: "TEXT", notnull: 1, pk: 0 },
+    created_at: { type: "TEXT", notnull: 1, pk: 0 }
+  }
+};
 const indexTables = {
   idx_approval_requests_status_created: "approval_requests",
   idx_approval_audit_request_created: "approval_audit_log",
@@ -37,7 +52,10 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
       ] }) };
       if (sql.startsWith("PRAGMA table_info")) {
         const table = sql.match(/"([^"]+)"/)?.[1];
-        return { all: async () => ({ results: (columns[table] || []).map(name => ({ name })) }) };
+        return { all: async () => ({ results: (columns[table] || []).map(name => ({
+          name,
+          ...(columnShapes[table]?.[name] || { type: "TEXT", notnull: 0, pk: 0 })
+        })) }) };
       }
       if (sql.includes("FROM d1_migrations")) return { all: async () => ({ results:
         ["0007_approval_gateway.sql", "0008_patch_bound_approvals.sql", "0009_approval_audit_hash_chain.sql", "0010_protect_approval_audit_chain_head.sql"].map(name => ({ name }))
