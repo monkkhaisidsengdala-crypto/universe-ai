@@ -43,17 +43,17 @@ test("OIDC JWT verifier", async t => {
     assert.deepEqual(result, { valid: true, identity: { issuer, subject: "user-123" } });
   });
   await t.test("rejects an invalid signature", async () => {
-    await assert.rejects(() => verifyOidcJwt(await token({}, otherPrivateKey), {
+    await assert.rejects(async () => verifyOidcJwt(await token({}, otherPrivateKey), {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_SIGNATURE_INVALID/);
   });
   await t.test("rejects a wrong issuer", async () => {
-    await assert.rejects(() => verifyOidcJwt(await token(), {
+    await assert.rejects(async () => verifyOidcJwt(await token(), {
       issuer: "https://wrong.example.test", audience, jwks, nowSeconds: now
     }), /TOKEN_ISSUER_INVALID/);
   });
   await t.test("rejects a wrong audience", async () => {
-    await assert.rejects(() => verifyOidcJwt(await token(), {
+    await assert.rejects(async () => verifyOidcJwt(await token(), {
       issuer, audience: "wrong-audience", jwks, nowSeconds: now
     }), /TOKEN_AUDIENCE_INVALID/);
   });
@@ -64,26 +64,26 @@ test("OIDC JWT verifier", async t => {
     assert.equal(result.identity.subject, "user-123");
   });
   await t.test("rejects expired and not-yet-valid tokens", async () => {
-    await assert.rejects(() => verifyOidcJwt(await token({ exp: now - 120 }), {
+    await assert.rejects(async () => verifyOidcJwt(await token({ exp: now - 120 }), {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_EXPIRED/);
-    await assert.rejects(() => verifyOidcJwt(await token({ nbf: now + 120 }), {
+    await assert.rejects(async () => verifyOidcJwt(await token({ nbf: now + 120 }), {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_NOT_YET_VALID/);
   });
   await t.test("rejects unsupported algorithms and unknown signing keys", async () => {
-    await assert.rejects(() => verifyOidcJwt(await token({}, privateKey, { alg: "none" }), {
+    await assert.rejects(async () => verifyOidcJwt(await token({}, privateKey, { alg: "none" }), {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_ALGORITHM_REJECTED/);
-    await assert.rejects(() => verifyOidcJwt(await token({}, privateKey, { kid: "unknown" }), {
+    await assert.rejects(async () => verifyOidcJwt(await token({}, privateKey, { kid: "unknown" }), {
       issuer, audience, jwks, nowSeconds: now
     }), /SIGNING_KEY_NOT_FOUND/);
   });
   await t.test("rejects missing subjects and missing verifier configuration", async () => {
-    await assert.rejects(() => verifyOidcJwt(await token({ sub: "" }), {
+    await assert.rejects(async () => verifyOidcJwt(await token({ sub: "" }), {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_SUBJECT_INVALID/);
-    await assert.rejects(() => verifyOidcJwt(await token(), {
+    await assert.rejects(async () => verifyOidcJwt(await token(), {
       issuer, audience, jwks, nowSeconds: now
     }), /IDENTITY_CONFIG_MISSING/);
   });
