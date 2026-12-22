@@ -7,6 +7,7 @@ import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 import { prepareApprovalAuditChainAppend, verifyApprovalAuditChainRows } from "./approval-audit-chain-store.js";
 import { authenticateCloudflareAccess } from "./cloudflare-access-auth.js";
+import { resolveCloudflareAccessProfile } from "./cloudflare-access-profile-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1383,21 +1384,9 @@ async function resolveAccessProfileId(request, env) {
   const authentication = await authenticateCloudflareAccess(request, env);
   if (!authentication.success) return authentication;
   if (!env.DB) return { success: false, status: 503, error: "DATABASE_UNAVAILABLE" };
-  try {
-    const { issuer, subject } = authentication.identity;
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO user_identity_map (issuer, subject, profile_id) VALUES (?, ?, ?)"
-    ).bind(issuer, subject, crypto.randomUUID()).run();
-    const row = await env.DB.prepare(
-      "SELECT profile_id FROM user_identity_map WHERE issuer = ? AND subject = ? LIMIT 1"
-    ).bind(issuer, subject).first();
-    const profileId = validProfileId(row?.profile_id);
-    if (!profileId) return { success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE" };
-    return { success: true, profileId };
-  } catch (error) {
-    console.error("access_identity_mapping_failed", safeError(error));
-    return { success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE" };
-  }
+  const mapping = await resolveCloudflareAccessProfile(env.DB, authentication.identity);
+  if (!mapping.success) console.error("access_identity_mapping_failed", mapping.error);
+  return mapping;
 }
 
 function validProfileId(value) {
