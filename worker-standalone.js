@@ -1876,6 +1876,17 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   let memories = [], personalMemories = [];
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
   let memoryStatus = env.DB && profileId ? "ok" : "disabled";
+  let memorySaved = false;
+  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\\s*[:：-]?\\s*(.+)$/is);
+  if (env.DB && profileId && rememberMatch && rememberMatch[1].trim()) {
+    try {
+      const saved = await saveLongTermMemory(env.DB, profileId, rememberMatch[1].trim());
+      memorySaved = saved.saved;
+    } catch (error) {
+      memoryStatus = "error";
+      console.error("internal_brain_memory_save_failed", requestId, safeError(error));
+    }
+  }
   if (env.DB) {
     const reads = await Promise.allSettled([
       retrieveKnowledge(env.DB, message),
@@ -1902,7 +1913,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
     reasoningWorkflow:decision.workflow, autonomousDecision:decision,
     selfEvaluation:decision.workflow.selfEvaluation, selfEvaluationSummary:formatSelfEvaluationSummary(decision.workflow.selfEvaluation, /[ก-๙]/.test(message) ? "th" : "en"),
     commitCiEvidence, commitCiEvidenceSummary:summarizeCommitCiEvidence(commitCiEvidence, /[ก-๙]/.test(message) ? "th" : "en"),
-    knowledgeUsed:memories.length, knowledgeStatus, memoryStatus,
+    knowledgeUsed:memories.length, knowledgeStatus, memoryStatus, memorySaved,
     personalMemoryUsed:personalMemories.length, evidenceSources:describeEvidence(memories),
     performanceMetrics:{databaseMs,totalMs}, limitations:decision.limitations,
     review:{mode:"deterministic_internal_review",verified:false}
