@@ -57,7 +57,7 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
         const rows = [];
         for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table,tbl_name:table});
         for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name,tbl_name:triggerTables[name],sql:triggerSql[name]});
-        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name]});
+        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name],sql:"CREATE INDEX idx_approval_requests_status_created ON approval_requests(status, created_at DESC)"});
         return { all: async () => ({ results: rows }) };
       }
       if (sql === 'PRAGMA index_list("approval_audit_chain_entries")') {
@@ -96,7 +96,30 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
   };
 }
 
-test("readiness passes only when migrations 0007-0010 schema and genesis guards exist", async () => {
+
+test("readiness rejects a required index with altered column order", async () => {
+  const db = makeDb();
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (!sql.includes("sqlite_master")) return statement;
+    return {
+      all: async () => {
+        const result = await statement.all();
+        return { results: result.results.map(item =>
+          item.type === "index" && item.name === "idx_approval_patch_digest"
+            ? { ...item, sql: "CREATE INDEX idx_approval_patch_digest ON approval_requests(base_commit_sha, patch_sha256)" }
+            : item
+        ) };
+      }
+    };
+  };
+  const result = await checkApprovalAuditChainReadiness(db);
+  assert.equal(result.ready, false);
+  assert.equal(result.activationAllowed, false);
+  assert.ok(result.checks.some(check => check.name === "index:idx_approval_patch_digest" && !check.passed));
+});
+\ntest("readiness passes only when migrations 0007-0010 schema and genesis guards exist", async () => {
   const result = await checkApprovalAuditChainReadiness(makeDb());
   assert.equal(result.ready, true);
   assert.equal(result.activationAllowed, false);
