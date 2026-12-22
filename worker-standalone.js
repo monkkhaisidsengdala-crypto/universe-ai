@@ -1877,7 +1877,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
   let memoryStatus = env.DB && profileId ? "ok" : "disabled";
   let memorySaved = false;
-  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\\s*[:：-]?\\s*(.+)$/is);
+  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\s*[:：-]?\s*(.+)$/is);
   if (env.DB && profileId && rememberMatch && rememberMatch[1].trim()) {
     try {
       const saved = await saveLongTermMemory(env.DB, profileId, rememberMatch[1].trim());
