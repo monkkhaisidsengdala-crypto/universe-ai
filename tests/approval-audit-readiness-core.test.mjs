@@ -119,7 +119,8 @@ test("readiness rejects a required index with altered column order", async () =>
   assert.equal(result.activationAllowed, false);
   assert.ok(result.checks.some(check => check.name === "index:idx_approval_patch_digest" && !check.passed));
 });
-\ntest("readiness passes only when migrations 0007-0010 schema and genesis guards exist", async () => {
+
+test("readiness passes only when migrations 0007-0010 schema and genesis guards exist", async () => {
   const result = await checkApprovalAuditChainReadiness(makeDb());
   assert.equal(result.ready, true);
   assert.equal(result.activationAllowed, false);
