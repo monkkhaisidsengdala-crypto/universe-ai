@@ -57,7 +57,7 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
         const rows = [];
         for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table,tbl_name:table});
         for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name,tbl_name:triggerTables[name],sql:triggerSql[name]});
-        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name],sql:"CREATE INDEX idx_approval_requests_status_created ON approval_requests(status, created_at DESC)"});
+        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name],sql:indexSql[name]});
         return { all: async () => ({ results: rows }) };
       }
       if (sql === 'PRAGMA index_list("approval_audit_chain_entries")') {
