@@ -225,9 +225,12 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     const normalizedSql = typeof object?.sql === "string"
       ? object.sql.toUpperCase().replace(/["\x60\[\]]/g, "").replace(/\s+/g, " ")
       : "";
-    const expectedDefinition = "ON " + expected.table.toUpperCase() +
-      " (" + expected.columns.join(", ").toUpperCase() + ")";
-    const present = Boolean(object && normalizedSql.includes(expectedDefinition));
+    const expectedDefinition = new RegExp(
+      "ON\\s+" + expected.table.toUpperCase() + "\\s*\\(\\s*" +
+      expected.columns.map(column => column.toUpperCase()).join("\\s*,\\s*") +
+      "\\s*\\)"
+    );
+    const present = Boolean(object && expectedDefinition.test(normalizedSql));
     add("index:" + index, present, present
       ? "Required index columns and order match " + expected.table
       : "Required index is missing, altered, or has incorrect table/column order");
