@@ -31,6 +31,14 @@ const indexTables = {
   idx_approval_patch_digest: "approval_requests",
   idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
 };
+const triggerSql = {
+  approval_audit_chain_validate_append: "BEFORE INSERT ON approval_audit_chain_entries WHEN sequence = NEW.sequence - 1 AND head_hash = NEW.previous_hash BEGIN SELECT RAISE(ABORT, 'conflict'); END",
+  approval_audit_chain_advance_head: "AFTER INSERT ON approval_audit_chain_entries BEGIN UPDATE approval_audit_chain_head SET sequence = NEW.sequence, head_hash = NEW.entry_hash; END",
+  approval_audit_chain_reject_update: "BEFORE UPDATE ON approval_audit_chain_entries BEGIN SELECT RAISE(ABORT, 'append only'); END",
+  approval_audit_chain_reject_delete: "BEFORE DELETE ON approval_audit_chain_entries BEGIN SELECT RAISE(ABORT, 'append only'); END",
+  approval_audit_chain_head_validate_advance: "BEFORE UPDATE ON approval_audit_chain_head WHEN sequence = OLD.sequence + 1 AND entry_hash = NEW.head_hash AND previous_hash = OLD.head_hash BEGIN SELECT RAISE(ABORT, 'invalid advance'); END",
+  approval_audit_chain_head_reject_delete: "BEFORE DELETE ON approval_audit_chain_head BEGIN SELECT RAISE(ABORT, 'immutable'); END"
+};
 const triggerTables = {
   approval_audit_chain_validate_append: "approval_audit_chain_entries",
   approval_audit_chain_advance_head: "approval_audit_chain_entries",
@@ -47,7 +55,7 @@ function database({ headCount = 1, entryCount = 0 } = {}) {
       if (sql.includes("sqlite_master")) return { all: async () => ({ results: [
         ...Object.keys(columns).map(name => ({ type: "table", name, tbl_name: name })),
         { type: "table", name: "d1_migrations", tbl_name: "d1_migrations" },
-        ...triggers.map(name => ({ type: "trigger", name, tbl_name: triggerTables[name] })),
+        ...triggers.map(name => ({ type: "trigger", name, tbl_name: triggerTables[name], sql: triggerSql[name] })),
         ...indexes.map(name => ({ type: "index", name, tbl_name: indexTables[name] }))
       ] }) };
       if (sql.startsWith("PRAGMA index_list")) return { all: async () => ({ results: [
