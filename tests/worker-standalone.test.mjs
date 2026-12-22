@@ -1777,3 +1777,34 @@ test("internal fallback actually includes retrieved personal memory in its respo
   assert.match(body.answer, /Relevant personal memories:/);
   assert.match(body.answer, /Cloudflare Worker และ D1/);
 });
+
+test("internal mode persists explicit remember-that requests to the caller profile", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174000";
+  const remembered = "Universe AI ต้องแยกข้อมูลส่วนตัวตามโปรไฟล์";
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => { if (/INSERT INTO user_memories/i.test(sql)) inserts.push(values); return { success: true }; },
+            all: async () => ({ results: [] }),
+            first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+          };
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "internal", message: "จำไว้ว่า " + remembered, profileId })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.memorySaved, true);
+  assert.equal(body.memoryStatus, "ok");
+  assert.equal(inserts.length, 1);
+  assert.equal(inserts[0][1], profileId);
+  assert.equal(inserts[0][2], remembered);
+});
