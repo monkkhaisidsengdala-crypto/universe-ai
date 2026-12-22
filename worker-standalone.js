@@ -1543,7 +1543,7 @@ async function handleApprovals(request,env,requestId) {
           chainError=chain.valid?null:chain.error;
         }
         const valid=invalidCount===0&&chainIntegrity!=="invalid";
-        return json({success:valid,count:events.length,events,limit:100,auditIntegrity:valid?"valid":"invalid",invalidCount,chainIntegrity,chainSequence,chainError},200,requestId);
+        return json({success:valid,count:events.length,events,limit:100,auditIntegrity:valid?"valid":"invalid",invalidCount,chainIntegrity,chainSequence,chainError},valid?200:503,requestId);
       }
       const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
