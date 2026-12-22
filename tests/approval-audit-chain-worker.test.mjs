@@ -118,3 +118,90 @@ test("approval audit read verifies the complete chain when activation is enabled
   assert.equal(body.chainIntegrity,"valid");
   assert.equal(body.chainSequence,1);
 });
+
+
+test("approval audit read fails closed when the chain query is truncated",async()=>{
+  const db={
+    prepare(sql){
+      if(sql.includes("FROM approval_audit_log"))return {all:async()=>({results:[]})};
+      if(sql.includes("FROM approval_audit_chain_head"))return {first:async()=>({sequence:2,head_hash:"f".repeat(64)})};
+      if(sql.includes("FROM approval_audit_chain_entries"))return {all:async()=>({results:[]})};
+      throw new Error("unexpected_query");
+    }
+  };
+  const response=await worker.fetch(request("/api/approvals?view=audit","GET"),{
+    DB:db,APPROVAL_REVIEW_TOKEN:token,APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.success,false);
+  assert.equal(body.chainIntegrity,"invalid");
+  assert.equal(body.chainError,"AUDIT_CHAIN_READ_INCOMPLETE");
+  assert.equal(body.chainSequence,0);
+});
+test("approval audit read returns 503 when the stored hash chain is invalid",async()=>{
+  const db={
+    prepare(sql){
+      if(sql.includes("FROM approval_audit_log"))return {all:async()=>({results:[{
+        id:"audit-1",request_id:"request-1",event:"requested",actor:"authorized_reviewer",
+        details_json:'{"scope":"cloudflare.deploy"}',created_at:"2026-12-20T12:00:00.000Z"
+      }]})};
+      if(sql.includes("FROM approval_audit_chain_head"))return {first:async()=>({sequence:1,head_hash:"f".repeat(64)})};
+      if(sql.includes("FROM approval_audit_chain_entries"))return {all:async()=>({results:[{
+        sequence:1,audit_id:"audit-1",previous_hash:APPROVAL_AUDIT_CHAIN_GENESIS,
+        entry_hash:"a".repeat(64),canonical_json:JSON.stringify({
+          sequence:1,previousHash:APPROVAL_AUDIT_CHAIN_GENESIS,id:"audit-1",requestId:"request-1",
+          event:"requested",actor:"authorized_reviewer",detailsJson:'{"scope":"cloudflare.deploy"}',
+          createdAt:"2026-12-20T12:00:00.000Z"
+        }),created_at:"2026-12-20T12:00:00.000Z",
+        linked_audit_id:"audit-1",linked_request_id:"request-1",linked_event:"requested",
+        linked_actor:"authorized_reviewer",linked_details_json:'{"scope":"cloudflare.deploy"}',
+        linked_created_at:"2026-12-20T12:00:00.000Z"
+      }]})};
+      throw new Error("unexpected_query");
+    }
+  };
+  const response=await worker.fetch(request("/api/approvals?view=audit","GET"),{
+    DB:db,APPROVAL_REVIEW_TOKEN:token,APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.success,false);
+  assert.equal(body.chainIntegrity,"invalid");
+});
+
+test("approval audit read fails closed when a chain entry disagrees with its linked legacy audit row",async()=>{
+  const prepared=await prepareApprovalAuditChainAppend({
+    prepare(sql){
+      if(sql.startsWith("SELECT sequence"))return {first:async()=>({sequence:0,head_hash:APPROVAL_AUDIT_CHAIN_GENESIS})};
+      return {bind(...values){return {sql,values};}};
+    }
+  },{
+    id:"audit-linked-mismatch",requestId:"request-linked-mismatch",event:"requested",actor:"authorized_reviewer",
+    detailsJson:JSON.stringify({scope:"cloudflare.deploy"}),createdAt:"2026-12-20T12:00:00.000Z"
+  });
+  const entry=prepared.entry;
+  const row={sequence:entry.sequence,audit_id:entry.id,previous_hash:entry.previousHash,
+    entry_hash:entry.entryHash,canonical_json:entry.canonicalJson,created_at:entry.createdAt,
+    linked_audit_id:entry.id,linked_request_id:"different-request",linked_event:entry.event,
+    linked_actor:entry.actor,linked_details_json:entry.detailsJson,linked_created_at:entry.createdAt};
+  const db={
+    prepare(sql){
+      if(sql.includes("FROM approval_audit_log"))return {all:async()=>({results:[{
+        id:entry.id,request_id:"different-request",event:entry.event,actor:entry.actor,
+        details_json:entry.detailsJson,created_at:entry.createdAt
+      }]})};
+      if(sql.includes("FROM approval_audit_chain_head"))return {first:async()=>({sequence:1,head_hash:entry.entryHash})};
+      if(sql.includes("FROM approval_audit_chain_entries"))return {all:async()=>({results:[row]})};
+      throw new Error("unexpected_query");
+    }
+  };
+  const response=await worker.fetch(request("/api/approvals?view=audit","GET"),{
+    DB:db,APPROVAL_REVIEW_TOKEN:token,APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.success,false);
+  assert.equal(body.chainIntegrity,"invalid");
+  assert.equal(body.chainError,"AUDIT_CHAIN_LEGACY_LOG_MISMATCH");
+});

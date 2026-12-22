@@ -6,6 +6,7 @@ import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 import { prepareApprovalAuditChainAppend, verifyApprovalAuditChainRows } from "./approval-audit-chain-store.js";
+import { checkApprovalAuditChainReadiness } from "./approval-audit-readiness-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -1536,13 +1537,20 @@ async function handleApprovals(request,env,requestId) {
         if(env.APPROVAL_AUDIT_CHAIN_ENABLED==="true") {
           const head=await env.DB.prepare("SELECT sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").first();
           const chainRows=await env.DB.prepare("SELECT e.sequence,e.audit_id,e.previous_hash,e.entry_hash,e.canonical_json,e.created_at,a.id AS linked_audit_id,a.request_id AS linked_request_id,a.event AS linked_event,a.actor AS linked_actor,a.details_json AS linked_details_json,a.created_at AS linked_created_at FROM approval_audit_chain_entries e LEFT JOIN approval_audit_log a ON a.id=e.audit_id ORDER BY e.sequence ASC LIMIT 10000").all();
-          const chain=await verifyApprovalAuditChainRows(chainRows.results||[],head);
-          chainIntegrity=chain.valid?"valid":"invalid";
-          chainSequence=chain.checked;
-          chainError=chain.valid?null:chain.error;
+          const rows=chainRows.results||[];
+          if(!head||!Number.isSafeInteger(head.sequence)||head.sequence<0||head.sequence>10000||rows.length!==head.sequence) {
+            chainIntegrity="invalid";
+            chainSequence=rows.length;
+            chainError="AUDIT_CHAIN_READ_INCOMPLETE";
+          } else {
+            const chain=await verifyApprovalAuditChainRows(rows,head);
+            chainIntegrity=chain.valid?"valid":"invalid";
+            chainSequence=chain.checked;
+            chainError=chain.valid?null:chain.error;
+          }
         }
         const valid=invalidCount===0&&chainIntegrity!=="invalid";
-        return json({success:valid,count:events.length,events,limit:100,auditIntegrity:valid?"valid":"invalid",invalidCount,chainIntegrity,chainSequence,chainError},200,requestId);
+        return json({success:valid,count:events.length,events,limit:100,auditIntegrity:valid?"valid":"invalid",invalidCount,chainIntegrity,chainSequence,chainError},valid?200:503,requestId);
       }
       const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
@@ -2405,6 +2413,18 @@ export default {
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
       if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
       if (url.pathname === "/api/code-agent/review" && request.method === "POST") return handleSafeCodeReview(request,requestId);
+      if (url.pathname === "/api/approvals/readiness" && request.method === "GET") {
+        const noStoreJson = (data, status) => {
+          const response = json(data, status, requestId);
+          response.headers.set("Cache-Control", "no-store");
+          return response;
+        };
+        if (!authorizedApprovalReviewer(request,env)) {
+          return noStoreJson({success:false,error:env.APPROVAL_REVIEW_TOKEN?"UNAUTHORIZED":"APPROVAL_TOKEN_NOT_CONFIGURED"},env.APPROVAL_REVIEW_TOKEN?401:503);
+        }
+        const readiness=await checkApprovalAuditChainReadiness(env.DB,{chainEnabled:env.APPROVAL_AUDIT_CHAIN_ENABLED==="true"});
+        return noStoreJson(readiness,readiness.ready?200:503);
+      }
       if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
