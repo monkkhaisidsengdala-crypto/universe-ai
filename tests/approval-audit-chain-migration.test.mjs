@@ -100,6 +100,28 @@ test("approval audit chain migrations enforce append-only behavior in SQLite",as
 });
 
 
+test("approval audit chain migration rejects duplicate audit IDs",async()=>{
+  const migration0009=await readFile(migrationUrl,"utf8");
+  const db=new DatabaseSync(":memory:");
+  try {
+    db.exec(migration0009);
+    const genesis=db.prepare("SELECT head_hash FROM approval_audit_chain_head WHERE id='global'").get();
+    const insert=db.prepare("INSERT INTO approval_audit_chain_entries (sequence,audit_id,previous_hash,entry_hash,canonical_json,created_at) VALUES (?,?,?,?,?,?)");
+    insert.run(1,"audit-entry-duplicate",genesis.head_hash,"a".repeat(64),"{}","2026-12-22T00:00:00.000Z");
+    assert.throws(
+      ()=>insert.run(2,"audit-entry-duplicate","a".repeat(64),"b".repeat(64),"{}","2026-12-22T00:00:01.000Z"),
+      /UNIQUE constraint failed: approval_audit_chain_entries.audit_id/
+    );
+    const head=db.prepare("SELECT sequence, head_hash FROM approval_audit_chain_head WHERE id='global'").get();
+    assert.equal(head.sequence,1);
+    assert.equal(head.head_hash,"a".repeat(64));
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM approval_audit_chain_entries").get().count,1);
+  } finally {
+    db.close();
+  }
+});
+
+
 test("readiness accepts trigger definitions created by the real 0009-0010 migrations",async()=>{
   const migration0007=await readFile(new URL("../migrations/0007_approval_gateway.sql",import.meta.url),"utf8");
   const migration0008=await readFile(new URL("../migrations/0008_patch_bound_approvals.sql",import.meta.url),"utf8");
