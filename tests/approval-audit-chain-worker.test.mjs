@@ -118,3 +118,35 @@ test("approval audit read verifies the complete chain when activation is enabled
   assert.equal(body.chainIntegrity,"valid");
   assert.equal(body.chainSequence,1);
 });
+
+
+test("approval audit read returns 503 when the stored hash chain is invalid",async()=>{
+  const db={
+    prepare(sql){
+      if(sql.includes("FROM approval_audit_log"))return {all:async()=>({results:[{
+        id:"audit-1",request_id:"request-1",event:"requested",actor:"authorized_reviewer",
+        details_json:'{"scope":"cloudflare.deploy"}',created_at:"2026-12-20T12:00:00.000Z"
+      }]})};
+      if(sql.includes("FROM approval_audit_chain_head"))return {first:async()=>({sequence:1,head_hash:"f".repeat(64)})};
+      if(sql.includes("FROM approval_audit_chain_entries"))return {all:async()=>({results:[{
+        sequence:1,audit_id:"audit-1",previous_hash:APPROVAL_AUDIT_CHAIN_GENESIS,
+        entry_hash:"a".repeat(64),canonical_json:JSON.stringify({
+          sequence:1,previousHash:APPROVAL_AUDIT_CHAIN_GENESIS,id:"audit-1",requestId:"request-1",
+          event:"requested",actor:"authorized_reviewer",detailsJson:'{"scope":"cloudflare.deploy"}',
+          createdAt:"2026-12-20T12:00:00.000Z"
+        }),created_at:"2026-12-20T12:00:00.000Z",
+        linked_audit_id:"audit-1",linked_request_id:"request-1",linked_event:"requested",
+        linked_actor:"authorized_reviewer",linked_details_json:'{"scope":"cloudflare.deploy"}',
+        linked_created_at:"2026-12-20T12:00:00.000Z"
+      }]})};
+      throw new Error("unexpected_query");
+    }
+  };
+  const response=await worker.fetch(request("/api/approvals?view=audit","GET"),{
+    DB:db,APPROVAL_REVIEW_TOKEN:token,APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.success,false);
+  assert.equal(body.chainIntegrity,"invalid");
+});
