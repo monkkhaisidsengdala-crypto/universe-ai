@@ -202,7 +202,7 @@ test("readiness rejects duplicate chain heads and non-empty entries at genesis",
 
 test("readiness rejects required indexes or triggers attached to the wrong table", async () => {
   for (const [objectName, objectType, checkName] of [
-    ["idx_approval_patch_digest", "index", "index:idx_approval_patch_digest"],
+    ["idx_approval_audit_chain_audit_id", "index", "index:idx_approval_audit_chain_audit_id"],
     ["approval_audit_chain_head_validate_advance", "trigger", "trigger:approval_audit_chain_head_validate_advance"]
   ]) {
     const db = makeDb();
@@ -238,7 +238,7 @@ test("readiness does not accept a same-named table as a required index", async (
         const result = await statement.all();
         return { results: result.results.map(item =>
           item.type === "index" && item.name === "idx_approval_patch_digest"
-            ? { type: "table", name: item.name }
+            ? { type: "table", name: item.name, tbl_name: "approval_requests" }
             : item
         ) };
       }
