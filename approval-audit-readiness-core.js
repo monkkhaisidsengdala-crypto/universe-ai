@@ -210,7 +210,7 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
   for (const trigger of REQUIRED_TRIGGERS) {
     const expectedTable = REQUIRED_TRIGGER_TABLES[trigger];
     const object = objects.find(item => item.type === "trigger" && item.name === trigger && item.tbl_name === expectedTable);
-    const normalizedSql = typeof object?.sql === "string" ? object.sql.toUpperCase().replace(/\\s+/g, " ") : "";
+    const normalizedSql = typeof object?.sql === "string" ? object.sql.toUpperCase().replace(/\s+/g, " ") : "";
     const guardsValid = REQUIRED_TRIGGER_GUARDS[trigger].every(fragment => normalizedSql.includes(fragment));
     const present = Boolean(object && guardsValid);
     add("trigger:" + trigger, present, present
