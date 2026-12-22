@@ -31,6 +31,12 @@ const indexTables = {
   idx_approval_patch_digest: "approval_requests",
   idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
 };
+const indexSql = {
+  idx_approval_requests_status_created: "CREATE INDEX idx_approval_requests_status_created ON approval_requests(status, created_at DESC)",
+  idx_approval_audit_request_created: "CREATE INDEX idx_approval_audit_request_created ON approval_audit_log(request_id, created_at DESC)",
+  idx_approval_patch_digest: "CREATE INDEX idx_approval_patch_digest ON approval_requests(patch_sha256, base_commit_sha)",
+  idx_approval_audit_chain_audit_id: "CREATE INDEX idx_approval_audit_chain_audit_id ON approval_audit_chain_entries(audit_id)"
+};
 const triggerSql = {
   approval_audit_chain_validate_append: "BEFORE INSERT ON approval_audit_chain_entries WHEN NOT EXISTS (SELECT 1 FROM approval_audit_chain_head WHERE sequence = NEW.sequence - 1 AND head_hash = NEW.previous_hash) BEGIN SELECT RAISE(ABORT, 'conflict'); END",
   approval_audit_chain_advance_head: "AFTER INSERT ON approval_audit_chain_entries BEGIN UPDATE approval_audit_chain_head SET sequence = NEW.sequence, head_hash = NEW.entry_hash; END",
