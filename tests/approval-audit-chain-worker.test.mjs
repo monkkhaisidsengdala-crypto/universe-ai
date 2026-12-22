@@ -120,6 +120,25 @@ test("approval audit read verifies the complete chain when activation is enabled
 });
 
 
+test("approval audit read fails closed when the chain query is truncated",async()=>{
+  const db={
+    prepare(sql){
+      if(sql.includes("FROM approval_audit_log"))return {all:async()=>({results:[]})};
+      if(sql.includes("FROM approval_audit_chain_head"))return {first:async()=>({sequence:2,head_hash:"f".repeat(64)})};
+      if(sql.includes("FROM approval_audit_chain_entries"))return {all:async()=>({results:[]})};
+      throw new Error("unexpected_query");
+    }
+  };
+  const response=await worker.fetch(request("/api/approvals?view=audit","GET"),{
+    DB:db,APPROVAL_REVIEW_TOKEN:token,APPROVAL_AUDIT_CHAIN_ENABLED:"true"
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.success,false);
+  assert.equal(body.chainIntegrity,"invalid");
+  assert.equal(body.chainError,"AUDIT_CHAIN_READ_INCOMPLETE");
+  assert.equal(body.chainSequence,0);
+});
 test("approval audit read returns 503 when the stored hash chain is invalid",async()=>{
   const db={
     prepare(sql){
