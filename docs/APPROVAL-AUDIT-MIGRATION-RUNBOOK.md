@@ -79,6 +79,30 @@ If the chain head is non-zero, do not expect genesis readiness; investigate and 
 
 The readiness check verifies the observed schema shape, D1 migration-ledger provenance, and empty-chain baseline. It cannot prove backup validity, correct Cloudflare account selection, or human approval. A green result is not activation authorization.
 
+### Read-only readiness endpoint invocation
+
+After confirming the deployed Worker hostname and reviewer-token configuration, call the endpoint with the reviewer token supplied through a protected environment variable. Do not paste the token into tickets, chat, shell transcripts, or evidence artifacts.
+
+```sh
+: "${APPROVAL_REVIEW_TOKEN:?Set the reviewer token in the protected environment}"
+READINESS_URL="https://<confirmed-worker-host>/api/approvals/readiness"
+status=$(curl --silent --show-error \
+  --output readiness-response.json \
+  --write-out '%{http_code}' \
+  --header "Authorization: Bearer ${APPROVAL_REVIEW_TOKEN}" \
+  "$READINESS_URL")
+printf 'Readiness HTTP status: %s\\n' "$status"
+jq '{success, ready, activationAllowed, checks}' readiness-response.json
+```
+
+Interpret the response strictly:
+
+- HTTP 200 is acceptable only when `ready` is true and every check passes.
+- HTTP 503 means preflight is blocked; inspect failed check names/details and stop.
+- In every response, `activationAllowed` must remain false. A ready result is not approval to enable the feature.
+- Store only a redacted response and the exact Worker commit/environment as evidence. Never store the bearer token.
+- This request is read-only; do not substitute a write test against production.
+
 ## Phase 4 — functional verification before any activation decision
 
 1. Run the Node.js 22 and 24 quality and regression suites.
