@@ -152,6 +152,28 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     }
   }
 
+  // The migration requires audit_id to be globally unique. A same-named
+  // non-unique or partial index is not sufficient to prevent duplicate links.
+  try {
+    const indexes = await readRows(db, 'PRAGMA index_list("approval_audit_chain_entries")');
+    let uniqueAuditId = false;
+    for (const index of indexes) {
+      if (!index || Number(index.unique) !== 1 || Number(index.partial || 0) !== 0 || typeof index.name !== "string") continue;
+      const safeName = index.name.replace(/"/g, '""');
+      const columns = await readRows(db, 'PRAGMA index_info("' + safeName + '")');
+      if (columns.length === 1 && columns[0]?.name === "audit_id") {
+        uniqueAuditId = true;
+        break;
+      }
+    }
+    add("constraint:approval_audit_chain_entries.audit_id_unique", uniqueAuditId,
+      uniqueAuditId ? "audit_id has a complete single-column UNIQUE constraint" :
+        "audit_id must have a non-partial single-column UNIQUE constraint");
+  } catch {
+    add("constraint:approval_audit_chain_entries.audit_id_unique", false,
+      "Could not verify the audit_id uniqueness constraint");
+  }
+
   for (const trigger of REQUIRED_TRIGGERS) {
     const expectedTable = REQUIRED_TRIGGER_TABLES[trigger];
     const present = objects.some(item => item.type === "trigger" && item.name === trigger && item.tbl_name === expectedTable);
