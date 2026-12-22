@@ -56,6 +56,7 @@ const REQUIRED_INDEXES = Object.freeze({
 const REQUIRED_TRIGGER_GUARDS = Object.freeze({
   approval_audit_chain_validate_append: [
     "BEFORE INSERT ON APPROVAL_AUDIT_CHAIN_ENTRIES",
+    "WHEN NOT EXISTS (",
     "SEQUENCE = NEW.SEQUENCE - 1",
     "HEAD_HASH = NEW.PREVIOUS_HASH",
     "RAISE(ABORT"
@@ -75,6 +76,7 @@ const REQUIRED_TRIGGER_GUARDS = Object.freeze({
   ],
   approval_audit_chain_head_validate_advance: [
     "BEFORE UPDATE ON APPROVAL_AUDIT_CHAIN_HEAD",
+    "WHEN NOT EXISTS (",
     "SEQUENCE = OLD.SEQUENCE + 1",
     "ENTRY_HASH = NEW.HEAD_HASH",
     "PREVIOUS_HASH = OLD.HEAD_HASH",
