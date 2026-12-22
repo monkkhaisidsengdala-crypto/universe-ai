@@ -31,6 +31,14 @@ const columnShapes = {
     created_at: { type: "TEXT", notnull: 1, pk: 0 }
   }
 };
+const triggerSql = {
+  approval_audit_chain_validate_append: "BEFORE INSERT ON approval_audit_chain_entries WHEN sequence = NEW.sequence - 1 AND head_hash = NEW.previous_hash BEGIN SELECT RAISE(ABORT, 'conflict'); END",
+  approval_audit_chain_advance_head: "AFTER INSERT ON approval_audit_chain_entries BEGIN UPDATE approval_audit_chain_head SET sequence = NEW.sequence, head_hash = NEW.entry_hash; END",
+  approval_audit_chain_reject_update: "BEFORE UPDATE ON approval_audit_chain_entries BEGIN SELECT RAISE(ABORT, 'append only'); END",
+  approval_audit_chain_reject_delete: "BEFORE DELETE ON approval_audit_chain_entries BEGIN SELECT RAISE(ABORT, 'append only'); END",
+  approval_audit_chain_head_validate_advance: "BEFORE UPDATE ON approval_audit_chain_head WHEN sequence = OLD.sequence + 1 AND entry_hash = NEW.head_hash AND previous_hash = OLD.head_hash BEGIN SELECT RAISE(ABORT, 'invalid advance'); END",
+  approval_audit_chain_head_reject_delete: "BEFORE DELETE ON approval_audit_chain_head BEGIN SELECT RAISE(ABORT, 'immutable'); END"
+};
 const triggerTables = {
   approval_audit_chain_validate_append: "approval_audit_chain_entries",
   approval_audit_chain_advance_head: "approval_audit_chain_entries",
@@ -48,7 +56,7 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
       if (sql.includes("sqlite_master")) {
         const rows = [];
         for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table,tbl_name:table});
-        for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name,tbl_name:triggerTables[name]});
+        for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name,tbl_name:triggerTables[name],sql:triggerSql[name]});
         for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name]});
         return { all: async () => ({ results: rows }) };
       }
@@ -95,6 +103,31 @@ test("readiness passes only when migrations 0007-0010 schema and genesis guards 
   assert.ok(result.checks.every(check => check.passed));
 });
 
+
+test("readiness rejects a required trigger whose SQL guard has been altered", async () => {
+  const db = makeDb();
+  const originalPrepare = db.prepare.bind(db);
+  db.prepare = sql => {
+    const statement = originalPrepare(sql);
+    if (!sql.includes("sqlite_master")) return statement;
+    return {
+      all: async () => {
+        const result = await statement.all();
+        return { results: result.results.map(item =>
+          item.type === "trigger" && item.name === "approval_audit_chain_reject_delete"
+            ? { ...item, sql: "CREATE TRIGGER approval_audit_chain_reject_delete AFTER DELETE ON approval_audit_chain_entries BEGIN SELECT 1; END" }
+            : item
+        ) };
+      }
+    };
+  };
+  const result = await checkApprovalAuditChainReadiness(db);
+  assert.equal(result.ready, false);
+  assert.equal(result.activationAllowed, false);
+  assert.ok(result.checks.some(check =>
+    check.name === "trigger:approval_audit_chain_reject_delete" && !check.passed
+  ));
+});
 
 test("readiness rejects a missing or non-unique audit_id constraint", async () => {
   const result = await checkApprovalAuditChainReadiness(makeDb({ uniqueAuditId: false }));
