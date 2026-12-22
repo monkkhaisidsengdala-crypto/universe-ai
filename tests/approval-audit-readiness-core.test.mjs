@@ -40,7 +40,7 @@ const triggerTables = {
   approval_audit_chain_head_reject_delete: "approval_audit_chain_head"
 };
 
-function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 }, headCount = 1, entryCount = 0 } = {}) {
+function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 }, headCount = 1, entryCount = 0, duplicateMigration = null } = {}) {
   return {
     prepare(sql) {
       if (offline) throw new Error("offline");
@@ -62,7 +62,11 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
       }
       if (sql.includes("FROM d1_migrations")) {
         if (missing.includes("table:d1_migrations")) throw new Error("migration ledger missing");
-        return { all: async () => ({ results: ["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql","0010_protect_approval_audit_chain_head.sql"].filter(name => !missing.includes("migration:" + name)).map(name => ({name})) }) };
+        return { all: async () => {
+          const names = ["0007_approval_gateway.sql","0008_patch_bound_approvals.sql","0009_approval_audit_hash_chain.sql","0010_protect_approval_audit_chain_head.sql"].filter(name => !missing.includes("migration:" + name));
+          if (duplicateMigration && names.includes(duplicateMigration)) names.push(duplicateMigration);
+          return { results: names.map(name => ({name})) };
+        } };
       }
       if (sql.includes("COUNT(*) AS count FROM approval_audit_chain_head")) {
         return { first: async () => ({count:headCount}) };
@@ -287,4 +291,17 @@ test("readiness rejects incorrect chain-critical column types and primary keys",
   assert.equal(result.ready, false);
   assert.equal(result.activationAllowed, false);
   assert.ok(result.checks.some(check => check.name === "columns:approval_audit_chain_head" && !check.passed));
+});
+
+
+test("readiness rejects duplicate records for a required migration", async () => {
+  const result = await checkApprovalAuditChainReadiness(makeDb({
+    duplicateMigration: "0009_approval_audit_hash_chain.sql"
+  }));
+  assert.equal(result.ready, false);
+  assert.equal(result.activationAllowed, false);
+  assert.ok(result.checks.some(check =>
+    check.name === "migration_provenance" && !check.passed &&
+    check.detail.includes("duplicate")
+  ));
 });
