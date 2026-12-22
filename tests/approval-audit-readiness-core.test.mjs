@@ -10,6 +10,20 @@ const columns = {
 };
 const triggers = ["approval_audit_chain_validate_append","approval_audit_chain_advance_head","approval_audit_chain_reject_update","approval_audit_chain_reject_delete","approval_audit_chain_head_validate_advance","approval_audit_chain_head_reject_delete"];
 const indexes = ["idx_approval_requests_status_created","idx_approval_audit_request_created","idx_approval_patch_digest","idx_approval_audit_chain_audit_id"];
+const indexTables = {
+  idx_approval_requests_status_created: "approval_requests",
+  idx_approval_audit_request_created: "approval_audit_log",
+  idx_approval_patch_digest: "approval_requests",
+  idx_approval_audit_chain_audit_id: "approval_audit_chain_entries"
+};
+const triggerTables = {
+  approval_audit_chain_validate_append: "approval_audit_chain_entries",
+  approval_audit_chain_advance_head: "approval_audit_chain_entries",
+  approval_audit_chain_reject_update: "approval_audit_chain_entries",
+  approval_audit_chain_reject_delete: "approval_audit_chain_entries",
+  approval_audit_chain_head_validate_advance: "approval_audit_chain_head",
+  approval_audit_chain_head_reject_delete: "approval_audit_chain_head"
+};
 
 function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline = false, pingResult = { ok: 1 }, headCount = 1, entryCount = 0 } = {}) {
   return {
@@ -18,9 +32,9 @@ function makeDb({ missing = [], sequence = 0, headHash = "0".repeat(64), offline
       if (sql === "SELECT 1 AS ok") return { first: async () => pingResult };
       if (sql.includes("sqlite_master")) {
         const rows = [];
-        for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table});
-        for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name});
-        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name});
+        for (const table of [...Object.keys(columns), "d1_migrations"]) if (!missing.includes("table:" + table)) rows.push({type:"table",name:table,tbl_name:table});
+        for (const name of triggers) if (!missing.includes("trigger:" + name)) rows.push({type:"trigger",name,tbl_name:triggerTables[name]});
+        for (const name of indexes) if (!missing.includes("index:" + name)) rows.push({type:"index",name,tbl_name:indexTables[name]});
         return { all: async () => ({ results: rows }) };
       }
       if (sql.startsWith("PRAGMA table_info")) {
@@ -182,6 +196,34 @@ test("readiness rejects duplicate chain heads and non-empty entries at genesis",
     assert.equal(result.ready, false);
     assert.equal(result.activationAllowed, false);
     assert.ok(result.checks.some(check => check.name === "chain_genesis" && !check.passed));
+  }
+});
+
+
+test("readiness rejects required indexes or triggers attached to the wrong table", async () => {
+  for (const [objectName, objectType, checkName] of [
+    ["idx_approval_patch_digest", "index", "index:idx_approval_patch_digest"],
+    ["approval_audit_chain_head_validate_advance", "trigger", "trigger:approval_audit_chain_head_validate_advance"]
+  ]) {
+    const db = makeDb();
+    const originalPrepare = db.prepare.bind(db);
+    db.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (!sql.includes("sqlite_master")) return statement;
+      return {
+        all: async () => {
+          const result = await statement.all();
+          return { results: result.results.map(item =>
+            item.type === objectType && item.name === objectName
+              ? { ...item, tbl_name: "approval_requests" }
+              : item
+          ) };
+        }
+      };
+    };
+    const result = await checkApprovalAuditChainReadiness(db);
+    assert.equal(result.ready, false);
+    assert.ok(result.checks.some(check => check.name === checkName && !check.passed));
   }
 });
 
