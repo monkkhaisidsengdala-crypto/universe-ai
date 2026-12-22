@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {DatabaseSync} from "node:sqlite";
+import {checkApprovalAuditChainReadiness} from "../approval-audit-readiness-core.js";
 
 const migrationUrl=new URL("../migrations/0009_approval_audit_hash_chain.sql",import.meta.url);
 
@@ -93,6 +94,53 @@ test("approval audit chain migrations enforce append-only behavior in SQLite",as
         .run(3,"audit-entry-3",entryHash,"d".repeat(64),"{}",entry.createdAt),
       /approval_audit_chain_head_conflict/
     );
+  } finally {
+    db.close();
+  }
+});
+
+
+test("readiness accepts trigger definitions created by the real 0009-0010 migrations",async()=>{
+  const migration0007=await readFile(new URL("../migrations/0007_approval_gateway.sql",import.meta.url),"utf8");
+  const migration0008=await readFile(new URL("../migrations/0008_patch_bound_approvals.sql",import.meta.url),"utf8");
+  const migration0009=await readFile(migrationUrl,"utf8");
+  const migration0010=await readFile(new URL("../migrations/0010_protect_approval_audit_chain_head.sql",import.meta.url),"utf8");
+  const db=new DatabaseSync(":memory:");
+  try {
+    db.exec(migration0007);
+    db.exec(migration0008);
+    db.exec(migration0009);
+    db.exec(migration0010);
+    db.exec("CREATE TABLE d1_migrations (name TEXT NOT NULL)");
+    const record=db.prepare("INSERT INTO d1_migrations (name) VALUES (?)");
+    for (const name of [
+      "0007_approval_gateway.sql",
+      "0008_patch_bound_approvals.sql",
+      "0009_approval_audit_hash_chain.sql",
+      "0010_protect_approval_audit_chain_head.sql"
+    ]) record.run(name);
+    const d1 = {
+      prepare(sql) {
+        const statement=db.prepare(sql);
+        return {
+          first: async (...args)=>statement.get(...args) ?? null,
+          all: async (...args)=>({results:statement.all(...args)})
+        };
+      }
+    };
+    const result=await checkApprovalAuditChainReadiness(d1);
+    assert.equal(result.ready,true,JSON.stringify(result.checks.filter(check=>!check.passed)));
+    assert.equal(result.activationAllowed,false);
+    for (const name of [
+      "approval_audit_chain_validate_append",
+      "approval_audit_chain_advance_head",
+      "approval_audit_chain_reject_update",
+      "approval_audit_chain_reject_delete",
+      "approval_audit_chain_head_validate_advance",
+      "approval_audit_chain_head_reject_delete"
+    ]) {
+      assert.ok(result.checks.some(check=>check.name==="trigger:"+name && check.passed),name);
+    }
   } finally {
     db.close();
   }
