@@ -13,6 +13,23 @@ const REQUIRED_COLUMNS = Object.freeze({
   ]
 });
 
+// Validate storage semantics for chain-critical fields, not only column names.
+const REQUIRED_COLUMN_SHAPES = Object.freeze({
+  approval_audit_chain_head: {
+    id: { type: "TEXT", pk: 1 },
+    sequence: { type: "INTEGER", notnull: 1 },
+    head_hash: { type: "TEXT", notnull: 1 }
+  },
+  approval_audit_chain_entries: {
+    sequence: { type: "INTEGER", pk: 1 },
+    audit_id: { type: "TEXT", notnull: 1 },
+    previous_hash: { type: "TEXT", notnull: 1 },
+    entry_hash: { type: "TEXT", notnull: 1 },
+    canonical_json: { type: "TEXT", notnull: 1 },
+    created_at: { type: "TEXT", notnull: 1 }
+  }
+});
+
 const REQUIRED_TRIGGERS = [
   "approval_audit_chain_validate_append",
   "approval_audit_chain_advance_head",
@@ -111,10 +128,20 @@ export async function checkApprovalAuditChainReadiness(db, { chainEnabled = fals
     }
     try {
       const columns = await readRows(db, 'PRAGMA table_info("' + table + '")');
-      const available = new Set(columns.map(column => column.name));
+      const available = new Map(columns.map(column => [column.name, column]));
       const missing = required.filter(column => !available.has(column));
-      add("columns:" + table, missing.length === 0,
-        missing.length ? "Missing columns: " + missing.join(", ") : "All required columns are present");
+      const malformed = Object.entries(REQUIRED_COLUMN_SHAPES[table] || {}).filter(([name, shape]) => {
+        const actual = available.get(name);
+        return !actual || Object.entries(shape).some(([key, value]) =>
+          key === "type" ? String(actual[key] || "").toUpperCase() !== value : Number(actual[key]) !== value
+        );
+      }).map(([name]) => name);
+      const passed = missing.length === 0 && malformed.length === 0;
+      const details = [];
+      if (missing.length) details.push("Missing columns: " + missing.join(", "));
+      if (malformed.length) details.push("Incorrect type, nullability, or primary-key definition: " + malformed.join(", "));
+      add("columns:" + table, passed,
+        passed ? "All required columns and chain-critical storage constraints are valid" : details.join("; "));
     } catch {
       add("columns:" + table, false, "Could not inspect table columns");
     }
