@@ -702,10 +702,10 @@ const HEADERS = {
   "Content-Type": "application/json; charset=utf-8"
 };
 
-function json(data, status = 200, requestId = crypto.randomUUID()) {
+function json(data, status = 200, requestId = crypto.randomUUID(), extraHeaders = {}) {
   return new Response(JSON.stringify({ requestId, ...data }), {
     status,
-    headers: HEADERS
+    headers: { ...HEADERS, ...extraHeaders }
   });
 }
 function text(value, max = 12000) {
