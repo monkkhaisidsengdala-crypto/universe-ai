@@ -2254,7 +2254,21 @@ async function handleChat(request, env, requestId) {
   }, 200, requestId);
 }
 
-async function handleLearn(request, env, requestId) {
+
+async function insertKnowledgeSubmission(env, profileId, record, submissionType) {
+  if (!profileId) throw new Error("VERIFIED_SUBMITTER_REQUIRED");
+  const knowledgeId = record.id;
+  const knowledgeInsert = env.DB.prepare(
+    "INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)"
+  ).bind(knowledgeId,record.title,record.content,record.source,record.category,record.confidence,record.status);
+  const auditInsert = env.DB.prepare(
+    "INSERT INTO knowledge_submission_audit (knowledge_id,profile_id,submission_type) VALUES (?,?,?)"
+  ).bind(knowledgeId,profileId,submissionType);
+  await env.DB.batch([knowledgeInsert,auditInsert]);
+  return knowledgeId;
+}
+
+async function handleLearn(request, env, requestId, profileId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE",message:"D1 binding DB is missing" },500,requestId);
   const parsedBody=await readBoundedJsonObject(request,32*1024);
   if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 32*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,requestId);}
@@ -2266,8 +2280,10 @@ async function handleLearn(request, env, requestId) {
   if (!title || !content) return json({success:false,error:"TITLE_AND_CONTENT_REQUIRED"},400,requestId);
   const id = crypto.randomUUID();
   try {
-    await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
-      .bind(id,title,content,text(body.source || "user-submission",200),text(body.category || "general",100),0.5,"pending_review").run();
+    await insertKnowledgeSubmission(env,profileId,{
+      id,title,content,source:text(body.source || "user-submission",200),
+      category:text(body.category || "general",100),confidence:0.5,status:"pending_review"
+    },"knowledge_submission");
     return json({success:true,id,status:"pending_review",message:"ส่งความรู้เข้าคิวรอตรวจสอบแล้ว"},200,requestId);
   } catch(error) {
     console.error("knowledge_insert_failed",requestId,safeError(error));
@@ -2410,14 +2426,14 @@ async function handleKnowledgeConflicts(request,env,id){if(!authorizedKnowledgeR
 
 async function handleKnowledgeDuplicates(request,env,id){if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,id);if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],duplicates=detectKnowledgeDuplicates(items);return json({success:true,scanned:Math.min(items.length,100),duplicateCount:duplicates.length,duplicates,autoMerged:false,requiresHumanReview:true,limitation:"ตรวจจากความคล้ายของชื่อเรื่องและเนื้อหา เป็นเพียงสัญญาณเบื้องต้น ไม่ยืนยันว่าเป็นข้อมูลซ้ำจริง"} ,200,id);}catch(e){console.error("knowledge_duplicate_scan_failed",id,safeError(e));return json({success:false,error:"DUPLICATE_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 
-async function handleLearningProposal(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);const parsedBody=await readBoundedJsonObject(request,8*1024);
+async function handleLearningProposal(request,env,id,profileId){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);const parsedBody=await readBoundedJsonObject(request,8*1024);
   if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 8*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,id);}
-  const b=parsedBody.value;const title=text(b.title,200),proposal=text(b.proposal,3000),reason=text(b.rationale,1500);if(!title||proposal.length<20)return json({success:false,error:"PROPOSAL_REQUIRED"},400,id);const key=crypto.randomUUID(),content="ข้อเสนอ: "+proposal+"\nเหตุผล: "+(reason||"ยังไม่ได้ระบุ")+"\nต้องผ่านการตรวจสอบโดยมนุษย์";try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,title,content,"human-reviewed-learning","improvement-proposal",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanApproval:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("proposal_write_failed",id,safeError(e));return json({success:false,error:"LEARNING_PROPOSAL_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
-async function handleQualityReflection(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);const parsedBody=await readBoundedJsonObject(request,16*1024);
+  const b=parsedBody.value;const title=text(b.title,200),proposal=text(b.proposal,3000),reason=text(b.rationale,1500);if(!title||proposal.length<20)return json({success:false,error:"PROPOSAL_REQUIRED"},400,id);const key=crypto.randomUUID(),content="ข้อเสนอ: "+proposal+"\nเหตุผล: "+(reason||"ยังไม่ได้ระบุ")+"\nต้องผ่านการตรวจสอบโดยมนุษย์";try{await insertKnowledgeSubmission(env,profileId,{id:key,title,content,source:"human-reviewed-learning",category:"improvement-proposal",confidence:0.5,status:"pending_review"},"learning_proposal");return json({success:true,id:key,status:"pending_review",requiresHumanApproval:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("proposal_write_failed",id,safeError(e));return json({success:false,error:"LEARNING_PROPOSAL_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleQualityReflection(request,env,id,profileId){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);const parsedBody=await readBoundedJsonObject(request,16*1024);
   if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,id);}
-  const b=parsedBody.value;const q=text(b.question,2000),a=text(b.answer,5000),issue=text(b.issue,1500),rating=b.rating===undefined?null:Number(b.rating);if(!q||!a||!issue)return json({success:false,error:"QUESTION_ANSWER_ISSUE_REQUIRED"},400,id);if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))return json({success:false,error:"INVALID_RATING"},400,id);const key=crypto.randomUUID(),content="คำถาม: "+q+"\nคำตอบ: "+a+"\nปัญหา: "+issue+"\nคะแนน: "+(rating===null?"ไม่ระบุ":rating);try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,"Quality reflection: "+q.slice(0,150),content,"quality-reflection","quality-reflection",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanReview:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("reflection_write_failed",id,safeError(e));return json({success:false,error:"QUALITY_REFLECTION_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+  const b=parsedBody.value;const q=text(b.question,2000),a=text(b.answer,5000),issue=text(b.issue,1500),rating=b.rating===undefined?null:Number(b.rating);if(!q||!a||!issue)return json({success:false,error:"QUESTION_ANSWER_ISSUE_REQUIRED"},400,id);if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))return json({success:false,error:"INVALID_RATING"},400,id);const key=crypto.randomUUID(),content="คำถาม: "+q+"\nคำตอบ: "+a+"\nปัญหา: "+issue+"\nคะแนน: "+(rating===null?"ไม่ระบุ":rating);try{await insertKnowledgeSubmission(env,profileId,{id:key,title:"Quality reflection: "+q.slice(0,150),content,source:"quality-reflection",category:"quality-reflection",confidence:0.5,status:"pending_review"},"quality_reflection");return json({success:true,id:key,status:"pending_review",requiresHumanReview:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("reflection_write_failed",id,safeError(e));return json({success:false,error:"QUALITY_REFLECTION_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 async function handleQualityMetrics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT rating FROM feedback ORDER BY rowid DESC LIMIT 100").all(),ratings=(r.results||[]).map(x=>Number(x.rating)).filter(x=>Number.isInteger(x)&&x>=1&&x<=5),recent=ratings.slice(0,25),previous=ratings.slice(25,50),avg=a=>a.length?Number((a.reduce((x,y)=>x+y,0)/a.length).toFixed(2)):null,ra=avg(recent),pa=avg(previous),delta=ra!==null&&pa!==null?Number((ra-pa).toFixed(2)):null;return json({success:true,metrics:{sampleSize:ratings.length,recent:{sampleSize:recent.length,averageRating:ra},previous:{sampleSize:previous.length,averageRating:pa},ratingDelta:delta,trend:delta===null?"insufficient_data":delta>0.15?"improving_signal":delta< -0.15?"declining_signal":"stable_signal"},regressionProtection:{automatedTests:true,modelWeightsUpdated:false},note:"เปรียบเทียบคะแนน 25 รายการล่าสุดกับ 25 รายการก่อนหน้า เป็นเพียงสัญญาณแนวโน้ม"},200,id);}catch(e){console.error("quality_metrics_failed",id,safeError(e));return json({success:false,error:"QUALITY_METRICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
-async function handleFeedbackCorrection(request, env, requestId) {
+async function handleFeedbackCorrection(request, env, requestId, profileId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
   const parsedBody=await readBoundedJsonObject(request,16*1024);
   if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,requestId);}
@@ -2430,8 +2446,10 @@ async function handleFeedbackCorrection(request, env, requestId) {
   const title = "Feedback correction: " + question.slice(0,150);
   const content = "คำถาม: " + question + "\nคำตอบที่แก้ไข: " + correctedAnswer;
   try {
-    await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
-      .bind(id,title,content,"feedback-correction","feedback-correction",0.5,"pending_review").run();
+    await insertKnowledgeSubmission(env,profileId,{
+      id,title,content,source:"feedback-correction",category:"feedback-correction",
+      confidence:0.5,status:"pending_review"
+    },"feedback_correction");
     return json({success:true,id,status:"pending_review",learningMode:"human_review_required",modelWeightsUpdated:false,message:"รับคำแก้ไขแล้ว ส่งเข้าคิวรอตรวจสอบโดยมนุษย์"},200,requestId);
   } catch(error) {
     console.error("feedback_correction_write_failed",requestId,safeError(error));
@@ -2582,9 +2600,9 @@ export default {
       if (url.pathname === "/api/performance/metrics" && request.method === "GET") return handlePerformanceMetrics(request,env,requestId);
       if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,env,requestId);
       if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") {
-        const identity = await authenticateCloudflareAccess(request, env);
+        const identity = await resolveAccessProfileId(request, env);
         if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
-        return handleLearn(request,env,requestId);
+        return handleLearn(request,env,requestId,identity.profileId);
       }
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
@@ -2680,9 +2698,9 @@ export default {
       }
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
       if (url.pathname === "/api/feedback/correction" && request.method === "POST") {
-        const identity = await authenticateCloudflareAccess(request, env);
+        const identity = await resolveAccessProfileId(request, env);
         if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
-        return handleFeedbackCorrection(request,env,requestId);
+        return handleFeedbackCorrection(request,env,requestId,identity.profileId);
       }
       if (url.pathname === "/api/quality/evaluate" && request.method === "POST") {
         const parsedBody = await readBoundedJsonBody(request,64 * 1024);
@@ -2702,16 +2720,16 @@ export default {
       if (url.pathname === "/api/quality/diagnostics" && request.method === "GET") return handleQualityDiagnostics(request,env,requestId);
       if (url.pathname === "/api/quality/metrics" && request.method === "GET") return handleQualityMetrics(env,requestId);
       if (url.pathname === "/api/quality/reflection" && request.method === "POST") {
-        const identity = await authenticateCloudflareAccess(request, env);
+        const identity = await resolveAccessProfileId(request, env);
         if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
-        return handleQualityReflection(request,env,requestId);
+        return handleQualityReflection(request,env,requestId,identity.profileId);
       }
       if (url.pathname === "/api/knowledge/conflicts" && request.method === "GET") return handleKnowledgeConflicts(request,env,requestId);
       if (url.pathname === "/api/knowledge/duplicates" && request.method === "GET") return handleKnowledgeDuplicates(request,env,requestId);
       if (url.pathname === "/api/learning/proposals" && request.method === "POST") {
-        const identity = await authenticateCloudflareAccess(request, env);
+        const identity = await resolveAccessProfileId(request, env);
         if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
-        return handleLearningProposal(request,env,requestId);
+        return handleLearningProposal(request,env,requestId,identity.profileId);
       }
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
