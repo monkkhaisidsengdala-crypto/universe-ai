@@ -1395,8 +1395,10 @@ function validProfileId(value) {
 }
 
 async function saveLongTermMemory(db, profileId, content) {
-  const value = text(content, 1000);
-  if (!profileId || !value) return { saved: false };
+  const raw = String(content ?? "").trim();
+  if (!profileId || !raw) return { saved: false, error: "MEMORY_CONTENT_REQUIRED" };
+  if (raw.length > 1000) return { saved: false, error: "MEMORY_CONTENT_TOO_LONG" };
+  const value = raw;
   const id = crypto.randomUUID();
   await db.prepare(
     "INSERT INTO user_memories (id, profile_id, content) VALUES (?, ?, ?)"
@@ -1895,6 +1897,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
     try {
       const saved = await saveLongTermMemory(env.DB, profileId, rememberMatch[1].trim());
       memorySaved = saved.saved;
+      if (!saved.saved) memoryStatus = "rejected";
     } catch (error) {
       memoryStatus = "error";
       console.error("internal_brain_memory_save_failed", requestId, safeError(error));
