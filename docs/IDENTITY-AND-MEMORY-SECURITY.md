@@ -1,46 +1,50 @@
 # Identity and Personal Memory Security
 
-Status: design and implementation gate; no authentication provider is currently configured or verified.
+Status: Cloudflare Access identity enforcement is implemented in this pull request and covered by automated tests. Production provider configuration, D1 migration, and end-to-end deployment verification are NOT confirmed.
 
-## Current security finding
+## Implemented in the PR branch
 
-The standalone Worker accepts a client-supplied `profileId` UUID. UUID format validation and SQL parameter scoping prevent malformed identifiers and accidental unscoped queries, but they do not prove that the caller owns the identifier. The frontend creates the UUID in `localStorage`, which is client-controlled and is not an authentication credential.
+- The Worker accepts only the `Cf-Access-Jwt-Assertion` header for Cloudflare Access identity.
+- The assertion is verified using RS256 against the configured Access team's JWKS. The verifier checks issuer, application audience, expiry, not-before, signing key metadata, and key rotation behavior.
+- `TEAM_DOMAIN` and `POLICY_AUD` are server configuration; token claims cannot select the JWKS host.
+- A verified `issuer + subject` pair maps to a server-generated opaque profile ID in `user_identity_map` (migration `0011_cloudflare_access_identity_map.sql`).
+- Browser-supplied `profileId` values are ignored for personal-memory and task-progress authorization.
+- Authenticated chat uses the server-derived profile for personal-memory reads and writes. Unauthenticated general chat remains available without personal-memory access.
+- `GET /api/memory`, `GET /api/memory/insights`, and `GET/POST /api/tasks/progress` require a verified Access identity.
+- `POST /api/learn`, `POST /api/knowledge`, `POST /api/feedback/correction`, `POST /api/learning/proposals`, and `POST /api/quality/reflection` require Access identity before writing.
+- Reviewer-only knowledge, approval, and diagnostic routes require the reviewer credential.
+- Ordinary `POST /api/feedback` remains an anonymous rating endpoint; the summary exposes aggregate values only.
 
-Do not describe personal memory as private, account-bound, or authenticated until the controls below are implemented and verified against the deployed Worker.
+## Required database migration
 
-## Affected routes and data
+Migration `0011_cloudflare_access_identity_map.sql` creates the identity mapping table. It is present in this PR branch, but this repository change does not prove it has been applied to any D1 database.
 
-- `POST /api/chat`: both Gemini and internal modes accept `body.profileId` for personal-memory writes and reads.
-- `GET /api/memory` and `GET /api/memory/insights`: accept `profileId` from the query string.
-- `GET/POST /api/tasks/progress`: accept `profileId` from the query string/body for task snapshot reads and writes.
-- Frontend `index.html`: creates and stores `universe_profile_id` in localStorage; this value must never be treated as proof of identity.
-- `POST /api/feedback`: stores question and answer text globally without an authenticated owner. Review retention, minimization, and access controls separately before treating feedback as private user data.
+Apply it to a non-production D1 database first, then verify that:
+1. A valid Access identity creates or reuses exactly one mapping.
+2. Different issuer/subject pairs receive different profile IDs.
+3. The same issuer/subject pair resolves to the same profile ID.
+4. Database errors or missing identity configuration fail closed on protected routes.
 
-## Required target design
+Do not run this migration against Production as part of code-only work.
 
-1. Select and configure a real identity provider (for example, Cloudflare Access or a dedicated OIDC provider). Do not invent a shared client-side secret.
-2. Verify every presented identity assertion on the Worker. For Cloudflare Access, validate JWT signature against the configured issuer's JWKS, issuer, audience, expiry, not-before, and subject. Fail closed on missing configuration, invalid signature, unknown key, or invalid claims.
-3. Derive the stable user identity exclusively from the verified assertion's subject (and issuer/tenant). Ignore or reject client-supplied `profileId` for authorization decisions.
-4. Add a migration mapping a stable issuer+subject pair to an internal opaque profile ID with a uniqueness constraint. Never expose the internal mapping as an authentication credential.
-5. Apply the same verified identity to chat memory, memory list/insights, and task progress. Ensure every read and write is scoped to the server-derived profile ID.
-6. Configure exact allowed frontend origins and credential/CORS behavior. If cookie sessions are selected, add CSRF protections and secure cookie attributes. Do not enable wildcard credentialed CORS.
-7. Keep unauthenticated general chat separate from personal data: if no verified identity exists, chat may continue only without reading or writing personal memory. Return explicit `memoryStatus: "disabled"` and do not silently use a client profile ID.
-8. Review feedback storage separately: minimize stored question/answer content, define retention, and restrict reviewer access.
+## Legacy data
 
-## Mandatory regression tests
+The mapping table deliberately does not auto-link legacy browser-generated profile IDs. Existing memory rows are not assigned to an Access identity because there is no trustworthy proof of ownership. A separately reviewed account-linking process is required if legacy memory must be retained.
 
-- Missing identity configuration fails closed for every personal-data route.
-- Missing, malformed, expired, wrong-issuer, wrong-audience, or bad-signature tokens are rejected.
-- A valid token maps to exactly one server-side profile.
-- A caller cannot read, write, list, or infer another subject's memories or task snapshots by changing URL/body `profileId`.
-- Client-supplied `profileId` is ignored or rejected after authentication is enabled.
-- Unauthenticated chat never calls personal-memory read/write helpers.
-- Identity-provider key rotation and temporary JWKS failures have explicit safe behavior.
-- Existing non-personal chat, health, and public knowledge behavior remains covered.
+## Mandatory regression coverage
+
+The PR test suite covers missing identity on protected routes, forged browser profile IDs, per-identity memory and task-progress isolation, and unauthenticated chat avoiding personal-memory access. JWT verifier tests cover signature and claim validation using test keys.
+
+Before production release, also verify the deployed Worker and D1 behavior end-to-end, including:
+- Missing or incorrect `TEAM_DOMAIN` / `POLICY_AUD` configuration.
+- Invalid, expired, wrong-issuer, wrong-audience, and bad-signature tokens.
+- Access signing-key rotation and temporary JWKS failures.
+- Concurrent first-time identity mapping creation.
+- Cross-account reads and writes through the actual protected hostname.
 
 ## Release gates
 
-- Do not merge or deploy an identity implementation until provider configuration, migration review, tests, and rollback plan are documented.
+- Keep PRs unmerged and do not deploy until provider configuration, migration review, CI, and rollback plan are documented and approved.
 - Do not run a production migration or change Cloudflare secrets as part of code-only work.
-- Do not claim personal memory is secure until the live Worker configuration and end-to-end authorization have been independently verified.
-- Keep this gate open while the deployed Worker build is failing or deployment state is unknown.
+- Do not claim personal memory is production-secure until the live Worker configuration, Access application policy, migration state, and end-to-end authorization have been independently verified.
+- CI passing proves the tested repository code passed in GitHub Actions; it does not prove Cloudflare Access or D1 Production configuration.
