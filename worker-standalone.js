@@ -2183,11 +2183,8 @@ async function handleChat(request, env, requestId) {
   }
 
   const geminiRequestMs = Math.round((performance.now() - geminiStartedAt) * 100) / 100;
-  let data;
-  try { data = await upstream.json(); }
-  catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
-
   if (!upstream.ok) {
+    // Classify HTTP failures before parsing untrusted provider bodies.
     // Upstream error bodies may contain sensitive request or account details; log only the status.
     console.error("gemini_api_error", requestId, upstream.status);
     return json({
@@ -2195,6 +2192,10 @@ async function handleChat(request, env, requestId) {
       upstreamStatus:upstream.status
     }, 502, requestId);
   }
+
+  let data;
+  try { data = await upstream.json(); }
+  catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
 
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return json({ success:false, error:"UPSTREAM_INVALID_RESPONSE", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง" }, 502, requestId);
