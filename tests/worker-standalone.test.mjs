@@ -2757,3 +2757,23 @@ test("chat rejects declared oversized content length without reading JSON", asyn
   assert.equal(response.status,413);
   assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
 });
+
+test("knowledge submission audit is read-only and reviewer-only", async () => {
+  const rows=[{knowledge_id:"knowledge-1",profile_id:"123e4567-e89b-42d3-a456-426614174060",submission_type:"knowledge_submission",submitted_at:"2026-12-25 16:00:00"}];
+  let capturedSql="",capturedArgs=[];
+  const db={prepare(sql){capturedSql=sql;return{bind(...args){capturedArgs=args;return this;},all:async()=>({results:rows}),first:async()=>rows[0]};}};
+  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const denied=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit"),{DB:db,KNOWLEDGE_REVIEW_TOKEN:env.KNOWLEDGE_REVIEW_TOKEN});
+  assert.equal(denied.status,401);
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit?limit=500",{
+    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.readOnly,true);
+  assert.deepEqual(body.results,rows);
+  assert.match(capturedSql,/FROM knowledge_submission_audit/);
+  assert.deepEqual(capturedArgs,[100]);
+  const method=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{method:"POST",headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}}),env);
+  assert.equal(method.status,405);
+});
