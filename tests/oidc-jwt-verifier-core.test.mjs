@@ -84,7 +84,7 @@ test("OIDC JWT verifier", async t => {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_SUBJECT_INVALID/);
     await assert.rejects(async () => verifyOidcJwt(await token(), {
-      issuer, audience, jwks, nowSeconds: now
+      issuer, jwks, nowSeconds: now
     }), /IDENTITY_CONFIG_MISSING/);
   });
 });
