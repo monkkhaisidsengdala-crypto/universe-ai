@@ -342,8 +342,8 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
 test("chat does not flag different bare publication years as knowledge conflicts", async () => {
   const originalFetch = globalThis.fetch;
   const knowledge = [
-    {id:"year-2025",title:"Universe AI release information",content:"The project release was announced in 2025.",source:"source-a",confidence:0.9,created_at:"2025-01-01"},
-    {id:"year-2026",title:"Universe AI release information",content:"The project release was announced in 2026.",source:"source-b",confidence:0.95,created_at:"2026-01-01"}
+    {id:"year-2025",title:"Universe AI release information",content:"The project release was announced in 2025.",source:"source-a",confidence:0.9,created_at:new Date().toISOString()},
+    {id:"year-2026",title:"Universe AI release information",content:"The project release was announced in 2026.",source:"source-b",confidence:0.95,created_at:new Date().toISOString()}
   ];
   const baseDb = mockDb();
   const db = { prepare(sql) {
@@ -386,7 +386,7 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
   try {
     const response = await worker.fetch(new Request("https://example.test/api/chat",{
       method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:"สรุปแนวทางจากคลังความรู้"})
+      body:JSON.stringify({message:"Historical system guidance"})
     }),{DB:db,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
