@@ -320,6 +320,12 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     const promptText = geminiPayload.contents.at(-1).parts[0].text;
     assert.equal(response.status,200);
     assert.equal(body.knowledgeConflictCount,1);
+    assert.equal(body.evidenceAssessment.status,"conflicting_context");
+    assert.equal(body.evidenceAssessment.conflictCount,1);
+    assert.equal(body.evidenceAssessment.confidenceIsMetadataOnly,true);
+    assert.equal(body.evidenceAssessment.independentlyVerified,false);
+    assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
+    assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
     assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
     assert.equal(body.knowledgeConflictSignals[0].requiresHumanReview,true);
     assert.match(promptText,/พบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
@@ -327,6 +333,34 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.match(promptText,/1024-bit/);
     assert.match(promptText,/ต้องตรวจสอบโดยมนุษย์/);
     assert.match(promptText,/ห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat explicitly marks missing retrieved knowledge as unverified", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"ยังไม่มีข้อมูลจากคลังความรู้ที่เพียงพอสำหรับยืนยัน"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"ข้อมูลที่ยืนยันได้เกี่ยวกับเรื่องนี้คืออะไร"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    const promptText = geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceAssessment.status,"no_retrieved_knowledge");
+    assert.equal(body.evidenceAssessment.evidenceCount,0);
+    assert.equal(body.evidenceAssessment.independentlyVerified,false);
+    assert.match(promptText,/ไม่พบความรู้ที่ตรงในฐานข้อมูลถาวร/);
+    assert.match(promptText,/ห้ามสร้าง citation หรือแหล่งที่มาขึ้นเอง/);
   } finally {
     globalThis.fetch = originalFetch;
   }
