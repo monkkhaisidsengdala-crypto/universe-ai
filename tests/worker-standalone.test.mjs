@@ -1891,3 +1891,45 @@ test("personal data endpoints reject unauthenticated profileId spoofing before d
   }
   assert.equal(queries.length, 0, "unauthenticated requests must not touch D1");
 });
+
+
+test("authenticated users can only read memories mapped to their own Access identity", async () => {
+  const firstProfile = "123e4567-e89b-42d3-a456-426614174031";
+  const secondProfile = "123e4567-e89b-42d3-a456-426614174032";
+  const stored = [
+    { id: "memory-a", profile_id: firstProfile, content: "ข้อมูลส่วนตัวของบัญชี A", created_at: "2026-12-25T10:00:00Z" },
+    { id: "memory-b", profile_id: secondProfile, content: "ข้อมูลส่วนตัวของบัญชี B", created_at: "2026-12-25T10:01:00Z" }
+  ];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(profileId) {
+          return {
+            all: async () => ({
+              results: stored.filter(row => row.profile_id === profileId)
+                .map(({ id, content, created_at }) => ({ id, content, created_at }))
+            })
+          };
+        }
+      };
+    }
+  };
+
+  const firstAccess = await createAccessTestContext(db, firstProfile);
+  const secondAccess = await createAccessTestContext(db, secondProfile);
+  const firstResponse = await worker.fetch(new Request("https://example.test/api/memory", {
+    headers: firstAccess.headers
+  }), firstAccess.env);
+  const secondResponse = await worker.fetch(new Request("https://example.test/api/memory", {
+    headers: secondAccess.headers
+  }), secondAccess.env);
+  const firstBody = await firstResponse.json();
+  const secondBody = await secondResponse.json();
+
+  assert.equal(firstResponse.status, 200);
+  assert.equal(secondResponse.status, 200);
+  assert.deepEqual(firstBody.memories.map(item => item.id), ["memory-a"]);
+  assert.deepEqual(secondBody.memories.map(item => item.id), ["memory-b"]);
+  assert.equal(JSON.stringify(firstBody).includes("ข้อมูลส่วนตัวของบัญชี B"), false);
+  assert.equal(JSON.stringify(secondBody).includes("ข้อมูลส่วนตัวของบัญชี A"), false);
+});
