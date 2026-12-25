@@ -472,6 +472,25 @@ test("core plan rejects overlong messages before truncation", async () => {
   assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
 });
 
+test("core plan rejects oversized streamed request bodies before planning", async () => {
+  const oversized = JSON.stringify({message:"plan",history:[{role:"user",content:"x".repeat(256 * 1024)}]});
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("core plan rejects oversized declared content length before reading", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Content-Length":String(256 * 1024 + 1)},
+    body:JSON.stringify({message:"plan"})
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("chat rejects overlong messages before calling Gemini", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/chat", {
     method:"POST",headers:{"Content-Type":"application/json"},
