@@ -12,6 +12,9 @@
 - Leaves general chat available without an Access assertion, but disables personal-memory access in that request.
 - Rejects protected memory and task-progress requests when Access identity or its configuration is missing.
 
+- Requires a verified Cloudflare Access assertion before accepting `POST /api/feedback/correction`, because that route writes proposed knowledge into the human-review queue.
+- Keeps ordinary rating submission (`POST /api/feedback`) separate; it remains an anonymous rating endpoint. The public feedback summary returns aggregate counts and averages only.
+
 ## Required Cloudflare Access values
 
 1. Create or select the Cloudflare Access self-hosted application protecting the exact hostname/path used by the Universe AI API.
