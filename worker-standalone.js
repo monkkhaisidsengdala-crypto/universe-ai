@@ -2436,10 +2436,17 @@ async function handleFeedbackSummary(env, requestId) {
   }
 }
 
+const FEEDBACK_MAX_BODY_BYTES = 16 * 1024;
+
 async function handleFeedback(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
-  let body;
-  try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody = await readBoundedJsonBody(request,FEEDBACK_MAX_BODY_BYTES);
+  if (!parsedBody.success) {
+    const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
   const parsed = recordFeedback({
     question:text(body.question,2000), answer:text(body.answer,5000),
     rating:Number(body.rating), comment:text(body.comment,1000)
