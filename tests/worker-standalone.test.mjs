@@ -1402,6 +1402,44 @@ test("task progress API rejects stale writes and invalid profile identifiers", a
 });
 
 
+test("bounded public planning and evaluation endpoints reject oversized streamed JSON", async () => {
+  const paths=[
+    "/api/tools/plan",
+    "/api/skills/match",
+    "/api/core/assess",
+    "/api/core/autonomy",
+    "/api/core/reasoning",
+    "/api/quality/evaluate"
+  ];
+  const oversized=JSON.stringify({message:"x"})+" ".repeat(64*1024);
+  for(const path of paths){
+    const response=await worker.fetch(new Request("https://example.test"+path,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+    }),{});
+    assert.equal(response.status,413,path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",path);
+  }
+});
+
+test("bounded public planning and evaluation endpoints reject oversized declared content length", async () => {
+  const paths=[
+    "/api/tools/plan",
+    "/api/skills/match",
+    "/api/core/assess",
+    "/api/core/autonomy",
+    "/api/core/reasoning",
+    "/api/quality/evaluate"
+  ];
+  for(const path of paths){
+    const response=await worker.fetch(new Request("https://example.test"+path,{
+      method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(64*1024+1)},
+      body:JSON.stringify({message:"safe"})
+    }),{});
+    assert.equal(response.status,413,path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",path);
+  }
+});
+
 test("tool orchestrator exposes a safe catalogue and creates plan-only tool plans",async()=>{
  const catalogResponse=await worker.fetch(new Request("https://example.test/api/tools/catalog"),{});
  const catalog=await catalogResponse.json();
