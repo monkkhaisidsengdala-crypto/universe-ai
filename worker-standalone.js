@@ -2122,14 +2122,14 @@ async function handleChat(request, env, requestId) {
   // confidence ranking choose one side. Conflict detection is heuristic and review-only.
   const knowledgeConflicts = detectKnowledgeConflicts(memories);
   const knowledgeConflictBlock = knowledgeConflicts.length
-    ? "\\n\\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\\n" +
+    ? "\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\n" +
       knowledgeConflicts.slice(0, 5).map((item, index) =>
         (index + 1) + ". หัวข้อ: " + text(item.first.title, 160) +
-        "\\nข้อมูล A: " + text(item.first.content, 500) +
-        "\\nข้อมูล B: " + text(item.second.content, 500) +
-        "\\nสัญญาณ: " + JSON.stringify(item.signals)
-      ).join("\\n") +
-      "\\nห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า ต้องแจ้งความขัดแย้ง แยกสิ่งที่ยืนยันได้ และระบุว่าต้องตรวจสอบโดยมนุษย์"
+        "\nข้อมูล A: " + text(item.first.content, 500) +
+        "\nข้อมูล B: " + text(item.second.content, 500) +
+        "\nสัญญาณ: " + JSON.stringify(item.signals)
+      ).join("\n") +
+      "\nห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า ต้องแจ้งความขัดแย้ง แยกสิ่งที่ยืนยันได้ และระบุว่าต้องตรวจสอบโดยมนุษย์"
     : "";
   const outputTokenBudget = selectOutputTokenBudget({ taskType:cognition.taskType, complexity:cognition.complexity });
   const skillInstructions = cognition.skillContext.instructions.join("\n");
