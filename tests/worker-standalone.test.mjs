@@ -2961,3 +2961,28 @@ test("Gemini blocked responses use allowlisted reasons and never echo provider-c
     assert.equal(JSON.stringify(emptyBody).includes(hostileReason),false);
   } finally {globalThis.fetch=originalFetch;}
 });
+
+
+test("Gemini HTTP failures are classified before attempting to parse provider bodies", async () => {
+  const originalFetch=globalThis.fetch;
+  const originalConsoleError=console.error;
+  const secret="provider-private-error-body";
+  const logged=[];
+  try {
+    globalThis.fetch=async()=>new Response(secret,{status:429});
+    console.error=(...args)=>logged.push(args.map(String).join(" "));
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+    }),{GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    assert.equal(response.status,502);
+    assert.equal(body.error,"GEMINI_API_ERROR");
+    assert.equal(body.upstreamStatus,429);
+    assert.equal(JSON.stringify(body).includes(secret),false);
+    assert.equal(logged.some(line=>line.includes(secret)),false);
+    assert.ok(logged.some(line=>line.includes("gemini_api_error")&&line.includes("429")));
+  } finally {
+    globalThis.fetch=originalFetch;
+    console.error=originalConsoleError;
+  }
+});
