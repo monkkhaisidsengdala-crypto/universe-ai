@@ -15,6 +15,17 @@ function decodeJsonSegment(segment) {
   }
 }
 
+function rsaModulusBitLength(modulus) {
+  if (typeof modulus !== "string" || !modulus) return 0;
+  let bytes;
+  try { bytes = decodeBase64Url(modulus); } catch { return 0; }
+  if (!bytes.length) return 0;
+  let first = bytes[0];
+  let leadingBits = 0;
+  while (first) { leadingBits++; first >>= 1; }
+  return (bytes.length - 1) * 8 + leadingBits;
+}
+
 function audienceMatches(claim, expected) {
   const values = Array.isArray(claim) ? claim : [claim];
   return values.some(value => typeof value === "string" && value === expected);
@@ -58,6 +69,7 @@ export async function verifyOidcJwt(token, {
     (!Object.hasOwn(candidate, "use") || candidate.use === "sig") &&
     (!Object.hasOwn(candidate, "alg") || candidate.alg === "RS256") &&
     candidate.kty === "RSA" &&
+    rsaModulusBitLength(candidate.n) >= 2048 &&
     (!Object.hasOwn(candidate, "key_ops") ||
       (Array.isArray(candidate.key_ops) && candidate.key_ops.includes("verify")))
   );
