@@ -1583,7 +1583,13 @@ async function handleApprovals(request,env,requestId) {
       const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
     }
-    let body;try{body=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,requestId);}
+    const parsedBody=await readBoundedJsonBody(request,16*1024);
+    if(!parsedBody.success){
+      const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";
+      return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+    }
+    const body=parsedBody.value;
+    if(!body||typeof body!=="object"||Array.isArray(body))return json({success:false,error:"INVALID_JSON"},400,requestId);
     if(body.operation==="review") {
       const id=text(body.id,80),decision=text(body.decision,20),reason=text(body.reviewReason,1000);
       if(!id||!["approve","reject"].includes(decision))return json({success:false,error:"INVALID_APPROVAL_DECISION"},400,requestId);
