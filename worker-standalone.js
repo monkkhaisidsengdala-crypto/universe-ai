@@ -2526,11 +2526,17 @@ function hasNumericContextConflict(left,right){
   const unitInfo = raw => {
     const original = String(raw || "").trim().replace(/\s+/g, "");
     const unit = original.toLowerCase();
-    const dataMatch = original.match(/^([kmgt])([bB])$/i);
-    if (dataMatch) {
-      const power = {k:1,m:2,g:3,t:4}[dataMatch[1].toLowerCase()];
-      const isByte = dataMatch[2] === "B";
+    const binaryDataMatch = original.match(/^([kmgt])i([bB])$/i);
+    if (binaryDataMatch) {
+      const power = {k:1,m:2,g:3,t:4}[binaryDataMatch[1].toLowerCase()];
+      const isByte = binaryDataMatch[2] === "B";
       return {family:"data_bits",factor:1024**power*(isByte?8:1)};
+    }
+    const decimalDataMatch = original.match(/^([kmgt])([bB])$/i);
+    if (decimalDataMatch) {
+      const power = {k:1,m:2,g:3,t:4}[decimalDataMatch[1].toLowerCase()];
+      const isByte = decimalDataMatch[2] === "B";
+      return {family:"data_bits",factor:1000**power*(isByte?8:1)};
     }
     const aliases = {
       bit:["bit","bits"],byte:["byte","bytes"],
@@ -2548,7 +2554,7 @@ function hasNumericContextConflict(left,right){
     }
     return {family:unit ? "other:"+unit : "unitless",factor:1};
   };
-  const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)([-\s]*(?:bits?|bytes?|kb|mb|gb|tb|ms|milliseconds?|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|%|เปอร์เซ็นต์))?/gi;let match;
+  const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)([-\s]*(?:bits?|bytes?|kib|mib|gib|tib|kb|mb|gb|tb|ms|milliseconds?|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|%|เปอร์เซ็นต์))?/gi;let match;
     while((match=re.exec(source))!==null){const number=Number(match[1]),rawUnit=String(match[2]||"").trim();if(!rawUnit&&number>=1900&&number<=2099)continue;
       const info=unitInfo(rawUnit),start=Math.max(0,match.index-36),end=Math.min(source.length,re.lastIndex+36);
       const context=normalize(source.slice(start,match.index)+" NUM "+source.slice(re.lastIndex,end));
