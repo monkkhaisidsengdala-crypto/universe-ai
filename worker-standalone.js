@@ -2565,8 +2565,8 @@ function hasNumericContextConflict(left,right){
 }
 function polarityContextSimilarity(left,right){
   const strip=value=>normalize(String(value||"")
-    .replace(/\\b(?:does not|do not|did not|not|never|cannot|can't|isn't|aren't|does|do|did|supports?|supported|supporting|true|false|ใช่|ไม่ใช่|ไม่มี|ไม่รองรับ|รองรับ)\\b/gi," ")
-    .replace(/\\b\\d+(?:\\.\\d+)?\\b/g," "));
+    .replace(/\b(?:does not|do not|did not|not|never|cannot|can't|isn't|aren't|does|do|did|supports?|supported|supporting|true|false|ใช่|ไม่ใช่|ไม่มี|ไม่รองรับ|รองรับ)\b/gi," ")
+    .replace(/\b\d+(?:\.\d+)?\b/g," "));
   return similarityScore(strip(left),strip(right));
 }
 function detectKnowledgeConflicts(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],ta=normalize(a.title||""),tb=normalize(b.title||""),A=new Set(ta.split(" ").filter(x=>x.length>=2)),B=new Set(tb.split(" ").filter(x=>x.length>=2)),n=[...A].filter(x=>B.has(x)).length,u=new Set([...A,...B]).size,sim=u?n/u:0;if(sim<0.5&&ta!==tb)continue;const pa=qualityPolarity(a.content),pb=qualityPolarity(b.content),polarityContextSimilarityScore=polarityContextSimilarity(a.content,b.content),pol=!pa.mixed&&!pb.mixed&&polarityContextSimilarityScore>=0.55&&((pa.negative&&pb.positive)||(pa.positive&&pb.negative)),polarityAmbiguous=pa.mixed||pb.mixed,num=hasNumericContextConflict(a.content,b.content);if(!pol&&!num&&!polarityAmbiguous)continue;pairs.push({first:{id:a.id,title:a.title,content:text(a.content,500)},second:{id:b.id,title:b.title,content:text(b.content,500)},signals:{titleSimilarity:Number(sim.toFixed(2)),polarityContextSimilarity:Number(polarityContextSimilarityScore.toFixed(2)),polarityConflict:pol,polarityAmbiguous,numberConflict:Boolean(num)},status:pol||num?"possible_conflict":"ambiguous_polarity",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
