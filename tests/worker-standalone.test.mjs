@@ -2318,3 +2318,22 @@ test("configured but malformed public feedback rate limiter fails closed", async
   assert.equal((await response.json()).error,"RATE_LIMITER_MISCONFIGURED");
   assert.equal(writes,0);
 });
+
+
+test("chat fails closed when configured rate limiter binding is malformed", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.13"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), { DB:mockDb(), GEMINI_API_KEY:"test-key", CHAT_RATE_LIMIT:{} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"RATE_LIMITER_MISCONFIGURED");
+});
+
+test("anonymous chat fails closed when configured limiter has no edge client IP", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), { DB:mockDb(), GEMINI_API_KEY:"test-key", CHAT_RATE_LIMIT:{limit:async()=>({success:true})} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
+});
