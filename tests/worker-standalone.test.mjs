@@ -368,6 +368,37 @@ test("chat does not flag different bare publication years as knowledge conflicts
 });
 
 
+test("chat flags stale retrieved knowledge and reports aging context separately", async () => {
+  const originalFetch = globalThis.fetch;
+  const now = Date.now();
+  const knowledge = [
+    {id:"stale-knowledge",title:"Historical system guidance",content:"Historical guidance retained for reference.",source:"internal-review",confidence:0.9,created_at:new Date(now-400*86400000).toISOString()},
+    {id:"aging-knowledge",title:"Older system guidance",content:"Older guidance retained for comparison.",source:"internal-review",confidence:0.8,created_at:new Date(now-200*86400000).toISOString()}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"พบข้อมูลเก่าที่ควรตรวจสอบก่อนนำมาใช้อ้างอิง"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"สรุปแนวทางจากคลังความรู้"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.status,"stale_context");
+    assert.equal(body.evidenceContextAssessment.staleCount,1);
+    assert.equal(body.evidenceContextAssessment.agingCount,1);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("chat explicitly marks missing retrieved knowledge as unverified", async () => {
   const originalFetch = globalThis.fetch;
   let geminiPayload = null;
