@@ -742,15 +742,31 @@ async function retrieveKnowledge(db, message) {
     return result.results || [];
   };
 
-  const rankKnowledge = items => items
-    .map(item => {
-      const relevance = scoreContextRelevance(message, String(item.title || "") + " " + String(item.content || ""));
-      return { ...item, relevanceScore: relevance.score, contextConfidence: relevance.confidence, contextCoverage: relevance.coverage };
-    })
-    .filter(item => item.relevanceScore > 0)
-    .sort((a, b) => b.relevanceScore - a.relevanceScore ||
-      Number(b.confidence || 0) - Number(a.confidence || 0))
-    .slice(0, 5);
+  const rankKnowledge = items => {
+    const ranked = items
+      .map(item => {
+        const relevance = scoreContextRelevance(message, String(item.title || "") + " " + String(item.content || ""));
+        return { ...item, relevanceScore: relevance.score, contextConfidence: relevance.confidence, contextCoverage: relevance.coverage };
+      })
+      .filter(item => item.relevanceScore > 0)
+      .sort((a, b) => b.relevanceScore - a.relevanceScore ||
+        Number(b.confidence || 0) - Number(a.confidence || 0));
+    const selected = ranked.slice(0, 5);
+    // Preserve the other side of a likely contradiction when one side is
+    // already relevant enough to be selected. Otherwise the top-five cutoff
+    // could hide the conflict from the reasoning and review safeguards.
+    const selectedIds = new Set(selected.map(item => String(item.id)));
+    for (const conflict of detectKnowledgeConflicts(ranked)) {
+      for (const side of [conflict.first, conflict.second]) {
+        const counterpart = ranked.find(item => String(item.id) === String(side.id));
+        if (counterpart && !selectedIds.has(String(counterpart.id)) && selected.length < 8) {
+          selected.push(counterpart);
+          selectedIds.add(String(counterpart.id));
+        }
+      }
+    }
+    return selected;
+  };
 
   const primary = rankKnowledge(await search(terms));
   if (primary.length) return primary;
