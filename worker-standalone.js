@@ -2196,16 +2196,40 @@ async function handleChat(request, env, requestId) {
     }, 502, requestId);
   }
 
-  const usageMetadata = data.usageMetadata || {};
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return json({ success:false, error:"UPSTREAM_INVALID_RESPONSE", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง" }, 502, requestId);
+  }
+
+  const usageMetadata = data.usageMetadata && typeof data.usageMetadata === "object" && !Array.isArray(data.usageMetadata)
+    ? data.usageMetadata : {};
   const tokenUsage = {
     promptTokenCount: Number.isFinite(Number(usageMetadata.promptTokenCount)) ? Number(usageMetadata.promptTokenCount) : null,
     candidatesTokenCount: Number.isFinite(Number(usageMetadata.candidatesTokenCount)) ? Number(usageMetadata.candidatesTokenCount) : null,
     totalTokenCount: Number.isFinite(Number(usageMetadata.totalTokenCount)) ? Number(usageMetadata.totalTokenCount) : null
   };
-  const answer = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+  const candidate = Array.isArray(data.candidates) ? data.candidates[0] : null;
+  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+  const answer = parts
+    .filter(part => part && typeof part.text === "string")
+    .map(part => part.text)
+    .join("")
+    .trim();
   if (!answer) {
-    const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "EMPTY_RESPONSE";
-    return json({ success:false, error:"EMPTY_MODEL_RESPONSE", message:"โมเดลไม่ส่งข้อความคำตอบ", reason }, 502, requestId);
+    const rawReason = typeof data.promptFeedback?.blockReason === "string"
+      ? data.promptFeedback.blockReason
+      : typeof candidate?.finishReason === "string" ? candidate.finishReason : "";
+    const allowedReasons = new Set([
+      "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "OTHER",
+      "MAX_TOKENS", "STOP", "FINISH_REASON_UNSPECIFIED"
+    ]);
+    const reason = allowedReasons.has(rawReason) ? rawReason : "EMPTY_RESPONSE";
+    const blockedReasons = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"]);
+    return json({
+      success:false,
+      error:blockedReasons.has(reason) ? "MODEL_RESPONSE_BLOCKED" : "EMPTY_MODEL_RESPONSE",
+      message:blockedReasons.has(reason) ? "โมเดลไม่สามารถตอบคำขอนี้ได้" : "โมเดลไม่ส่งข้อความคำตอบ",
+      reason
+    }, 502, requestId);
   }
   const evaluationStartedAt = performance.now();
   const review = reviewResponse({ answer, message });
