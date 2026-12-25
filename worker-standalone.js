@@ -779,6 +779,27 @@ function assessEvidenceSupport(answer, evidence = []) {
   };
 }
 
+function classifyEvidenceSource(sourceValue) {
+  const source = String(sourceValue || "").trim();
+  if (!source) return { sourceKind: "missing", sourceFormat: "missing", sourceHost: null, sourceTransport: null, sourceMetadataStatus: "missing" };
+  if (/^https?:\/\//i.test(source)) {
+    try {
+      const url = new URL(source);
+      const secure = url.protocol === "https:";
+      return {
+        sourceKind: "url",
+        sourceFormat: "url",
+        sourceHost: url.hostname.toLowerCase().slice(0, 253),
+        sourceTransport: secure ? "https" : "non_https",
+        sourceMetadataStatus: secure ? "https_url" : "non_https_url"
+      };
+    } catch {
+      return { sourceKind: "label", sourceFormat: "unparsed", sourceHost: null, sourceTransport: null, sourceMetadataStatus: "label_only" };
+    }
+  }
+  return { sourceKind: "label", sourceFormat: "label", sourceHost: null, sourceTransport: null, sourceMetadataStatus: "label_only" };
+}
+
 function describeEvidence(items = []) {
   const now = Date.now();
   return items.map(item => {
@@ -789,17 +810,19 @@ function describeEvidence(items = []) {
       : ageDays > 365 ? "stale"
       : ageDays > 180 ? "aging" : "current";
     const confidence = Number(item.confidence || 0);
+    const sourceMetadata = classifyEvidenceSource(item.source);
     return {
       id: text(item.id, 100),
       title: text(item.title, 200),
       source: text(item.source, 200) || "unspecified",
       sourceProvided: Boolean(String(item.source || "").trim()),
+      ...sourceMetadata,
       confidence,
       confidenceBand: confidence >= 0.8 ? "high_metadata_score" : confidence >= 0.5 ? "moderate_metadata_score" : "low_metadata_score",
       createdAt,
       ageDays,
       freshness,
-      reliabilityNote: "คะแนน confidence และชื่อ source เป็น metadata ที่บันทึกไว้ ไม่ใช่การตรวจสอบความน่าเชื่อถือของแหล่งข้อมูลโดยอิสระ"
+      reliabilityNote: "ชนิด URL/ชื่อแหล่งที่มาและ HTTPS เป็นเพียง metadata ไม่ได้พิสูจน์ตัวตน ผู้เผยแพร่ หรือความถูกต้องของเนื้อหา"
     };
   });
 }
@@ -807,7 +830,11 @@ function describeEvidence(items = []) {
 function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
   const sources = Array.isArray(evidenceSources) ? evidenceSources : [];
   const conflicts = Array.isArray(knowledgeConflicts) ? knowledgeConflicts : [];
-  const missingSourceCount = sources.filter(item => !item.sourceProvided).length;
+  const missingSourceCount = sources.filter(item => item.sourceMetadataStatus === "missing" || !item.sourceProvided).length;
+  const sourceUrlCount = sources.filter(item => item.sourceKind === "url").length;
+  const secureUrlCount = sources.filter(item => item.sourceTransport === "https").length;
+  const nonSecureUrlCount = sources.filter(item => item.sourceTransport === "non_https").length;
+  const labelOnlyCount = sources.filter(item => item.sourceKind === "label").length;
   const staleCount = sources.filter(item => item.freshness === "stale").length;
   const agingCount = sources.filter(item => item.freshness === "aging").length;
   const unknownFreshnessCount = sources.filter(item => item.freshness === "unknown").length;
@@ -821,6 +848,10 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
     evidenceCount: sources.length,
     conflictCount: conflicts.length,
     missingSourceCount,
+    sourceUrlCount,
+    secureUrlCount,
+    nonSecureUrlCount,
+    labelOnlyCount,
     staleCount,
     agingCount,
     unknownFreshnessCount,
@@ -2306,6 +2337,7 @@ async function handleChat(request, env, requestId) {
     knowledgeConflictCount:knowledgeConflicts.length,
     evidenceAssessment: evidenceSupportAssessment,
     evidenceContextAssessment,
+    evidenceSources: evidenceSources.slice(0, 5),
     knowledgeConflictSignals:knowledgeConflicts.slice(0,5).map(item=>({firstTitle:text(item.first.title,160),secondTitle:text(item.second.title,160),signals:item.signals,requiresHumanReview:true})),
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
