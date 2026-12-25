@@ -2465,7 +2465,7 @@ function qualityPolarity(v){const x=String(v||"").toLowerCase();return{negative:
 // Compare numeric claims only when the surrounding wording matches. Bare calendar
 // years are ignored so different publication dates do not masquerade as conflicts.
 function hasNumericContextConflict(left,right){
-  const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)(\s*(?:bits?|bytes?|kb|mb|gb|tb|ms|milliseconds?|seconds?|minutes?|hours?|days?|%|เปอร์เซ็นต์))?/gi;let match;
+  const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)([-\s]*(?:bits?|bytes?|kb|mb|gb|tb|ms|milliseconds?|seconds?|minutes?|hours?|days?|%|เปอร์เซ็นต์))?/gi;let match;
     while((match=re.exec(source))!==null){const number=Number(match[1]),unit=String(match[2]||"").trim().toLowerCase();if(!unit&&number>=1900&&number<=2099)continue;
       const start=Math.max(0,match.index-36),end=Math.min(source.length,re.lastIndex+36);
       const context=normalize(source.slice(start,match.index)+" NUM "+source.slice(re.lastIndex,end));
