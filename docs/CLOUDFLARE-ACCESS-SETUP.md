@@ -52,3 +52,15 @@ The Worker supports an optional Cloudflare Workers Rate Limiting binding named `
 Add a `ratelimits` entry to `wrangler.jsonc` using binding name `CHAT_RATE_LIMIT`, a positive integer `namespace_id` confirmed unique in your Cloudflare account, and `simple: { "limit": 30, "period": 60 }`. Cloudflare's built-in limiter is approximate and counts separately per Cloudflare location; it is not a strict global quota. See [Cloudflare Rate Limiting documentation](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/).
 
 Do not guess or reuse a namespace ID. The account owner must choose a unique ID and configure the binding before relying on this control in production.
+
+
+## Public feedback abuse protection
+
+Ordinary rating submission at `POST /api/feedback` remains public and anonymous so users can rate answers without signing in. The Worker supports an optional Cloudflare Workers Rate Limiting binding named `FEEDBACK_RATE_LIMIT`.
+
+- When configured, requests are keyed only by the edge-provided `CF-Connecting-IP`; no browser-supplied profile or identity is trusted.
+- A rejected request returns HTTP 429 with `Retry-After: 60`.
+- If the binding errors, or the edge client IP is unavailable, the endpoint fails closed with HTTP 503 before writing to D1.
+- If the binding is absent, the endpoint remains compatible but is **not rate limited**. Do not claim public-feedback abuse protection until configured and verified.
+
+Add a `ratelimits` entry to `wrangler.jsonc` using binding name `FEEDBACK_RATE_LIMIT`, a positive integer `namespace_id` confirmed unique in your Cloudflare account, and a conservative limit appropriate to your expected public traffic. Cloudflare's built-in limiter is approximate and per-location, not a strict global quota. Never guess or reuse a namespace ID; the account owner must configure it.
