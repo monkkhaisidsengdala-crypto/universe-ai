@@ -14,6 +14,7 @@ Status: Cloudflare Access identity enforcement is implemented in this pull reque
 - `POST /api/learn`, `POST /api/knowledge`, `POST /api/feedback/correction`, `POST /api/learning/proposals`, and `POST /api/quality/reflection` require Access identity before writing.
 - Those authenticated knowledge-intake routes resolve the stable server-side profile ID and atomically write a `knowledge_submission_audit` row alongside each pending knowledge record; browser-supplied profile IDs are ignored.
 - Reviewer-only knowledge, approval, and diagnostic routes require the reviewer credential.
+- `GET /api/knowledge/submission-audit` additionally requires a valid Cloudflare Access JWT as well as the reviewer credential; neither credential alone is sufficient. The endpoint is read-only and exposes submitter profile IDs only to this doubly authenticated reviewer path.
 - Ordinary `POST /api/feedback` remains an anonymous rating endpoint; the summary exposes aggregate values only.
 
 ## Required database migration
