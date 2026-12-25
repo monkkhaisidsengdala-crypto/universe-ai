@@ -2274,7 +2274,7 @@ async function handleChat(request, env, requestId) {
   }
   const evaluationStartedAt = performance.now();
   const review = reviewResponse({ answer, message });
-  const evidenceAssessment = assessEvidenceSupport(answer, memories);
+  const evidenceSupportAssessment = assessEvidenceSupport(answer, memories);
   const evidenceFreshness = { staleCount: evidenceSources.filter(item => item.freshness === "stale").length, unknownDateCount: evidenceSources.filter(item => item.freshness === "unknown").length };
   const autonomousDecision = buildAutonomousDecision({
     message, knowledgeCount: memories.length, historyCount: cognition.history.length,
@@ -2301,7 +2301,7 @@ async function handleChat(request, env, requestId) {
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
     knowledgeConflictCount:knowledgeConflicts.length,
-    evidenceAssessment,
+    evidenceAssessment: evidenceContextAssessment,
     knowledgeConflictSignals:knowledgeConflicts.slice(0,5).map(item=>({firstTitle:text(item.first.title,160),secondTitle:text(item.second.title,160),signals:item.signals,requiresHumanReview:true})),
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
@@ -2314,7 +2314,7 @@ async function handleChat(request, env, requestId) {
     promptSizeChars: prompt.length,
     historyMessagesUsed: cognition.history.length,
     reasoningPlan:cognition.plan, adaptiveStrategy, contextIntelligence, skillsUsed:cognition.skillContext.selected.map(s => s.id),
-    evidenceSources, evidenceAssessment, evidenceFreshness,
+    evidenceSources, evidenceSupportAssessment, evidenceFreshness,
     autonomousDecision, reasoningWorkflow:autonomousDecision.workflow,
     selfEvaluation:autonomousDecision.workflow.selfEvaluation,
     selfEvaluationSummary:formatSelfEvaluationSummary(autonomousDecision.workflow.selfEvaluation, /[ก-๙]/.test(message) ? "th" : "en"),
