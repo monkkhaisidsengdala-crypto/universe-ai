@@ -2526,7 +2526,7 @@ function hasNumericContextConflict(left,right){
   const unitInfo = raw => {
     const original = String(raw || "").trim().replace(/\s+/g, "");
     const unit = original.toLowerCase();
-    const dataMatch = original.match(/^([kmgt])([bB])$/);
+    const dataMatch = original.match(/^([kmgt])([bB])$/i);
     if (dataMatch) {
       const power = {k:1,m:2,g:3,t:4}[dataMatch[1].toLowerCase()];
       const isByte = dataMatch[2] === "B";
