@@ -3291,6 +3291,8 @@ test("chat compares equivalent numeric units without false conflicts", async () 
   const originalFetch = globalThis.fetch;
   const cases = [
     {label:"equivalent",left:"The cache limit is 2 MB.",right:"The cache limit is 2048 KB.",expected:0},
+    {label:"bit-byte-equivalent",left:"The cache limit is 1 MB.",right:"The cache limit is 8 Mb.",expected:0},
+    {label:"bit-byte-different",left:"The cache limit is 1 MB.",right:"The cache limit is 4 Mb.",expected:1},
     {label:"different",left:"The cache limit is 2 MB.",right:"The cache limit is 3 MB.",expected:1}
   ];
   const originalPrepare = mockDb;
