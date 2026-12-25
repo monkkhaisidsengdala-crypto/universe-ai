@@ -383,6 +383,46 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
 });
 
 
+test("chat retrieval preserves a conflicting knowledge counterpart beyond the top five", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const knowledge = [
+    {id:"preferred-2048",title:"Gemini API key strength",content:"Use 2048-bit RSA keys for Gemini API verification.",source:"reviewed-a",confidence:0.99,created_at:"2026-12-20"},
+    ...Array.from({length:5},(_,index)=>({
+      id:"supporting-"+index,
+      title:"Gemini API key strength",
+      content:"Gemini API key strength guidance discusses verification practices without a key-size recommendation.",
+      source:"reviewed-support",
+      confidence:0.9-index*0.01,
+      created_at:"2026-12-21"
+    })),
+    {id:"conflicting-1024",title:"Gemini API key strength",content:"Use 1024-bit RSA keys for Gemini API verification.",source:"reviewed-b",confidence:0.1,created_at:"2026-12-22"}
+  ];
+  const baseDb=mockDb();
+  const db={prepare(sql){
+    if(/FROM knowledge/i.test(sql)) return {bind(){return {all:async()=>({results:knowledge})};}};
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch=async(_url,options)=>{
+    geminiPayload=JSON.parse(options.body);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"พบข้อมูลที่อาจขัดแย้งกัน"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ Gemini API key strength"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    const promptText=geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,1);
+    assert.match(promptText,/2048-bit/);
+    assert.match(promptText,/1024-bit/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test("chat does not flag different bare publication years as knowledge conflicts", async () => {
   const originalFetch = globalThis.fetch;
   const knowledge = [
