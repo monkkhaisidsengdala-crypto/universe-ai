@@ -67,4 +67,38 @@ test("Cloudflare Access profile mapping", async t => {
       issuer: "https://team.cloudflareaccess.com", subject: "user-3"
     }, () => "browser-controlled-id")).error, "PROFILE_ID_GENERATION_FAILED");
   });
+
+
+  await t.test("treats the same subject from different issuers as different identities", async () => {
+    const db = fakeDb();
+    const subject = "shared-subject";
+    const first = await resolveCloudflareAccessProfile(db, {
+      issuer: "https://team-a.cloudflareaccess.com", subject
+    }, () => "123e4567-e89b-42d3-a456-426614174020");
+    const second = await resolveCloudflareAccessProfile(db, {
+      issuer: "https://team-b.cloudflareaccess.com", subject
+    }, () => "123e4567-e89b-42d3-a456-426614174021");
+    assert.equal(first.success, true);
+    assert.equal(second.success, true);
+    assert.notEqual(first.profileId, second.profileId);
+    assert.equal(db.rows.size, 2);
+  });
+
+  await t.test("fails closed when D1 cannot persist or retrieve the identity mapping", async () => {
+    const failingDb = {
+      prepare() {
+        return { bind() { return {
+          run: async () => { throw new Error("database unavailable"); },
+          first: async () => null
+        }; } };
+      }
+    };
+    const result = await resolveCloudflareAccessProfile(failingDb, {
+      issuer: "https://team.cloudflareaccess.com", subject: "user-db-failure"
+    });
+    assert.deepEqual(result, {
+      success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE"
+    });
+  });
+
 });
