@@ -12,12 +12,13 @@ Status: Cloudflare Access identity enforcement is implemented in this pull reque
 - Authenticated chat uses the server-derived profile for personal-memory reads and writes. Unauthenticated general chat remains available without personal-memory access.
 - `GET /api/memory`, `GET /api/memory/insights`, and `GET/POST /api/tasks/progress` require a verified Access identity.
 - `POST /api/learn`, `POST /api/knowledge`, `POST /api/feedback/correction`, `POST /api/learning/proposals`, and `POST /api/quality/reflection` require Access identity before writing.
+- Those authenticated knowledge-intake routes resolve the stable server-side profile ID and atomically write a `knowledge_submission_audit` row alongside each pending knowledge record; browser-supplied profile IDs are ignored.
 - Reviewer-only knowledge, approval, and diagnostic routes require the reviewer credential.
 - Ordinary `POST /api/feedback` remains an anonymous rating endpoint; the summary exposes aggregate values only.
 
 ## Required database migration
 
-Migration `0011_cloudflare_access_identity_map.sql` creates the identity mapping table. It is present in this PR branch, but this repository change does not prove it has been applied to any D1 database.
+Migration `0011_cloudflare_access_identity_map.sql` creates the identity mapping table, and migration `0012_knowledge_submission_audit.sql` creates the submitter-attribution audit table. Both are present in this PR branch, but this repository change does not prove they have been applied to any D1 database.
 
 Apply it to a non-production D1 database first, then verify that:
 1. A valid Access identity creates or reuses exactly one mapping.
@@ -29,11 +30,13 @@ Do not run this migration against Production as part of code-only work.
 
 ## Legacy data
 
+The submission audit stores only the internal server-generated profile ID, the knowledge record ID, a fixed submission type, and a timestamp. It does not store Access tokens, email addresses, or browser-provided identity fields. D1 batch writes keep the knowledge record and audit row atomic.
+
 The mapping table deliberately does not auto-link legacy browser-generated profile IDs. Existing memory rows are not assigned to an Access identity because there is no trustworthy proof of ownership. A separately reviewed account-linking process is required if legacy memory must be retained.
 
 ## Mandatory regression coverage
 
-The PR test suite covers missing identity on protected routes, forged browser profile IDs, per-identity memory and task-progress isolation, and unauthenticated chat avoiding personal-memory access. JWT verifier tests cover signature and claim validation using test keys.
+The PR test suite covers missing identity on protected routes, forged browser profile IDs, per-identity memory and task-progress isolation, submitter attribution for all four knowledge-intake flows, and unauthenticated chat avoiding personal-memory access. JWT verifier tests cover signature and claim validation using test keys.
 
 Before production release, also verify the deployed Worker and D1 behavior end-to-end, including:
 - Missing or incorrect `TEAM_DOMAIN` / `POLICY_AUD` configuration.
