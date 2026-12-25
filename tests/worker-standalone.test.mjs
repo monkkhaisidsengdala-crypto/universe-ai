@@ -2777,3 +2777,33 @@ test("knowledge submission audit is read-only and reviewer-only", async () => {
   const method=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{method:"POST",headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}}),env);
   assert.equal(method.status,405);
 });
+
+test("knowledge submission audit filters one knowledge ID with a bound read-only query", async () => {
+  const row={knowledge_id:"knowledge-exact",profile_id:"123e4567-e89b-42d3-a456-426614174060",submission_type:"feedback_correction",submitted_at:"2026-12-25 16:00:00"};
+  let sql="",args=[];
+  const db={prepare(value){sql=value;return{bind(...values){args=values;return this;},first:async()=>row};}};
+  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit?knowledgeId=knowledge-exact",{
+    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.deepEqual(args,["knowledge-exact"]);
+  assert.match(sql,/WHERE knowledge_id = \? LIMIT 1/);
+  assert.deepEqual(body.results,[row]);
+  assert.equal(body.readOnly,true);
+});
+
+test("knowledge submission audit fails closed when reviewer configuration or migration is unavailable", async () => {
+  const unconfigured=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit"),{DB:mockDb()});
+  assert.equal(unconfigured.status,503);
+  assert.equal((await unconfigured.json()).error,"REVIEW_TOKEN_NOT_CONFIGURED");
+
+  const db={prepare(){return{bind(){return this;},all:async()=>{throw new Error("no such table: knowledge_submission_audit");}};}};
+  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"KNOWLEDGE_SUBMISSION_AUDIT_UNAVAILABLE");
+});
