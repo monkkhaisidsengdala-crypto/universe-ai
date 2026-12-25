@@ -2523,14 +2523,33 @@ function qualityPolarity(v){const x=String(v||"").toLowerCase();return{negative:
 // Compare numeric claims only when the surrounding wording matches. Bare calendar
 // years are ignored so different publication dates do not masquerade as conflicts.
 function hasNumericContextConflict(left,right){
-  const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)([-\s]*(?:bits?|bytes?|kb|mb|gb|tb|ms|milliseconds?|seconds?|minutes?|hours?|days?|%|เปอร์เซ็นต์))?/gi;let match;
-    while((match=re.exec(source))!==null){const number=Number(match[1]),unit=String(match[2]||"").trim().toLowerCase();if(!unit&&number>=1900&&number<=2099)continue;
-      const start=Math.max(0,match.index-36),end=Math.min(source.length,re.lastIndex+36);
+  const unitInfo = raw => {
+    const unit = String(raw || "").trim().toLowerCase().replace(/\s+/g, "");
+    const aliases = {
+      bit:["bit","bits"],byte:["byte","bytes"],kb:["kb"],mb:["mb"],gb:["gb"],tb:["tb"],
+      ms:["ms","millisecond","milliseconds"],second:["second","seconds","sec","secs"],
+      minute:["minute","minutes","min","mins"],hour:["hour","hours","hr","hrs"],
+      day:["day","days"],percent:["%","เปอร์เซ็นต์"]
+    };
+    for (const [dimension,names] of Object.entries(aliases)) {
+      if (names.includes(unit)) {
+        const factors = {bit:1,byte:8,kb:8*1024,mb:8*1024**2,gb:8*1024**3,tb:8*1024**4,
+          ms:0.001,second:1,minute:60,hour:3600,day:86400,percent:0.01};
+        const family = ["bit","byte","kb","mb","gb","tb"].includes(dimension) ? "data_bits"
+          : ["ms","second","minute","hour","day"].includes(dimension) ? "duration" : dimension;
+        return {family, factor:factors[dimension]};
+      }
+    }
+    return {family:unit ? "other:"+unit : "unitless",factor:1};
+  };
+  const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)([-\s]*(?:bits?|bytes?|kb|mb|gb|tb|ms|milliseconds?|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|%|เปอร์เซ็นต์))?/gi;let match;
+    while((match=re.exec(source))!==null){const number=Number(match[1]),rawUnit=String(match[2]||"").trim().toLowerCase();if(!rawUnit&&number>=1900&&number<=2099)continue;
+      const info=unitInfo(rawUnit),start=Math.max(0,match.index-36),end=Math.min(source.length,re.lastIndex+36);
       const context=normalize(source.slice(start,match.index)+" NUM "+source.slice(re.lastIndex,end));
-      facts.push({number,unit,context});
+      facts.push({value:number*info.factor,family:info.family,context});
     }return facts;};
   const a=extract(left),b=extract(right);
-  return a.some(x=>b.some(y=>x.number!==y.number&&x.unit===y.unit&&similarityScore(x.context,y.context)>=0.7));
+  return a.some(x=>b.some(y=>x.family===y.family&&Math.abs(x.value-y.value)>Math.max(1e-9,Math.abs(x.value)*1e-9)&&similarityScore(x.context,y.context)>=0.7));
 }
 function detectKnowledgeConflicts(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],ta=normalize(a.title||""),tb=normalize(b.title||""),A=new Set(ta.split(" ").filter(x=>x.length>=2)),B=new Set(tb.split(" ").filter(x=>x.length>=2)),n=[...A].filter(x=>B.has(x)).length,u=new Set([...A,...B]).size,sim=u?n/u:0;if(sim<0.5&&ta!==tb)continue;const pa=qualityPolarity(a.content),pb=qualityPolarity(b.content),pol=(pa.negative&&pb.positive)||(pa.positive&&pb.negative),num=hasNumericContextConflict(a.content,b.content);if(!pol&&!num)continue;pairs.push({first:{id:a.id,title:a.title,content:text(a.content,500)},second:{id:b.id,title:b.title,content:text(b.content,500)},signals:{titleSimilarity:Number(sim.toFixed(2)),polarityConflict:pol,numberConflict:Boolean(num)},status:"possible_conflict",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
 async function handleQualityDiagnostics(request,env,id){if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,id);if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT question,answer,rating,comment FROM feedback ORDER BY rowid DESC LIMIT 100").all(),rows=r.results||[],low=rows.filter(x=>Number(x.rating)<=2),byTask={};for(const x of low){const t=classifyTask(x.question||"");byTask[t]=(byTask[t]||0)+1;}const avg=rows.length?Number((rows.reduce((a,x)=>a+Number(x.rating||0),0)/rows.length).toFixed(2)):null,signals=[];if(low.length)signals.push("พบ Feedback คะแนนต่ำ ควรตรวจตัวอย่างคำถามและคำตอบ");if(low.some(x=>/(ช้า|timeout|error|ผิดพลาด|ล้มเหลว)/i.test(String(x.comment||""))))signals.push("มีความคิดเห็นที่กล่าวถึงข้อผิดพลาดหรือความล่าช้า");if(rows.length<5)signals.push("ข้อมูลยังน้อยเกินไปสำหรับสรุปแนวโน้ม");return json({success:true,diagnostics:{sampleSize:rows.length,averageRating:avg,lowRatingCount:low.length,lowRatingTaskTypes:byTask},signals,reviewRequired:true,modelWeightsUpdated:false,note:"การจัดกลุ่ม Feedback ไม่ใช่การพิสูจน์สาเหตุ"},200,id);}catch(e){console.error("quality_diagnostics_failed",id,safeError(e));return json({success:false,error:"QUALITY_DIAGNOSTICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
