@@ -2498,7 +2498,11 @@ export default {
       }
       if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
-      if (url.pathname === "/api/feedback/correction" && request.method === "POST") return handleFeedbackCorrection(request,env,requestId);
+      if (url.pathname === "/api/feedback/correction" && request.method === "POST") {
+        const identity = await authenticateCloudflareAccess(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleFeedbackCorrection(request,env,requestId);
+      }
       if (url.pathname === "/api/quality/evaluate" && request.method === "POST") {
         let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
         const message = String(body.message ?? "").trim();
