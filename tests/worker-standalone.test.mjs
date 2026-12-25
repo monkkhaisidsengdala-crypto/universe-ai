@@ -1313,6 +1313,30 @@ test("internal brain inherits the active engineering goal for a continuation", a
   assert.ok(body.reasoningWorkflow.semanticContext.actions.includes("modify"));
 });
 
+test("task progress rejects oversized streamed requests before D1 access", async () => {
+  const profileId="123e4567-e89b-42d3-a456-426614174000";
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const access=await createAccessTestContext(db,profileId);
+  const oversized=JSON.stringify({operation:"initialize",tasks:[]})+" ".repeat(256*1024);
+  const response=await worker.fetch(new Request("https://example.test/api/tasks/progress",{
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},body:oversized
+  }),access.env);
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("task progress rejects oversized declared content length", async () => {
+  const profileId="123e4567-e89b-42d3-a456-426614174000";
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const access=await createAccessTestContext(db,profileId);
+  const response=await worker.fetch(new Request("https://example.test/api/tasks/progress",{
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(256*1024+1),...access.headers},
+    body:JSON.stringify({operation:"initialize",tasks:[]})
+  }),access.env);
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("task progress API persists versioned task state and requires evidence to complete", async () => {
   const rows = new Map();
   const db = {
