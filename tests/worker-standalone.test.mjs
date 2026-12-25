@@ -2051,6 +2051,44 @@ test("task progress reads and writes remain isolated across concurrent Access pr
 });
 
 
+test("task progress rejects oversized snapshots without writing to D1", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174054";
+  const oversizedHistory = Array.from({ length: 500 }, (_, index) => ({
+    from: "todo", to: "todo", at: new Date(index * 1000).toISOString(),
+    evidence: "e".repeat(500), reason: "r".repeat(500)
+  }));
+  const existingTasks = [{
+    id: "task-1", title: "Large history", status: "todo", dependsOn: [],
+    evidence: [], history: oversizedHistory, blocker: null
+  }];
+  const stored = JSON.stringify(existingTasks);
+  assert.ok(new TextEncoder().encode(stored).byteLength > 256 * 1024);
+  let writes = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => ({ results: [{ tasks_json: stored, version: 7 }] }),
+            run: async () => { writes += 1; return { success: true, meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const response = await worker.fetch(new Request("https://example.test/api/tasks/progress", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ operation: "transition", taskId: "task-1", status: "in_progress", expectedVersion: 7 })
+  }), access.env);
+  const body = await response.json();
+  assert.equal(response.status, 413);
+  assert.equal(body.error, "TASK_PROGRESS_SNAPSHOT_TOO_LARGE");
+  assert.equal(writes, 0);
+});
+
+
 test("task progress rejects a concurrent same-profile write instead of overwriting newer state", async () => {
   const profileId = "123e4567-e89b-42d3-a456-426614174053";
   const rows = new Map();
