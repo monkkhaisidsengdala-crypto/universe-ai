@@ -2305,3 +2305,16 @@ test("public feedback rate limiter requires edge client IP when configured", asy
   assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
   assert.equal(writes,0);
 });
+
+
+test("configured but malformed public feedback rate limiter fails closed", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.12"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"RATE_LIMITER_MISCONFIGURED");
+  assert.equal(writes,0);
+});
