@@ -3293,6 +3293,9 @@ test("chat compares equivalent numeric units without false conflicts", async () 
     {label:"equivalent",left:"The cache limit is 2 MB.",right:"The cache limit is 2048 KB.",expected:0},
     {label:"bit-byte-equivalent",left:"The cache limit is 1 MB.",right:"The cache limit is 8 Mb.",expected:0},
     {label:"bit-byte-different",left:"The cache limit is 1 MB.",right:"The cache limit is 4 Mb.",expected:1},
+    {label:"byte-bit-equivalent",left:"The cache limit is 1 byte.",right:"The cache limit is 8 bits.",expected:0},
+    {label:"byte-bit-different",left:"The cache limit is 1 byte.",right:"The cache limit is 16 bits.",expected:1},
+    {label:"kilobyte-kilobit-equivalent",left:"The cache limit is 1 kB.",right:"The cache limit is 8 kb.",expected:0},
     {label:"different",left:"The cache limit is 2 MB.",right:"The cache limit is 3 MB.",expected:1}
   ];
   const originalPrepare = mockDb;
