@@ -2524,18 +2524,24 @@ function qualityPolarity(v){const x=String(v||"").toLowerCase();return{negative:
 // years are ignored so different publication dates do not masquerade as conflicts.
 function hasNumericContextConflict(left,right){
   const unitInfo = raw => {
-    const unit = String(raw || "").trim().toLowerCase().replace(/\s+/g, "");
+    const original = String(raw || "").trim().replace(/\s+/g, "");
+    const unit = original.toLowerCase();
+    const dataMatch = original.match(/^([kmgt])([bB])$/);
+    if (dataMatch) {
+      const power = {k:1,m:2,g:3,t:4}[dataMatch[1].toLowerCase()];
+      const isByte = dataMatch[2] === "B";
+      return {family:"data_bits",factor:1024**power*(isByte?8:1)};
+    }
     const aliases = {
-      bit:["bit","bits"],byte:["byte","bytes"],kb:["kb"],mb:["mb"],gb:["gb"],tb:["tb"],
+      bit:["bit","bits"],byte:["byte","bytes"],
       ms:["ms","millisecond","milliseconds"],second:["second","seconds","sec","secs"],
       minute:["minute","minutes","min","mins"],hour:["hour","hours","hr","hrs"],
       day:["day","days"],percent:["%","เปอร์เซ็นต์"]
     };
     for (const [dimension,names] of Object.entries(aliases)) {
       if (names.includes(unit)) {
-        const factors = {bit:1,byte:8,kb:8*1024,mb:8*1024**2,gb:8*1024**3,tb:8*1024**4,
-          ms:0.001,second:1,minute:60,hour:3600,day:86400,percent:0.01};
-        const family = ["bit","byte","kb","mb","gb","tb"].includes(dimension) ? "data_bits"
+        const factors = {bit:1,byte:8,ms:0.001,second:1,minute:60,hour:3600,day:86400,percent:0.01};
+        const family = ["bit","byte"].includes(dimension) ? "data_bits"
           : ["ms","second","minute","hour","day"].includes(dimension) ? "duration" : dimension;
         return {family, factor:factors[dimension]};
       }
