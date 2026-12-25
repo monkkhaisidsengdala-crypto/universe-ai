@@ -1792,6 +1792,28 @@ test("internal fallback actually includes retrieved personal memory in its respo
   assert.match(body.answer, /Cloudflare Worker และ D1/);
 });
 
+test("internal mode rejects oversized remember-that content without truncating or persisting it", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174055";
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...values) { return { run: async () => { inserts.push({sql,values}); return {success:true,meta:{changes:1}}; } }; } };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const remembered = "ข้อมูล".repeat(300);
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",
+    headers:{"Content-Type":"application/json",...access.headers},
+    body:JSON.stringify({mode:"internal",message:"จำไว้ว่า "+remembered})
+  }), access.env);
+  const body = await response.json();
+  assert.equal(inserts.length, 0);
+  assert.equal(body.memorySaved, false);
+  assert.equal(body.memoryStatus, "rejected");
+});
+
+
 test("internal mode persists explicit remember-that requests to the caller profile", async () => {
   const profileId = "123e4567-e89b-42d3-a456-426614174000";
   const remembered = "Universe AI ต้องแยกข้อมูลส่วนตัวตามโปรไฟล์";
