@@ -240,6 +240,32 @@ test("feedback correction requires a verified Cloudflare Access identity", async
   assert.equal(databaseCalled, false);
 });
 
+test("quality reflection requires verified Cloudflare Access before touching D1", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/quality/reflection", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Q", answer: "A", issue: "Issue" })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
+  assert.equal(databaseCalled, false);
+});
+
+test("learning proposals require verified Cloudflare Access before touching D1", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/learning/proposals", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Proposal", proposal: "A sufficiently detailed proposal for system improvement." })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
+  assert.equal(databaseCalled, false);
+});
+
 test("authenticated feedback correction enters pending human review without model training", async () => {
   let inserted = null;
   const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
