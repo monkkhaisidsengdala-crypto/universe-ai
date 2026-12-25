@@ -2516,7 +2516,24 @@ export default {
         const toolPlan = buildToolPlan(raw);
         return json({success:true,version:VERSION,workflow,toolPlan,requiresModelCall:false,executionEnabled:false},200,requestId);
       }
-      if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
+      if (url.pathname === "/api/feedback" && request.method === "POST") {
+        // Public ratings stay anonymous; throttle by the edge-observed client IP.
+        // Never trust a browser-supplied identity for public abuse controls.
+        if (env.FEEDBACK_RATE_LIMIT && typeof env.FEEDBACK_RATE_LIMIT.limit === "function") {
+          const actor = request.headers.get("cf-connecting-ip");
+          if (!actor) return json({success:false,error:"CLIENT_IP_UNAVAILABLE"},503,requestId);
+          let rateLimit;
+          try {
+            rateLimit = await env.FEEDBACK_RATE_LIMIT.limit({ key: "feedback:" + actor });
+          } catch {
+            return json({success:false,error:"RATE_LIMITER_UNAVAILABLE"},503,requestId);
+          }
+          if (!rateLimit || rateLimit.success !== true) {
+            return json({success:false,error:"FEEDBACK_RATE_LIMIT_EXCEEDED"},429,requestId,{"Retry-After":"60"});
+          }
+        }
+        return handleFeedback(request,env,requestId);
+      }
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
       if (url.pathname === "/api/feedback/correction" && request.method === "POST") {
         const identity = await authenticateCloudflareAccess(request, env);
