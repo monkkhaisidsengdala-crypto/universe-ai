@@ -2177,7 +2177,8 @@ async function handleChat(request, env, requestId) {
       signal: AbortSignal.timeout(25000)
     });
   } catch (error) {
-    console.error("gemini_fetch_failed", requestId, safeError(error));
+    // Network exception messages can contain internal details; log only the request identifier.
+    console.error("gemini_fetch_failed", requestId);
     return json({ success:false, error:"UPSTREAM_UNREACHABLE", message:"เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่" }, 502, requestId);
   }
 
