@@ -325,6 +325,7 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.match(promptText,/2048-bit/);
     assert.match(promptText,/1024-bit/);
     assert.match(promptText,/ต้องตรวจสอบโดยมนุษย์/);
+    assert.match(promptText,/ห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า/);
   } finally {
     globalThis.fetch = originalFetch;
   }
