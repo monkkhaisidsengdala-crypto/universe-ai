@@ -481,11 +481,26 @@ test("chat rejects overlong messages before calling Gemini", async () => {
   assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
 });
 
-test("knowledge submission rejects overlong content before truncation", async () => {
+test("knowledge intake requires verified Cloudflare Access before touching D1", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
+  for (const path of ["/api/learn", "/api/knowledge"]) {
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({title:"test",content:"A knowledge submission long enough to be valid."})
+    }), {DB:db});
+    assert.equal(response.status,401);
+    assert.equal((await response.json()).error,"ACCESS_TOKEN_REQUIRED");
+  }
+  assert.equal(databaseCalled,false);
+});
+
+test("authenticated knowledge submission rejects overlong content before truncation", async () => {
+  const access = await createAccessTestContext(mockDb(),"123e4567-e89b-42d3-a456-426614174093");
   const response = await worker.fetch(new Request("https://example.test/api/learn", {
-    method:"POST",headers:{"Content-Type":"application/json"},
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},
     body:JSON.stringify({title:"test",content:"x".repeat(12001)})
-  }), {DB:mockDb()});
+  }), access.env);
   assert.equal(response.status,413);
   assert.equal((await response.json()).error,"CONTENT_TOO_LONG");
 });
