@@ -823,7 +823,9 @@ function describeEvidence(items = []) {
   return items.map(item => {
     const createdAt = item.created_at || null;
     const timestamp = createdAt ? Date.parse(createdAt) : NaN;
-    const ageDays = Number.isFinite(timestamp) ? Math.max(0, Math.floor((now - timestamp) / 86400000)) : null;
+    const futureTimestamp = Number.isFinite(timestamp) && timestamp > now + 86400000;
+    const ageDays = Number.isFinite(timestamp) && !futureTimestamp
+      ? Math.floor((now - timestamp) / 86400000) : null;
     const freshness = ageDays === null ? "unknown"
       : ageDays > 365 ? "stale"
       : ageDays > 180 ? "aging" : "current";
@@ -840,6 +842,7 @@ function describeEvidence(items = []) {
       createdAt,
       ageDays,
       freshness,
+      freshnessReason: futureTimestamp ? "future_timestamp" : ageDays === null ? "missing_or_invalid_timestamp" : "timestamp_age",
       reliabilityNote: "ชนิด URL/ชื่อแหล่งที่มาและ HTTPS เป็นเพียง metadata ไม่ได้พิสูจน์ตัวตน ผู้เผยแพร่ หรือความถูกต้องของเนื้อหา"
     };
   });
@@ -856,6 +859,7 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
   const staleCount = sources.filter(item => item.freshness === "stale").length;
   const agingCount = sources.filter(item => item.freshness === "aging").length;
   const unknownFreshnessCount = sources.filter(item => item.freshness === "unknown").length;
+  const futureTimestampCount = sources.filter(item => item.freshnessReason === "future_timestamp").length;
   const status = conflicts.length ? "conflicting_context"
     : !sources.length ? "no_retrieved_knowledge"
     : missingSourceCount === sources.length ? "source_metadata_missing"
@@ -873,6 +877,7 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
     staleCount,
     agingCount,
     unknownFreshnessCount,
+    futureTimestampCount,
     confidenceIsMetadataOnly: true,
     independentlyVerified: false,
     note: "การประเมินนี้สรุปเฉพาะ metadata ของบริบทที่ดึงมา ไม่ได้ตรวจสอบความจริงของคำตอบหรือยืนยันความน่าเชื่อถือของแหล่งข้อมูล"
