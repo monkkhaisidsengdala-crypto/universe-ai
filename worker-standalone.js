@@ -2519,7 +2519,10 @@ export default {
       if (url.pathname === "/api/feedback" && request.method === "POST") {
         // Public ratings stay anonymous; throttle by the edge-observed client IP.
         // Never trust a browser-supplied identity for public abuse controls.
-        if (env.FEEDBACK_RATE_LIMIT && typeof env.FEEDBACK_RATE_LIMIT.limit === "function") {
+        if (env.FEEDBACK_RATE_LIMIT !== undefined && env.FEEDBACK_RATE_LIMIT !== null) {
+          if (typeof env.FEEDBACK_RATE_LIMIT.limit !== "function") {
+            return json({success:false,error:"RATE_LIMITER_MISCONFIGURED"},503,requestId);
+          }
           const actor = request.headers.get("cf-connecting-ip");
           if (!actor) return json({success:false,error:"CLIENT_IP_UNAVAILABLE"},503,requestId);
           let rateLimit;
