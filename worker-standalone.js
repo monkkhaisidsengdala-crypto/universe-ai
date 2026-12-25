@@ -1450,8 +1450,13 @@ async function handleTaskProgress(request, env, requestId, profileId) {
       if (!Array.isArray(tasks)) return json({success:false,error:"TASK_PROGRESS_DATA_INVALID"},500,requestId);
       return json({success:true,exists:true,version:Number(row.version)||1,updatedAt:row.updated_at,tasks,summary:summarizeProgress(tasks)},200,requestId);
     }
-    let body;
-    try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+    const parsedBody = await readBoundedJsonBody(request,CHAT_MAX_BODY_BYTES);
+    if (!parsedBody.success) {
+      const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+      return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 256 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+    }
+    const body = parsedBody.value;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
     const operation = String(body.operation || "");
     const currentResult = await env.DB.prepare(
       "SELECT tasks_json, version FROM " + table + " WHERE profile_id = ? LIMIT 1"
