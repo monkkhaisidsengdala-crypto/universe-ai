@@ -735,7 +735,9 @@ async function retrieveKnowledge(db, message) {
     const result = await db.prepare(
       "SELECT id,title,content,source,category,confidence,created_at FROM knowledge " +
       "WHERE status='approved' AND (" + where + ") " +
-      "ORDER BY confidence DESC LIMIT 8"
+      // Fetch a bounded candidate pool before relevance ranking. Sorting by
+      // confidence here can hide a directly relevant record behind weak matches.
+      "ORDER BY created_at DESC LIMIT 40"
     ).bind(...params).all();
     return result.results || [];
   };
