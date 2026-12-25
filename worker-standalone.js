@@ -1484,13 +1484,17 @@ async function handleTaskProgress(request, env, requestId, profileId) {
     }
     if (!result.valid) return json({success:false,error:"TASK_PROGRESS_VALIDATION_FAILED",message:result.reason,version},422,requestId);
     const nextTasks = result.tasks;
+    const serializedTasks = JSON.stringify(nextTasks);
+    if (new TextEncoder().encode(serializedTasks).byteLength > 256 * 1024) {
+      return json({success:false,error:"TASK_PROGRESS_SNAPSHOT_TOO_LARGE",message:"ข้อมูลความคืบหน้ามีขนาดเกินขีดจำกัด กรุณาลดประวัติงานก่อนบันทึก"},413,requestId);
+    }
     const nextVersion = version + 1;
     const updatedAt = new Date().toISOString();
     const write = await env.DB.prepare(
       "INSERT INTO " + table + " (profile_id,tasks_json,version,updated_at) VALUES (?,?,?,?) " +
       "ON CONFLICT(profile_id) DO UPDATE SET tasks_json=excluded.tasks_json, version=excluded.version, updated_at=excluded.updated_at " +
       "WHERE " + table + ".version = ?"
-    ).bind(profileId,JSON.stringify(nextTasks),nextVersion,updatedAt,version).run();
+    ).bind(profileId,serializedTasks,nextVersion,updatedAt,version).run();
     if (Number(write.meta?.changes) !== 1) {
       return json({success:false,error:"TASK_PROGRESS_VERSION_CONFLICT",message:"ข้อมูลถูกแก้ไขพร้อมกัน กรุณาโหลดข้อมูลล่าสุดแล้วลองใหม่"},409,requestId);
     }
