@@ -295,6 +295,57 @@ test("authenticated feedback correction rejects too-short corrected answers", as
   assert.equal(response.status, 400);
   assert.equal(body.error, "CORRECTION_TOO_SHORT");
 });
+test("authenticated knowledge write routes reject oversized streamed JSON before D1 access", async () => {
+  const cases=[
+    {path:"/api/learn",limit:32*1024,auth:"access"},
+    {path:"/api/feedback/correction",limit:16*1024,auth:"access"},
+    {path:"/api/learning/proposals",limit:8*1024,auth:"access"},
+    {path:"/api/quality/reflection",limit:16*1024,auth:"access"},
+    {path:"/api/knowledge/review",limit:16*1024,auth:"reviewer"},
+    {path:"/api/knowledge/versions/rollback",limit:4*1024,auth:"reviewer"}
+  ];
+  for(let i=0;i<cases.length;i++){
+    const item=cases[i],db={prepare(){throw new Error("D1 must not be accessed");}};
+    let env,headers={"Content-Type":"application/json"};
+    if(item.auth==="access"){
+      const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-4266141741"+String(i).padStart(2,"0"));
+      env=access.env;headers={...headers,...access.headers};
+    }else{
+      env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+      headers.Authorization="Bearer test-review-token-1234567890";
+    }
+    const oversized=JSON.stringify({operation:"test"})+" ".repeat(item.limit);
+    const response=await worker.fetch(new Request("https://example.test"+item.path,{method:"POST",headers,body:oversized}),env);
+    assert.equal(response.status,413,item.path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",item.path);
+  }
+});
+
+test("authenticated knowledge write routes reject oversized declared JSON before D1 access", async () => {
+  const cases=[
+    {path:"/api/learn",limit:32*1024,auth:"access"},
+    {path:"/api/feedback/correction",limit:16*1024,auth:"access"},
+    {path:"/api/learning/proposals",limit:8*1024,auth:"access"},
+    {path:"/api/quality/reflection",limit:16*1024,auth:"access"},
+    {path:"/api/knowledge/review",limit:16*1024,auth:"reviewer"},
+    {path:"/api/knowledge/versions/rollback",limit:4*1024,auth:"reviewer"}
+  ];
+  for(let i=0;i<cases.length;i++){
+    const item=cases[i],db={prepare(){throw new Error("D1 must not be accessed");}};
+    let env,headers={"Content-Type":"application/json","Content-Length":String(item.limit+1)};
+    if(item.auth==="access"){
+      const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-4266141742"+String(i).padStart(2,"0"));
+      env=access.env;headers={...headers,...access.headers};
+    }else{
+      env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+      headers.Authorization="Bearer test-review-token-1234567890";
+    }
+    const response=await worker.fetch(new Request("https://example.test"+item.path,{method:"POST",headers,body:JSON.stringify({operation:"test"})}),env);
+    assert.equal(response.status,413,item.path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",item.path);
+  }
+});
+
 test("knowledge review API is protected when reviewer token is not configured", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/knowledge/review"), { DB: {} });
   const body = await response.json();
