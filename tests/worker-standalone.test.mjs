@@ -26,7 +26,7 @@ test("authenticated knowledge intake records server-resolved submitter identity"
   for (const item of cases) {
     const response = await worker.fetch(new Request("https://example.test"+item.path,{
       method:"POST",
-      headers:{...Object.fromEntries(access.headers.entries()),"Content-Type":"application/json"},
+      headers:{...access.headers,"Content-Type":"application/json"},
       body:JSON.stringify({...item.body,profileId:browserProfileId})
     }),access.env);
     const body=await response.json();
