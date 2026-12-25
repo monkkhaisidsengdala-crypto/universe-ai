@@ -288,6 +288,48 @@ test("chat exposes task plan and transparent heuristic review", async () => {
 });
 
 
+
+test("chat reasoning surfaces conflicting approved knowledge instead of silently choosing one record", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const knowledge = [
+    {id:"knowledge-2048",title:"Gemini API key strength",content:"Use 2048-bit RSA keys for Gemini API verification.",source:"reviewed-source-a",confidence:0.95,created_at:"2026-12-20"},
+    {id:"knowledge-1024",title:"Gemini API key strength",content:"Use 1024-bit RSA keys for Gemini API verification.",source:"reviewed-source-b",confidence:0.99,created_at:"2026-12-21"}
+  ];
+  const baseDb = mockDb();
+  const db = {
+    prepare(sql) {
+      if (/FROM knowledge/i.test(sql)) {
+        return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+      }
+      return baseDb.prepare(sql);
+    }
+  };
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"พบข้อมูลสองชุดที่ขัดแย้งกัน จึงต้องตรวจสอบก่อนสรุป"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ Gemini API key strength"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    const promptText = geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,1);
+    assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
+    assert.match(promptText,/พบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
+    assert.match(promptText,/2048-bit/);
+    assert.match(promptText,/1024-bit/);
+    assert.match(promptText,/ต้องตรวจสอบโดยมนุษย์/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("latency-aware generation budget keeps simple requests compact", async () => {
   const originalFetch = globalThis.fetch;
   let maxOutputTokens = null;
