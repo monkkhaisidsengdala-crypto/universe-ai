@@ -1041,6 +1041,17 @@ test("quality diagnostics groups low-rated feedback into task types", async () =
   assert.equal(body.reviewRequired,true);
 });
 
+test("knowledge conflict scan does not confuse different subjects with opposite polarity", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"memory",title:"Universe AI capabilities",content:"Universe AI supports long-term memory."},
+    {id:"weights",title:"Universe AI capabilities",content:"Universe AI does not support automatic model-weight updates."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,0);
+});
+
 test("knowledge conflict scan separates mixed-polarity statements from confirmed polarity conflicts", async () => {
   const db={prepare(){return{all:async()=>({results:[
     {id:"mixed",title:"Universe AI memory support",content:"Universe AI supports long-term memory but does not support automatic model-weight updates."},
