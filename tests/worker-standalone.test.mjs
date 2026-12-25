@@ -2429,7 +2429,6 @@ test("chat rate limit rejects excess requests before calling Gemini", async () =
     method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.10"},
     body:JSON.stringify({message:"สวัสดี"})
   }), {
-    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB:mockDb(), GEMINI_API_KEY:"test-key",
     CHAT_RATE_LIMIT:{limit:async(input)=>{key=input.key;return {success:false};}}
   });
@@ -2445,7 +2444,6 @@ test("chat fails closed when configured rate limiter is unavailable", async () =
     method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.11"},
     body:JSON.stringify({message:"สวัสดี"})
   }), {
-    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB:mockDb(), GEMINI_API_KEY:"test-key",
     CHAT_RATE_LIMIT:{limit:async()=>{throw new Error("private limiter detail");}}
   });
