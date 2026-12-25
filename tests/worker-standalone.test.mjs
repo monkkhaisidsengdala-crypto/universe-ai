@@ -1797,7 +1797,15 @@ test("internal mode rejects oversized remember-that content without truncating o
   const inserts = [];
   const db = {
     prepare(sql) {
-      return { bind(...values) { return { run: async () => { inserts.push({sql,values}); return {success:true,meta:{changes:1}}; } }; } };
+      return {
+        bind(...values) {
+          return {
+            run: async () => { inserts.push({sql,values}); return {success:true,meta:{changes:1}}; },
+            all: async () => ({results:[]}),
+            first: async () => null
+          };
+        }
+      };
     }
   };
   const access = await createAccessTestContext(db, profileId);
