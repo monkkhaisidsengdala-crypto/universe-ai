@@ -3424,6 +3424,23 @@ test("chat distinguishes decimal SI and binary IEC data units when detecting con
 });
 
 
+
+test("Thai negative polarity markers do not also count as positive support", async () => {
+  const workerModule = await import("../worker-standalone.js");
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"thai-no-support",title:"การรองรับการซิงก์",content:"ระบบนี้ไม่รองรับการซิงก์ข้อมูล"},
+    {id:"thai-support",title:"การรองรับการซิงก์",content:"ระบบนี้รองรับการซิงก์ข้อมูล"}
+  ]})};}};
+  const response=await workerModule.default.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.conflicts[0].signals.polarityConflict,true);
+  assert.equal(body.conflicts[0].signals.polarityAmbiguous,false);
+  assert.equal(body.conflicts[0].requiresHumanReview,true);
+  assert.equal(body.autoResolved,false);
+});
+
 test("knowledge conflict scan detects Thai polarity opposites with matching claim context", async () => {
   const db={prepare(){return{all:async()=>({results:[
     {id:"thai-positive",title:"การสำรองข้อมูลอัตโนมัติ",content:"ระบบนี้รองรับการสำรองข้อมูลอัตโนมัติ"},
