@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import worker, { buildInternalBrainReply } from "../worker-standalone.js";
 import { fetchGitHubReadSnapshot } from "../github-read-adapter.js";
+import { createAccessTestContext } from "./helpers/cloudflare-access-test-context.mjs";
 
 function mockDb() {
   return {
@@ -74,9 +75,10 @@ test("memory API hides internal database errors from public responses", async ()
       };
     }
   };
+  const access = await createAccessTestContext(failingDb, "123e4567-e89b-42d3-a456-426614174000");
   const response = await worker.fetch(
-    new Request("https://example.test/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000"),
-    { DB: failingDb }
+    new Request("https://example.test/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000", { headers: access.headers }),
+    access.env
   );
   const body = await response.json();
   assert.equal(response.status, 500);
@@ -199,6 +201,7 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
     }
     return { bind() { return { all: async () => ({results:[]}) }; } };
   } };
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174000");
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, options) => {
     geminiPayload = JSON.parse(options.body);
@@ -208,9 +211,9 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
   };
   try {
     const response = await worker.fetch(new Request("https://example.test/api/chat", {
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:"Universe AI",profileId:"123e4567-e89b-42d3-a456-426614174000"})
-    }), {DB:db,GEMINI_API_KEY:"test-key"});
+      method:"POST",headers:{"Content-Type":"application/json", ...access.headers},
+      body:JSON.stringify({message:"Universe AI",profileId:"spoofed-browser-profile"})
+    }), {...access.env,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     const prompt = geminiPayload.contents.at(-1).parts[0].text;
     assert.equal(response.status,200);
@@ -400,15 +403,16 @@ test("context ranking excludes unrelated personal memories", async () => {
     ]})};}};
     return {bind() {return {all:async()=>({results:[]})};}};
   }};
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174000");
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({
     candidates:[{content:{parts:[{text:"Universe AI uses D1."}]}}]
   }),{status:200,headers:{"Content-Type":"application/json"}});
   try {
     const response = await worker.fetch(new Request("https://example.test/api/chat", {
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:"Universe AI knowledge database",profileId:"123e4567-e89b-42d3-a456-426614174000"})
-    }),{DB:db,GEMINI_API_KEY:"test-key"});
+      method:"POST",headers:{"Content-Type":"application/json", ...access.headers},
+      body:JSON.stringify({message:"Universe AI knowledge database",profileId:"spoofed-browser-profile"})
+    }),{...access.env,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
     assert.equal(body.version,"5.6.0");
@@ -1252,9 +1256,10 @@ test("task progress API persists versioned task state and requires evidence to c
     }
   };
   const profileId="123e4567-e89b-42d3-a456-426614174000";
-  const send = (method,body) => worker.fetch(new Request("https://example.test/api/tasks/progress?profileId="+profileId,{
-    method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})
-  }),{DB:db});
+  const access = await createAccessTestContext(db, profileId);
+  const send = (method,body) => worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=spoofed-profile",{
+    method,headers:{"Content-Type":"application/json", ...access.headers},...(body?{body:JSON.stringify(body)}:{})
+  }),access.env);
   let response=await send("POST",{operation:"initialize",tasks:[{id:"a",title:"Build API"}]});
   let body=await response.json();
   assert.equal(response.status,200);
@@ -1278,15 +1283,16 @@ test("task progress API persists versioned task state and requires evidence to c
 test("task progress API rejects stale writes and invalid profile identifiers", async () => {
   const profileId="123e4567-e89b-42d3-a456-426614174000";
   const db={prepare(){return {bind(){return {all:async()=>({results:[]}),run:async()=>({success:true})}}}}};
-  const stale=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId="+profileId,{
-    method:"POST",headers:{"Content-Type":"application/json"},
+  const access = await createAccessTestContext(db, profileId);
+  const stale=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=spoofed-profile",{
+    method:"POST",headers:{"Content-Type":"application/json", ...access.headers},
     body:JSON.stringify({operation:"initialize",tasks:[{id:"a",title:"A"}],expectedVersion:3})
-  }),{DB:db});
+  }),access.env);
   assert.equal(stale.status,409);
   assert.equal((await stale.json()).error,"TASK_PROGRESS_VERSION_CONFLICT");
   const invalid=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=bad"),{DB:db});
-  assert.equal(invalid.status,400);
-  assert.equal((await invalid.json()).error,"INVALID_PROFILE_ID");
+  assert.equal(invalid.status,401);
+  assert.equal((await invalid.json()).error,"ACCESS_TOKEN_REQUIRED");
 });
 
 
@@ -1768,11 +1774,12 @@ test("internal fallback actually includes retrieved personal memory in its respo
       };
     }
   };
+  const access = await createAccessTestContext(db, profileId);
   const response = await worker.fetch(new Request("https://example.test/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode: "internal", message: "Universe AI", profileId })
-  }), { DB: db });
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ mode: "internal", message: "Universe AI", profileId: "spoofed-profile" })
+  }), access.env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.mode, "internal");
@@ -1798,11 +1805,12 @@ test("internal mode persists explicit remember-that requests to the caller profi
       };
     }
   };
+  const access = await createAccessTestContext(db, profileId);
   const response = await worker.fetch(new Request("https://example.test/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode: "internal", message: "จำไว้ว่า " + remembered, profileId })
-  }), { DB: db });
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ mode: "internal", message: "จำไว้ว่า " + remembered, profileId: "spoofed-profile" })
+  }), access.env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.memorySaved, true);
