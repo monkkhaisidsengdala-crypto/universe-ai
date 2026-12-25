@@ -1066,6 +1066,24 @@ test("knowledge conflict scan separates mixed-polarity statements from confirmed
   assert.equal(body.autoResolved,false);
 });
 
+test("knowledge conflict scan reports when the result list is capped", async () => {
+  const rows=Array.from({length:8},(_,i)=>({
+    id:"claim-"+i,
+    title:"Universe AI long-term memory support",
+    content:i%2===0?"Universe AI supports long-term memory.":"Universe AI does not support long-term memory."
+  }));
+  const db={prepare(){return{all:async()=>({results:rows})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{
+    headers:{Authorization:"Bearer test-review-token-1234567890"}
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.scanned,8);
+  assert.equal(body.conflictCount,20);
+  assert.equal(body.truncated,true);
+  assert.equal(body.autoResolved,false);
+});
+
 test("knowledge conflict scan flags possible contradiction without auto-resolving", async () => {
   const db={prepare(sql){assert.match(sql,/status='approved'/);return{all:async()=>({results:[
     {id:"a",title:"Universe AI version",content:"Universe AI supports long term memory."},
