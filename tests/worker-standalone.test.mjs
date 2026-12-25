@@ -2883,3 +2883,29 @@ test("Gemini upstream errors return generic details and never log provider error
     console.error = originalConsoleError;
   }
 });
+
+
+test("Gemini network failures do not expose exception details in logs or responses", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  const sensitiveDetail = "sensitive-network-detail-test-value";
+  const logged = [];
+  globalThis.fetch = async () => { throw new Error(sensitiveDetail); };
+  console.error = (...args) => logged.push(args.map(String).join(" "));
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello" })
+    }), { GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "UPSTREAM_UNREACHABLE");
+    assert.equal(JSON.stringify(body).includes(sensitiveDetail), false);
+    assert.equal(logged.some(line => line.includes(sensitiveDetail)), false);
+    assert.ok(logged.some(line => line.includes("gemini_fetch_failed")));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});
