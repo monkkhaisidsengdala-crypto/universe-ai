@@ -289,6 +289,50 @@ test("chat exposes task plan and transparent heuristic review", async () => {
 
 
 
+test("chat relevance ranking can select relevant knowledge beyond the former confidence-only top eight", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const irrelevant = Array.from({length:10},(_,index)=>({
+    id:"weak-match-"+index,
+    title:"Gemini general notes",
+    content:"General Gemini notes with no API key rotation details.",
+    source:"reviewed-source",
+    confidence:0.99,
+    created_at:new Date(Date.now()-index*1000).toISOString()
+  }));
+  const relevant = {
+    id:"direct-match",
+    title:"Gemini API key rotation procedure",
+    content:"Rotate the Gemini API key immediately after suspected exposure and verify the replacement.",
+    source:"reviewed-source",
+    confidence:0.2,
+    created_at:new Date(Date.now()+1000).toISOString()
+  };
+  const knowledge=[...irrelevant,relevant];
+  const baseDb=mockDb();
+  const db={prepare(sql){
+    if(/FROM knowledge/i.test(sql)) return {bind(){return {all:async()=>({results:knowledge})};};}
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch=async(_url,options)=>{
+    geminiPayload=JSON.parse(options.body);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ควรหมุนเวียน API key เมื่อสงสัยว่ารั่วไหล"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Gemini API key rotation procedure"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    const promptText=geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.ok(body.knowledgeUsed>0);
+    assert.match(promptText,/Rotate the Gemini API key immediately after suspected exposure/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test("chat reasoning surfaces conflicting approved knowledge instead of silently choosing one record", async () => {
   const originalFetch = globalThis.fetch;
   let geminiPayload = null;
