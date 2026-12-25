@@ -110,6 +110,30 @@ test("health reports online only when D1 and Gemini are configured", async () =>
   assert.equal(body.modelProviderVerified, false);
 });
 
+test("health remains degraded when the D1 connectivity check fails", async () => {
+  const failingDb = {
+    prepare() {
+      return {
+        first: async () => { throw new Error("private D1 connection details"); }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/"), {
+    DB: failingDb,
+    GEMINI_API_KEY: "configured-test-key"
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "degraded");
+  assert.equal(body.readiness, "unverified");
+  assert.equal(body.database, "error");
+  assert.equal(body.databaseReady, false);
+  assert.equal(body.modelProviderConfigured, true);
+  assert.equal(body.modelProviderConnectivity, "not_checked");
+  assert.equal(body.modelProviderVerified, false);
+  assert.equal(JSON.stringify(body).includes("private D1 connection details"), false);
+});
+
 test("memory API hides internal database errors from public responses", async () => {
   const failingDb = {
     prepare() {
