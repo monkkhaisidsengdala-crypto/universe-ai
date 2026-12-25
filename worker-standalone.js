@@ -2141,10 +2141,10 @@ async function handleChat(request, env, requestId) {
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:memories.length,personalMemoryCount:personalMemories.length,historyCount:cognition.history.length});
   const contextIntelligence = buildContextIntelligence({knowledge:memories,personalMemories,history:cognition.history});
   const evidenceSources = describeEvidence(memories);
-  const evidenceAssessment = assessEvidenceContext(evidenceSources, knowledgeConflicts);
   // Surface contradictory approved records to the model instead of silently letting
   // confidence ranking choose one side. Conflict detection is heuristic and review-only.
   const knowledgeConflicts = detectKnowledgeConflicts(memories);
+  const evidenceAssessment = assessEvidenceContext(evidenceSources, knowledgeConflicts);
   const knowledgeConflictBlock = knowledgeConflicts.length
     ? "\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\n" +
       knowledgeConflicts.slice(0, 5).map((item, index) =>
