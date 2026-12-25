@@ -2514,10 +2514,18 @@ export default {
       }
       if (url.pathname === "/api/quality/diagnostics" && request.method === "GET") return handleQualityDiagnostics(env,requestId);
       if (url.pathname === "/api/quality/metrics" && request.method === "GET") return handleQualityMetrics(env,requestId);
-      if (url.pathname === "/api/quality/reflection" && request.method === "POST") return handleQualityReflection(request,env,requestId);
+      if (url.pathname === "/api/quality/reflection" && request.method === "POST") {
+        const identity = await authenticateCloudflareAccess(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleQualityReflection(request,env,requestId);
+      }
       if (url.pathname === "/api/knowledge/conflicts" && request.method === "GET") return handleKnowledgeConflicts(env,requestId);
       if (url.pathname === "/api/knowledge/duplicates" && request.method === "GET") return handleKnowledgeDuplicates(env,requestId);
-      if (url.pathname === "/api/learning/proposals" && request.method === "POST") return handleLearningProposal(request,env,requestId);
+      if (url.pathname === "/api/learning/proposals" && request.method === "POST") {
+        const identity = await authenticateCloudflareAccess(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleLearningProposal(request,env,requestId);
+      }
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
       console.error("worker_unhandled_error",requestId,safeError(error));
