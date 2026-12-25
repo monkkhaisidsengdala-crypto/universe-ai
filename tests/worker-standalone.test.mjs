@@ -77,6 +77,8 @@ test("health reports database availability and degraded internal fallback withou
   assert.equal(body.status, "degraded");
   assert.equal(body.modelProvider, "internal_fallback");
   assert.equal(body.modelProviderConfigured, false);
+  assert.equal(body.modelProviderConnectivity, "not_configured");
+  assert.equal(body.modelProviderVerified, false);
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
   assert.ok(body.features.includes("Context Intelligence"));
@@ -102,6 +104,8 @@ test("health reports online only when D1 and Gemini are configured", async () =>
   assert.equal(body.database, "connected");
   assert.equal(body.modelProvider, "gemini");
   assert.equal(body.modelProviderConfigured, true);
+  assert.equal(body.modelProviderConnectivity, "not_checked");
+  assert.equal(body.modelProviderVerified, false);
 });
 
 test("memory API hides internal database errors from public responses", async () => {
