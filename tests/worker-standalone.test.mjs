@@ -3290,7 +3290,9 @@ test("chat treats invalid and materially future knowledge timestamps as unknown 
 test("chat compares equivalent numeric units without false conflicts", async () => {
   const originalFetch = globalThis.fetch;
   const cases = [
-    {label:"equivalent",left:"The cache limit is 2 MB.",right:"The cache limit is 2048 KB.",expected:0},
+    {label:"equivalent-si",left:"The cache limit is 2 MB.",right:"The cache limit is 2000 kB.",expected:0},
+    {label:"equivalent-iec",left:"The cache limit is 2 MiB.",right:"The cache limit is 2048 KiB.",expected:0},
+    {label:"si-iec-different",left:"The cache limit is 2 MB.",right:"The cache limit is 2048 KiB.",expected:1},
     {label:"bit-byte-equivalent",left:"The cache limit is 1 MB.",right:"The cache limit is 8 Mb.",expected:0},
     {label:"bit-byte-different",left:"The cache limit is 1 MB.",right:"The cache limit is 4 Mb.",expected:1},
     {label:"byte-bit-equivalent",left:"The cache limit is 1 byte.",right:"The cache limit is 8 bits.",expected:0},
