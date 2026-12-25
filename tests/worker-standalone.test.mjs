@@ -227,13 +227,27 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
   }
 });
 
-test("feedback correction enters pending human review without model training", async () => {
-  let inserted = null;
-  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
+test("feedback correction requires a verified Cloudflare Access identity", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
   const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question: "Universe AI คืออะไร", correctedAnswer: "Universe AI เป็นผู้ช่วยที่ใช้ Gemini ร่วมกับระบบความจำและฐานความรู้ของตนเอง" })
   }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
+  assert.equal(databaseCalled, false);
+});
+
+test("authenticated feedback correction enters pending human review without model training", async () => {
+  let inserted = null;
+  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174088");
+  const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
+    method: "POST", headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ question: "Universe AI คืออะไร", correctedAnswer: "Universe AI เป็นผู้ช่วยที่ใช้ Gemini ร่วมกับระบบความจำและฐานความรู้ของตนเอง" })
+  }), access.env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.status, "pending_review");
@@ -244,12 +258,13 @@ test("feedback correction enters pending human review without model training", a
   assert.equal(inserted.values[6], "pending_review");
 });
 
-test("feedback correction rejects too-short corrected answers", async () => {
+test("authenticated feedback correction rejects too-short corrected answers", async () => {
   const db = { prepare() { throw new Error("database must not be called"); } };
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174089");
   const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", ...access.headers },
     body: JSON.stringify({ question: "test", correctedAnswer: "short" })
-  }), { DB: db });
+  }), access.env);
   const body = await response.json();
   assert.equal(response.status, 400);
   assert.equal(body.error, "CORRECTION_TOO_SHORT");
