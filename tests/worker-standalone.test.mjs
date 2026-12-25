@@ -321,6 +321,7 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.equal(response.status,200);
     assert.equal(body.knowledgeConflictCount,1);
     assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
+    assert.equal(body.knowledgeConflictSignals[0].requiresHumanReview,true);
     assert.match(promptText,/พบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
     assert.match(promptText,/2048-bit/);
     assert.match(promptText,/1024-bit/);
