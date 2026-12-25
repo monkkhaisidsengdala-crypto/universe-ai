@@ -100,7 +100,9 @@ test("health reports online only when D1 and Gemini are configured", async () =>
   });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(body.status, "online");
+  assert.equal(body.status, "degraded");
+  assert.equal(body.readiness, "unverified");
+  assert.equal(body.databaseReady, true);
   assert.equal(body.database, "connected");
   assert.equal(body.modelProvider, "gemini");
   assert.equal(body.modelProviderConfigured, true);
