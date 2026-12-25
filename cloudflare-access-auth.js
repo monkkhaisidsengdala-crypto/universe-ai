@@ -58,7 +58,7 @@ export async function authenticateCloudflareAccess(request, env, fetchImpl = fet
   if (!token) return { success: false, status: 401, error: "ACCESS_TOKEN_REQUIRED" };
 
   const teamDomain = configuredTeamDomain(env?.TEAM_DOMAIN);
-  const trustedFetch = typeof env?.ACCESS_JWKS_FETCH === "function" ? env.ACCESS_JWKS_FETCH : fetch;
+  const trustedFetch = typeof env?.ACCESS_JWKS_FETCH === "function" ? env.ACCESS_JWKS_FETCH : fetchImpl;
   const audience = typeof env?.POLICY_AUD === "string" ? env.POLICY_AUD.trim() : "";
   if (!teamDomain || !audience) {
     return { success: false, status: 503, error: "ACCESS_IDENTITY_NOT_CONFIGURED" };
