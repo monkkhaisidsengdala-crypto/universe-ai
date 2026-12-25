@@ -378,8 +378,11 @@ test("learning proposals require verified Cloudflare Access before touching D1",
 });
 
 test("authenticated feedback correction enters pending human review without model training", async () => {
-  let inserted = null;
-  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
+  const inserted = [];
+  const db = {
+    prepare(sql) { return { bind(...values) { return { run: async () => { inserted.push({ sql, values }); return { success: true, meta: { changes: 1 } }; } }; } }; },
+    async batch(statements) { return Promise.all(statements.map(statement => statement.run())); }
+  };
   const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174088");
   const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
     method: "POST", headers: { "Content-Type": "application/json", ...access.headers },
@@ -389,10 +392,14 @@ test("authenticated feedback correction enters pending human review without mode
   assert.equal(response.status, 200);
   assert.equal(body.status, "pending_review");
   assert.equal(body.modelWeightsUpdated, false);
-  assert.ok(inserted);
-  assert.match(inserted.sql, /INSERT INTO knowledge/);
-  assert.equal(inserted.values[5], 0.5);
-  assert.equal(inserted.values[6], "pending_review");
+  const knowledgeInsert = inserted.find(item => /INSERT INTO knowledge/.test(item.sql));
+  const auditInsert = inserted.find(item => /INSERT INTO knowledge_submission_audit/.test(item.sql));
+  assert.ok(knowledgeInsert);
+  assert.ok(auditInsert);
+  assert.equal(knowledgeInsert.values[5], 0.5);
+  assert.equal(knowledgeInsert.values[6], "pending_review");
+  assert.equal(auditInsert.values[1], "123e4567-e89b-42d3-a456-426614174088");
+  assert.equal(auditInsert.values[2], "feedback_correction");
 });
 
 test("authenticated feedback correction rejects too-short corrected answers", async () => {
@@ -797,7 +804,10 @@ test("knowledge conflict scan flags possible contradiction without auto-resolvin
 
 test("learning proposals are stored pending human approval", async () => {
   let values=null;
-  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const db={
+    prepare(sql){return{bind(...v){values=v;return{run:async()=>({success:true,meta:{changes:1}})};}};},
+    async batch(statements){return Promise.all(statements.map(statement=>statement.run()));}
+  };
   const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174090");
   const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
     method:"POST",headers:{"Content-Type":"application/json",...access.headers},
