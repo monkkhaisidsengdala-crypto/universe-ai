@@ -3250,3 +3250,38 @@ test("chat classifies evidence source metadata without treating HTTPS as verifie
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("chat treats invalid and materially future knowledge timestamps as unknown freshness", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [
+    {id:"future-record",title:"Timestamp anomaly guidance",content:"Record with a future timestamp.",source:"reviewed-source",confidence:0.9,created_at:new Date(Date.now()+10*86400000).toISOString()},
+    {id:"invalid-record",title:"Timestamp anomaly guidance",content:"Record with an invalid timestamp.",source:"reviewed-source",confidence:0.8,created_at:"not-a-date"}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"วันเวลาของข้อมูลบางรายการผิดปกติ จึงไม่ควรสรุปว่าเป็นข้อมูลปัจจุบัน"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Timestamp anomaly guidance"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.unknownFreshnessCount,2);
+    assert.equal(body.evidenceContextAssessment.futureTimestampCount,1);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    const byId = new Map(body.evidenceSources.map(item => [item.id,item]));
+    assert.equal(byId.get("future-record").freshness,"unknown");
+    assert.equal(byId.get("future-record").freshnessReason,"future_timestamp");
+    assert.equal(byId.get("invalid-record").freshness,"unknown");
+    assert.equal(byId.get("invalid-record").freshnessReason,"missing_or_invalid_timestamp");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
