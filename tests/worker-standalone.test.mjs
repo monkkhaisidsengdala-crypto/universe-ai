@@ -320,10 +320,10 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     const promptText = geminiPayload.contents.at(-1).parts[0].text;
     assert.equal(response.status,200);
     assert.equal(body.knowledgeConflictCount,1);
-    assert.equal(body.evidenceAssessment.status,"conflicting_context");
+    assert.equal(body.evidenceContextAssessment.status,"conflicting_context");
     assert.equal(body.evidenceAssessment.conflictCount,1);
     assert.equal(body.evidenceAssessment.confidenceIsMetadataOnly,true);
-    assert.equal(body.evidenceAssessment.independentlyVerified,false);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
     assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
     assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
     assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
@@ -356,9 +356,9 @@ test("chat explicitly marks missing retrieved knowledge as unverified", async ()
     const body = await response.json();
     const promptText = geminiPayload.contents.at(-1).parts[0].text;
     assert.equal(response.status,200);
-    assert.equal(body.evidenceAssessment.status,"no_retrieved_knowledge");
-    assert.equal(body.evidenceAssessment.evidenceCount,0);
-    assert.equal(body.evidenceAssessment.independentlyVerified,false);
+    assert.equal(body.evidenceContextAssessment.status,"no_retrieved_knowledge");
+    assert.equal(body.evidenceContextAssessment.evidenceCount,0);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
     assert.match(promptText,/ไม่พบความรู้ที่ตรงในฐานข้อมูลถาวร/);
     assert.match(promptText,/ห้ามสร้าง citation หรือแหล่งที่มาขึ้นเอง/);
   } finally {
