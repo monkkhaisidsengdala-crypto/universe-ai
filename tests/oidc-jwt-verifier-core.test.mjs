@@ -79,6 +79,26 @@ test("OIDC JWT verifier", async t => {
       issuer, audience, jwks, nowSeconds: now
     }), /SIGNING_KEY_NOT_FOUND/);
   });
+  await t.test("rejects malformed JWK key_ops declarations", async () => {
+    const signedToken = await token();
+    for (const keyOps of ["verify", [], ["sign"]]) {
+      const malformedJwks = {
+        keys: [{ ...jwks.keys[0], key_ops: keyOps }]
+      };
+      await assert.rejects(async () => verifyOidcJwt(signedToken, {
+        issuer, audience, jwks: malformedJwks, nowSeconds: now
+      }), /SIGNING_KEY_NOT_FOUND/);
+    }
+  });
+  await t.test("rejects non-signing JWK use and incompatible declared algorithm", async () => {
+    const signedToken = await token();
+    for (const overrides of [{ use: "enc" }, { alg: "PS256" }]) {
+      const invalidJwks = { keys: [{ ...jwks.keys[0], ...overrides }] };
+      await assert.rejects(async () => verifyOidcJwt(signedToken, {
+        issuer, audience, jwks: invalidJwks, nowSeconds: now
+      }), /SIGNING_KEY_NOT_FOUND/);
+    }
+  });
   await t.test("rejects missing subjects and missing verifier configuration", async () => {
     await assert.rejects(async () => verifyOidcJwt(await token({ sub: "" }), {
       issuer, audience, jwks, nowSeconds: now
