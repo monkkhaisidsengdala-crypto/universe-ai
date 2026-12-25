@@ -339,6 +339,35 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
 });
 
 
+test("chat does not flag different bare publication years as knowledge conflicts", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [
+    {id:"year-2025",title:"Universe AI release information",content:"The project release was announced in 2025.",source:"source-a",confidence:0.9,created_at:"2025-01-01"},
+    {id:"year-2026",title:"Universe AI release information",content:"The project release was announced in 2026.",source:"source-b",confidence:0.95,created_at:"2026-01-01"}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"ข้อมูลวันที่เผยแพร่แตกต่างกัน"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ Universe AI release information"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,0);
+    assert.equal(body.evidenceContextAssessment.status,"context_available_not_verified");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
 test("chat explicitly marks missing retrieved knowledge as unverified", async () => {
   const originalFetch = globalThis.fetch;
   let geminiPayload = null;
