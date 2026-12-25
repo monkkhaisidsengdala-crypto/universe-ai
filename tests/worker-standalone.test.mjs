@@ -311,7 +311,7 @@ test("chat relevance ranking can select relevant knowledge beyond the former con
   const knowledge=[...irrelevant,relevant];
   const baseDb=mockDb();
   const db={prepare(sql){
-    if(/FROM knowledge/i.test(sql)) return {bind(){return {all:async()=>({results:knowledge})};};}
+    if(/FROM knowledge/i.test(sql)) return {bind(){return {all:async()=>({results:knowledge})};}};
     return baseDb.prepare(sql);
   }};
   globalThis.fetch=async(_url,options)=>{
