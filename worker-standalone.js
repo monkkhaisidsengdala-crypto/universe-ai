@@ -2565,7 +2565,7 @@ function hasNumericContextConflict(left,right){
 }
 function polarityContextSimilarity(left,right){
   const strip=value=>normalize(String(value||"")
-    .replace(/\b(?:does not|do not|did not|not|never|cannot|can't|isn't|aren't|does|do|did|supports?|supported|supporting|true|false|ใช่|ไม่ใช่|ไม่มี|ไม่รองรับ|รองรับ)\b/gi," ")
+    .replace(/\b(?:does not|do not|did not|not|never|cannot|can't|isn't|aren't|does|do|did|supports?|supported|supporting|true|false)\b|(?:ไม่รองรับ|ไม่สนับสนุน|ไม่สามารถ|ไม่ใช่|ไม่มี|รองรับ|สนับสนุน|สามารถ|ใช่)/gi," ")
     .replace(/\b\d+(?:\.\d+)?\b/g," "));
   return similarityScore(strip(left),strip(right));
 }
