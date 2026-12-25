@@ -346,6 +346,22 @@ test("authenticated knowledge write routes reject oversized declared JSON before
   }
 });
 
+test("reviewer-only GET endpoints reject missing credentials before D1 access", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed without reviewer authorization");}};
+  const cases=[
+    {path:"/api/knowledge/review",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/versions?id=knowledge-1",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/versions/diff?id=knowledge-1&from=1&to=2",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/approvals?view=audit",env:{DB:db,APPROVAL_REVIEW_TOKEN:"test-approval-token-1234567890"}}
+  ];
+  for(const item of cases){
+    const response=await worker.fetch(new Request("https://example.test"+item.path),item.env);
+    assert.equal(response.status,401,item.path);
+    const body=await response.json();
+    assert.equal(body.error,"UNAUTHORIZED",item.path);
+  }
+});
+
 test("knowledge review API is protected when reviewer token is not configured", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/knowledge/review"), { DB: {} });
   const body = await response.json();
