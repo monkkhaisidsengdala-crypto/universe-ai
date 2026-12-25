@@ -809,10 +809,12 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
   const conflicts = Array.isArray(knowledgeConflicts) ? knowledgeConflicts : [];
   const missingSourceCount = sources.filter(item => !item.sourceProvided).length;
   const staleCount = sources.filter(item => item.freshness === "stale").length;
+  const agingCount = sources.filter(item => item.freshness === "aging").length;
   const unknownFreshnessCount = sources.filter(item => item.freshness === "unknown").length;
   const status = conflicts.length ? "conflicting_context"
     : !sources.length ? "no_retrieved_knowledge"
     : missingSourceCount === sources.length ? "source_metadata_missing"
+    : staleCount > 0 ? "stale_context"
     : "context_available_not_verified";
   return {
     status,
@@ -820,6 +822,7 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
     conflictCount: conflicts.length,
     missingSourceCount,
     staleCount,
+    agingCount,
     unknownFreshnessCount,
     confidenceIsMetadataOnly: true,
     independentlyVerified: false,
