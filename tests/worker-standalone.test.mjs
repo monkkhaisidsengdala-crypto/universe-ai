@@ -2268,3 +2268,40 @@ test("chat rate limit uses verified profile identity instead of client profileId
     assert.equal(key,"chat:123e4567-e89b-42d3-a456-426614174000");
   } finally {globalThis.fetch=originalFetch;}
 });
+
+
+test("public feedback rate limit rejects before any D1 write", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.10"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{limit:async ({key}) => { assert.equal(key,"feedback:203.0.113.10"); return {success:false}; }} });
+  assert.equal(response.status,429);
+  assert.equal(response.headers.get("Retry-After"),"60");
+  assert.equal(writes,0);
+});
+
+test("public feedback rate limiter failure fails closed before D1 write", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.11"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{limit:async () => { throw new Error("limiter unavailable"); }} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"RATE_LIMITER_UNAVAILABLE");
+  assert.equal(writes,0);
+});
+
+test("public feedback rate limiter requires edge client IP when configured", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{limit:async () => ({success:true})} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
+  assert.equal(writes,0);
+});
