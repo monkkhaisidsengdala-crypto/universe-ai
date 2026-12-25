@@ -4,7 +4,7 @@ const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedJwks = null;
 let cachedJwksFor = "";
 let cachedJwksAt = 0;
-let refreshInFlight = null;
+const refreshesInFlight = new Map();
 
 function configuredTeamDomain(value) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -23,9 +23,11 @@ async function loadAccessJwks(teamDomain, fetchImpl, forceRefresh = false) {
   const now = Date.now();
   if (!forceRefresh && cachedJwks && cachedJwksFor === teamDomain &&
       now - cachedJwksAt < JWKS_CACHE_TTL_MS) return cachedJwks;
-  if (!forceRefresh && refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = (async () => {
+  const existingRefresh = refreshesInFlight.get(teamDomain);
+  if (existingRefresh) return existingRefresh;
+
+  const refreshPromise = (async () => {
     const response = await fetchImpl(teamDomain + "/cdn-cgi/access/certs", {
       method: "GET",
       headers: { accept: "application/json" },
@@ -42,10 +44,13 @@ async function loadAccessJwks(teamDomain, fetchImpl, forceRefresh = false) {
     return value;
   })();
 
+  refreshesInFlight.set(teamDomain, refreshPromise);
   try {
-    return await refreshInFlight;
+    return await refreshPromise;
   } finally {
-    refreshInFlight = null;
+    if (refreshesInFlight.get(teamDomain) === refreshPromise) {
+      refreshesInFlight.delete(teamDomain);
+    }
   }
 }
 
