@@ -1,3 +1,44 @@
+
+test("authenticated knowledge intake records server-resolved submitter identity", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174060";
+  const browserProfileId = "123e4567-e89b-42d3-a456-426614174061";
+  const auditRows = [];
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { sql, args: [], bind(...args) { this.args=args; return this; } };
+    },
+    async batch(items) {
+      for (const item of items) statements.push({sql:item.sql,args:item.args});
+      const audit = items.find(item => /INSERT INTO knowledge_submission_audit/.test(item.sql));
+      assert.ok(audit, "submission and audit must be committed in one D1 batch");
+      auditRows.push({knowledgeId:audit.args[0],profileId:audit.args[1],type:audit.args[2]});
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const cases = [
+    {path:"/api/learn",body:{title:"Test knowledge",content:"This is a sufficiently long knowledge submission."},type:"knowledge_submission"},
+    {path:"/api/learning/proposals",body:{title:"Test proposal",proposal:"This proposal contains enough detail for review."},type:"learning_proposal"},
+    {path:"/api/quality/reflection",body:{question:"Test question",answer:"Test answer",issue:"Test issue"},type:"quality_reflection"},
+    {path:"/api/feedback/correction",body:{question:"Test question",correctedAnswer:"This is a sufficiently detailed corrected answer."},type:"feedback_correction"}
+  ];
+  for (const item of cases) {
+    const response = await worker.fetch(new Request("https://example.test"+item.path,{
+      method:"POST",
+      headers:{...Object.fromEntries(access.headers.entries()),"Content-Type":"application/json"},
+      body:JSON.stringify({...item.body,profileId:browserProfileId})
+    }),access.env);
+    const body=await response.json();
+    assert.equal(response.status,200,item.path+" should accept verified Access identity");
+    assert.equal(body.status,"pending_review");
+  }
+  assert.equal(auditRows.length,4);
+  assert.deepEqual(auditRows.map(row=>row.profileId),[profileId,profileId,profileId,profileId]);
+  assert.deepEqual(auditRows.map(row=>row.type),cases.map(item=>item.type));
+  assert.equal(statements.filter(item=>/INSERT INTO knowledge_submission_audit/.test(item.sql)).length,4);
+});
+
 import test from "node:test";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
