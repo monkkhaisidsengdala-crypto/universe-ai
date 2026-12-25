@@ -2289,6 +2289,28 @@ test("chat rate limit uses verified profile identity instead of client profileId
 });
 
 
+test("public feedback rejects oversized request bodies before D1 writes", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {meta:{changes:1}}; } }; } }; } };
+  const oversized = JSON.stringify({question:"q",answer:"a",rating:5,comment:"x".repeat(16 * 1024)});
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+  }), {DB:db});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+  assert.equal(writes,0);
+});
+
+test("public feedback rejects oversized declared content length", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Content-Length":String(16 * 1024 + 1)},
+    body:JSON.stringify({question:"q",answer:"a",rating:5,comment:"ok"})
+  }), {DB:{prepare(){throw new Error("D1 must not be accessed");}}});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("public feedback rate limit rejects before any D1 write", async () => {
   let writes = 0;
   const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
