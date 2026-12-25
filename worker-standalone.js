@@ -2118,6 +2118,19 @@ async function handleChat(request, env, requestId) {
   const adaptiveStrategy = buildAdaptiveStrategy({taskType:cognition.taskType,complexity:cognition.complexity,knowledgeCount:memories.length,personalMemoryCount:personalMemories.length,historyCount:cognition.history.length});
   const contextIntelligence = buildContextIntelligence({knowledge:memories,personalMemories,history:cognition.history});
   const evidenceSources = describeEvidence(memories);
+  // Surface contradictory approved records to the model instead of silently letting
+  // confidence ranking choose one side. Conflict detection is heuristic and review-only.
+  const knowledgeConflicts = detectKnowledgeConflicts(memories);
+  const knowledgeConflictBlock = knowledgeConflicts.length
+    ? "\n\\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\\n" +
+      knowledgeConflicts.slice(0, 5).map((item, index) =>
+        (index + 1) + ". หัวข้อ: " + text(item.first.title, 160) +
+        "\\nข้อมูล A: " + text(item.first.content, 500) +
+        "\\nข้อมูล B: " + text(item.second.content, 500) +
+        "\\nสัญญาณ: " + JSON.stringify(item.signals)
+      ).join("\\n") +
+      "\\nห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า ต้องแจ้งความขัดแย้ง แยกสิ่งที่ยืนยันได้ และระบุว่าต้องตรวจสอบโดยมนุษย์"
+    : "";
   const outputTokenBudget = selectOutputTokenBudget({ taskType:cognition.taskType, complexity:cognition.complexity });
   const skillInstructions = cognition.skillContext.instructions.join("\n");
   const personalMemoryBlock = personalMemories.length
@@ -2145,6 +2158,7 @@ async function handleChat(request, env, requestId) {
   const prompt = [
     "คำถามปัจจุบันของผู้ใช้:\n" + message,
     memoryBlock,
+    knowledgeConflictBlock,
     personalMemoryBlock,
     "\nประเภทงาน: " + cognition.taskType + " | ระดับการวิเคราะห์: " + cognition.complexity,
     "\nแผนดำเนินงาน: " + cognition.plan.join(" → "),
@@ -2260,6 +2274,8 @@ async function handleChat(request, env, requestId) {
   return json({
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
+    knowledgeConflictCount:knowledgeConflicts.length,
+    knowledgeConflictSignals:knowledgeConflicts.slice(0,5).map(item=>({firstTitle:text(item.first.title,160),secondTitle:text(item.second.title,160),signals:item.signals,requiresHumanReview:true})),
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
