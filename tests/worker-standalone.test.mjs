@@ -2758,15 +2758,24 @@ test("chat rejects declared oversized content length without reading JSON", asyn
   assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
 });
 
-test("knowledge submission audit is read-only and reviewer-only", async () => {
+test("knowledge submission audit requires Access and reviewer credentials and is read-only", async () => {
   const rows=[{knowledge_id:"knowledge-1",profile_id:"123e4567-e89b-42d3-a456-426614174060",submission_type:"knowledge_submission",submitted_at:"2026-12-25 16:00:00"}];
   let capturedSql="",capturedArgs=[];
   const db={prepare(sql){capturedSql=sql;return{bind(...args){capturedArgs=args;return this;},all:async()=>({results:rows}),first:async()=>rows[0]};}};
-  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
-  const denied=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit"),{DB:db,KNOWLEDGE_REVIEW_TOKEN:env.KNOWLEDGE_REVIEW_TOKEN});
+  const access=await createAccessTestContext(db,null);
+  const env={...access.env,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const noAccess=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  assert.equal(noAccess.status,401);
+  assert.equal((await noAccess.json()).error,"ACCESS_TOKEN_REQUIRED");
+
+  const denied=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:access.headers
+  }),env);
   assert.equal(denied.status,401);
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit?limit=500",{
-    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+    headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
   }),env);
   const body=await response.json();
   assert.equal(response.status,200);
@@ -2774,22 +2783,25 @@ test("knowledge submission audit is read-only and reviewer-only", async () => {
   assert.deepEqual(body.results,rows);
   assert.match(capturedSql,/FROM knowledge_submission_audit/);
   assert.deepEqual(capturedArgs,[100]);
-  const method=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{method:"POST",headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}}),env);
+  const method=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    method:"POST",headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
   assert.equal(method.status,405);
 });
 
-test("knowledge submission audit filters one knowledge ID with a bound read-only query", async () => {
+test("knowledge submission audit filters one knowledge ID with Access and a bound read-only query", async () => {
   const row={knowledge_id:"knowledge-exact",profile_id:"123e4567-e89b-42d3-a456-426614174060",submission_type:"feedback_correction",submitted_at:"2026-12-25 16:00:00"};
   let sql="",args=[];
   const db={prepare(value){sql=value;return{bind(...values){args=values;return this;},first:async()=>row};}};
-  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const access=await createAccessTestContext(db,null);
+  const env={...access.env,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit?knowledgeId=knowledge-exact",{
-    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+    headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
   }),env);
   const body=await response.json();
   assert.equal(response.status,200);
   assert.deepEqual(args,["knowledge-exact"]);
-  assert.match(sql,/WHERE knowledge_id = \? LIMIT 1/);
+  assert.match(sql,/WHERE knowledge_id = \\? LIMIT 1/);
   assert.deepEqual(body.results,[row]);
   assert.equal(body.readOnly,true);
 });
