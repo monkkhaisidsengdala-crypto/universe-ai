@@ -288,6 +288,228 @@ test("chat exposes task plan and transparent heuristic review", async () => {
 });
 
 
+
+test("chat relevance ranking can select relevant knowledge beyond the former confidence-only top eight", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const irrelevant = Array.from({length:10},(_,index)=>({
+    id:"weak-match-"+index,
+    title:"Gemini general notes",
+    content:"General Gemini notes with no API key rotation details.",
+    source:"reviewed-source",
+    confidence:0.99,
+    created_at:new Date(Date.now()-index*1000).toISOString()
+  }));
+  const relevant = {
+    id:"direct-match",
+    title:"Gemini API key rotation procedure",
+    content:"Rotate the Gemini API key immediately after suspected exposure and verify the replacement.",
+    source:"reviewed-source",
+    confidence:0.2,
+    created_at:new Date(Date.now()+1000).toISOString()
+  };
+  const knowledge=[...irrelevant,relevant];
+  const baseDb=mockDb();
+  const db={prepare(sql){
+    if(/FROM knowledge/i.test(sql)) return {bind(){return {all:async()=>({results:knowledge})};}};
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch=async(_url,options)=>{
+    geminiPayload=JSON.parse(options.body);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ควรหมุนเวียน API key เมื่อสงสัยว่ารั่วไหล"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Gemini API key rotation procedure"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    const promptText=geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.ok(body.knowledgeUsed>0);
+    assert.match(promptText,/Rotate the Gemini API key immediately after suspected exposure/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test("chat reasoning surfaces conflicting approved knowledge instead of silently choosing one record", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const knowledge = [
+    {id:"knowledge-2048",title:"Gemini API key strength",content:"Use 2048-bit RSA keys for Gemini API verification.",source:"reviewed-source-a",confidence:0.95,created_at:"2026-12-20"},
+    {id:"knowledge-1024",title:"Gemini API key strength",content:"Use 1024-bit RSA keys for Gemini API verification.",source:"reviewed-source-b",confidence:0.99,created_at:"2026-12-21"}
+  ];
+  const baseDb = mockDb();
+  const db = {
+    prepare(sql) {
+      if (/FROM knowledge/i.test(sql)) {
+        return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+      }
+      return baseDb.prepare(sql);
+    }
+  };
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"พบข้อมูลสองชุดที่ขัดแย้งกัน จึงต้องตรวจสอบก่อนสรุป"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ Gemini API key strength"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    const promptText = geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,1);
+    assert.equal(body.evidenceContextAssessment.status,"conflicting_context");
+    assert.equal(body.evidenceContextAssessment.conflictCount,1);
+    assert.equal(body.evidenceContextAssessment.confidenceIsMetadataOnly,true);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
+    assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
+    assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
+    assert.equal(body.knowledgeConflictSignals[0].requiresHumanReview,true);
+    assert.match(promptText,/พบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
+    assert.match(promptText,/2048-bit/);
+    assert.match(promptText,/1024-bit/);
+    assert.match(promptText,/ต้องตรวจสอบโดยมนุษย์/);
+    assert.match(promptText,/ห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat retrieval preserves a conflicting knowledge counterpart beyond the top five", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const knowledge = [
+    {id:"preferred-2048",title:"Gemini API key strength",content:"Use 2048-bit RSA keys for Gemini API verification.",source:"reviewed-a",confidence:0.99,created_at:"2026-12-20"},
+    ...Array.from({length:5},(_,index)=>({
+      id:"supporting-"+index,
+      title:"Gemini API key strength",
+      content:"Gemini API key strength guidance discusses verification practices without a key-size recommendation.",
+      source:"reviewed-support",
+      confidence:0.9-index*0.01,
+      created_at:"2026-12-21"
+    })),
+    {id:"conflicting-1024",title:"Gemini API key strength",content:"Use 1024-bit RSA keys for Gemini API verification.",source:"reviewed-b",confidence:0.1,created_at:"2026-12-22"}
+  ];
+  const baseDb=mockDb();
+  const db={prepare(sql){
+    if(/FROM knowledge/i.test(sql)) return {bind(){return {all:async()=>({results:knowledge})};}};
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch=async(_url,options)=>{
+    geminiPayload=JSON.parse(options.body);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"พบข้อมูลที่อาจขัดแย้งกัน"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ Gemini API key strength"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    const promptText=geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,1);
+    assert.match(promptText,/2048-bit/);
+    assert.match(promptText,/1024-bit/);
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test("chat does not flag different bare publication years as knowledge conflicts", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [
+    {id:"year-2025",title:"Universe AI release information",content:"The project release was announced in 2025.",source:"source-a",confidence:0.9,created_at:new Date().toISOString()},
+    {id:"year-2026",title:"Universe AI release information",content:"The project release was announced in 2026.",source:"source-b",confidence:0.95,created_at:new Date().toISOString()}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"ข้อมูลวันที่เผยแพร่แตกต่างกัน"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ Universe AI release information"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,0);
+    assert.equal(body.evidenceContextAssessment.status,"context_available_not_verified");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat flags stale retrieved knowledge and reports aging context separately", async () => {
+  const originalFetch = globalThis.fetch;
+  const now = Date.now();
+  const knowledge = [
+    {id:"stale-knowledge",title:"Historical system guidance",content:"Historical guidance retained for reference.",source:"internal-review",confidence:0.9,created_at:new Date(now-400*86400000).toISOString()},
+    {id:"aging-knowledge",title:"Older system guidance",content:"Older guidance retained for comparison.",source:"internal-review",confidence:0.8,created_at:new Date(now-200*86400000).toISOString()}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"พบข้อมูลเก่าที่ควรตรวจสอบก่อนนำมาใช้อ้างอิง"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Historical system guidance"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.status,"stale_context");
+    assert.equal(body.evidenceContextAssessment.staleCount,1);
+    assert.equal(body.evidenceContextAssessment.agingCount,1);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("chat explicitly marks missing retrieved knowledge as unverified", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"ยังไม่มีข้อมูลจากคลังความรู้ที่เพียงพอสำหรับยืนยัน"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"ข้อมูลที่ยืนยันได้เกี่ยวกับเรื่องนี้คืออะไร"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    const promptText = geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.status,"no_retrieved_knowledge");
+    assert.equal(body.evidenceContextAssessment.evidenceCount,0);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    assert.match(promptText,/ไม่พบความรู้ที่ตรงในฐานข้อมูลถาวร/);
+    assert.match(promptText,/ห้ามสร้าง citation หรือแหล่งที่มาขึ้นเอง/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("latency-aware generation budget keeps simple requests compact", async () => {
   const originalFetch = globalThis.fetch;
   let maxOutputTokens = null;
@@ -817,6 +1039,49 @@ test("quality diagnostics groups low-rated feedback into task types", async () =
   assert.equal(body.diagnostics.lowRatingCount,2);
   assert.equal(body.diagnostics.lowRatingTaskTypes.engineering,1);
   assert.equal(body.reviewRequired,true);
+});
+
+test("knowledge conflict scan does not confuse different subjects with opposite polarity", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"memory",title:"Universe AI capabilities",content:"Universe AI supports long-term memory."},
+    {id:"weights",title:"Universe AI capabilities",content:"Universe AI does not support automatic model-weight updates."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,0);
+});
+
+test("knowledge conflict scan separates mixed-polarity statements from confirmed polarity conflicts", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"mixed",title:"Universe AI memory support",content:"Universe AI supports long-term memory but does not support automatic model-weight updates."},
+    {id:"positive",title:"Universe AI memory support",content:"Universe AI supports long-term memory."},
+    {id:"negative",title:"Universe AI memory support",content:"Universe AI does not support long-term memory."}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.ok(body.conflicts.some(item=>item.status==="ambiguous_polarity"&&item.signals.polarityAmbiguous===true));
+  assert.ok(body.conflicts.some(item=>item.status==="possible_conflict"&&item.signals.polarityConflict===true));
+  assert.equal(body.autoResolved,false);
+});
+
+test("knowledge conflict scan reports when the result list is capped", async () => {
+  const rows=Array.from({length:10},(_,i)=>({
+    id:"claim-"+i,
+    title:"Universe AI long-term memory support",
+    content:i%2===0?"Universe AI supports long-term memory.":"Universe AI does not support long-term memory."
+  }));
+  const db={prepare(){return{all:async()=>({results:rows})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{
+    headers:{Authorization:"Bearer test-review-token-1234567890"}
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.scanned,10);
+  assert.equal(body.conflictCount,20);
+  assert.equal(body.truncated,true);
+  assert.equal(body.autoResolved,false);
 });
 
 test("knowledge conflict scan flags possible contradiction without auto-resolving", async () => {
@@ -2985,4 +3250,207 @@ test("Gemini HTTP failures are classified before attempting to parse provider bo
     globalThis.fetch=originalFetch;
     console.error=originalConsoleError;
   }
+});
+
+
+test("chat classifies evidence source metadata without treating HTTPS as verified trust", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [
+    {id:"source-https",title:"Source metadata guidance",content:"Evidence record with a secure URL source.",source:"https://docs.example.org/guide",confidence:0.9,created_at:new Date().toISOString()},
+    {id:"source-http",title:"Source metadata guidance",content:"Evidence record with an insecure URL source.",source:"http://legacy.example.org/guide",confidence:0.8,created_at:new Date().toISOString()},
+    {id:"source-label",title:"Source metadata guidance",content:"Evidence record with a named internal source.",source:"internal-review",confidence:0.7,created_at:new Date().toISOString()},
+    {id:"source-missing",title:"Source metadata guidance",content:"Evidence record with no source.",source:"",confidence:0.6,created_at:new Date().toISOString()}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } }
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"แสดง metadata ของแหล่งข้อมูลโดยไม่สรุปว่าเชื่อถือได้"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Source metadata guidance"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.sourceUrlCount,2);
+    assert.equal(body.evidenceContextAssessment.secureUrlCount,1);
+    assert.equal(body.evidenceContextAssessment.nonSecureUrlCount,1);
+    assert.equal(body.evidenceContextAssessment.labelOnlyCount,1);
+    assert.equal(body.evidenceContextAssessment.missingSourceCount,1);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    const byId = new Map(body.evidenceSources.map(item => [item.id,item]));
+    assert.equal(byId.get("source-https").sourceMetadataStatus,"https_url");
+    assert.equal(byId.get("source-https").sourceHost,"docs.example.org");
+    assert.equal(byId.get("source-http").sourceMetadataStatus,"non_https_url");
+    assert.equal(byId.get("source-label").sourceMetadataStatus,"label_only");
+    assert.equal(byId.get("source-missing").sourceMetadataStatus,"missing");
+    assert.match(byId.get("source-https").reliabilityNote,/ไม่ได้พิสูจน์/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat treats invalid and materially future knowledge timestamps as unknown freshness", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [
+    {id:"future-record",title:"Timestamp anomaly guidance",content:"Record with a future timestamp.",source:"reviewed-source",confidence:0.9,created_at:new Date(Date.now()+10*86400000).toISOString()},
+    {id:"invalid-record",title:"Timestamp anomaly guidance",content:"Record with an invalid timestamp.",source:"reviewed-source",confidence:0.8,created_at:"not-a-date"}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"วันเวลาของข้อมูลบางรายการผิดปกติ จึงไม่ควรสรุปว่าเป็นข้อมูลปัจจุบัน"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Timestamp anomaly guidance"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.unknownFreshnessCount,2);
+    assert.equal(body.evidenceContextAssessment.futureTimestampCount,1);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    const byId = new Map(body.evidenceSources.map(item => [item.id,item]));
+    assert.equal(byId.get("future-record").freshness,"unknown");
+    assert.equal(byId.get("future-record").freshnessReason,"future_timestamp");
+    assert.equal(byId.get("invalid-record").freshness,"unknown");
+    assert.equal(byId.get("invalid-record").freshnessReason,"missing_or_invalid_timestamp");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("chat compares equivalent numeric units without false conflicts", async () => {
+  const originalFetch = globalThis.fetch;
+  const cases = [
+    {label:"equivalent-si",left:"The cache limit is 2 MB.",right:"The cache limit is 2000 kB.",expected:0},
+    {label:"equivalent-iec",left:"The cache limit is 2 MiB.",right:"The cache limit is 2048 KiB.",expected:0},
+    {label:"si-iec-different",left:"The cache limit is 2 MB.",right:"The cache limit is 2048 KiB.",expected:1},
+    {label:"bit-byte-equivalent",left:"The cache limit is 1 MB.",right:"The cache limit is 8 Mb.",expected:0},
+    {label:"bit-byte-different",left:"The cache limit is 1 MB.",right:"The cache limit is 4 Mb.",expected:1},
+    {label:"byte-bit-equivalent",left:"The cache limit is 1 byte.",right:"The cache limit is 8 bits.",expected:0},
+    {label:"byte-bit-different",left:"The cache limit is 1 byte.",right:"The cache limit is 16 bits.",expected:1},
+    {label:"kilobyte-kilobit-equivalent",left:"The cache limit is 1 kB.",right:"The cache limit is 8 kb.",expected:0},
+    {label:"different",left:"The cache limit is 2 MB.",right:"The cache limit is 3 MB.",expected:1}
+  ];
+  const originalPrepare = mockDb;
+  for (const item of cases) {
+    const knowledge = [
+      {id:"left-"+item.label,title:"Cache size limit",content:item.left,source:"reviewed-a",confidence:0.9,created_at:new Date().toISOString()},
+      {id:"right-"+item.label,title:"Cache size limit",content:item.right,source:"reviewed-b",confidence:0.9,created_at:new Date().toISOString()}
+    ];
+    const baseDb = originalPrepare();
+    const db = { prepare(sql) {
+      if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+      return baseDb.prepare(sql);
+    }};
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"ตรวจสอบความแตกต่างของขนาด cache"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+    try {
+      const response = await worker.fetch(new Request("https://example.test/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({message:"Cache size limit"})
+      }),{DB:db,GEMINI_API_KEY:"test-key"});
+      const body = await response.json();
+      assert.equal(response.status,200);
+      assert.equal(body.knowledgeConflictCount,item.expected,item.label);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
+
+
+test("chat distinguishes decimal SI and binary IEC data units when detecting conflicts", async () => {
+  const originalFetch = globalThis.fetch;
+  const cases = [
+    {
+      first: "A transfer rate is 1 kB per second.",
+      second: "A transfer rate is 1000 bytes per second.",
+      expected: 0
+    },
+    {
+      first: "A transfer rate is 1 KiB per second.",
+      second: "A transfer rate is 1024 bytes per second.",
+      expected: 0
+    },
+    {
+      first: "A transfer rate is 1 kB per second.",
+      second: "A transfer rate is 1024 bytes per second.",
+      expected: 1
+    },
+    {
+      first: "A transfer rate is 1 KiB per second.",
+      second: "A transfer rate is 1000 bytes per second.",
+      expected: 1
+    }
+  ];
+  try {
+    for (const [index, item] of cases.entries()) {
+      const knowledge = [
+        {id:"unit-a-"+index,title:"Transfer rate guidance",content:item.first,source:"reviewed-a",confidence:0.9,created_at:new Date().toISOString()},
+        {id:"unit-b-"+index,title:"Transfer rate guidance",content:item.second,source:"reviewed-b",confidence:0.9,created_at:new Date().toISOString()}
+      ];
+      const baseDb = mockDb();
+      const db = { prepare(sql) {
+        if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+        return baseDb.prepare(sql);
+      }};
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        candidates:[{content:{parts:[{text:"ตรวจสอบหน่วยข้อมูลแล้ว"}]}}]
+      }),{status:200,headers:{"Content-Type":"application/json"}});
+      const response = await worker.fetch(new Request("https://example.test/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({message:"วิเคราะห์ Transfer rate guidance"})
+      }),{DB:db,GEMINI_API_KEY:"test-key"});
+      const body = await response.json();
+      assert.equal(response.status,200);
+      assert.equal(body.knowledgeConflictCount,item.expected, item.first+" vs "+item.second);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+
+test("Thai negative polarity markers do not also count as positive support", async () => {
+  const workerModule = await import("../worker-standalone.js");
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"thai-no-support",title:"การรองรับการซิงก์",content:"ระบบนี้ไม่รองรับการซิงก์ข้อมูล"},
+    {id:"thai-support",title:"การรองรับการซิงก์",content:"ระบบนี้รองรับการซิงก์ข้อมูล"}
+  ]})};}};
+  const response=await workerModule.default.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.conflicts[0].signals.polarityConflict,true);
+  assert.equal(body.conflicts[0].signals.polarityAmbiguous,false);
+  assert.equal(body.conflicts[0].requiresHumanReview,true);
+  assert.equal(body.autoResolved,false);
+});
+
+test("knowledge conflict scan detects Thai polarity opposites with matching claim context", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"thai-positive",title:"การสำรองข้อมูลอัตโนมัติ",content:"ระบบนี้รองรับการสำรองข้อมูลอัตโนมัติ"},
+    {id:"thai-negative",title:"การสำรองข้อมูลอัตโนมัติ",content:"ระบบนี้ไม่รองรับการสำรองข้อมูลอัตโนมัติ"}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.conflicts[0].signals.polarityConflict,true);
+  assert.equal(body.conflicts[0].requiresHumanReview,true);
+  assert.equal(body.autoResolved,false);
 });
