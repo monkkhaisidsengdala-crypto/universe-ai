@@ -321,8 +321,8 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.equal(response.status,200);
     assert.equal(body.knowledgeConflictCount,1);
     assert.equal(body.evidenceContextAssessment.status,"conflicting_context");
-    assert.equal(body.evidenceAssessment.conflictCount,1);
-    assert.equal(body.evidenceAssessment.confidenceIsMetadataOnly,true);
+    assert.equal(body.evidenceContextAssessment.conflictCount,1);
+    assert.equal(body.evidenceContextAssessment.confidenceIsMetadataOnly,true);
     assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
     assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
     assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
