@@ -87,6 +87,45 @@ test("memory API hides internal database errors from public responses", async ()
   assert.equal(JSON.stringify(body).includes("private database connection string"), false);
 });
 
+
+test("memory API isolates records by verified Access identity and ignores browser profile selectors", async () => {
+  const profileA = "123e4567-e89b-42d3-a456-426614174040";
+  const profileB = "123e4567-e89b-42d3-a456-426614174041";
+  const queries = [];
+  const records = new Map([
+    [profileA, [{ id: "memory-a", content: "private record A", created_at: "2026-12-25T00:00:00Z" }]],
+    [profileB, [{ id: "memory-b", content: "private record B", created_at: "2026-12-25T00:01:00Z" }]]
+  ]);
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /FROM user_memories/i);
+      return { bind(profileId) {
+        queries.push(profileId);
+        return { all: async () => ({ results: records.get(profileId) || [] }) };
+      } };
+    }
+  };
+  const accessA = await createAccessTestContext(db, profileA);
+  const accessB = await createAccessTestContext(db, profileB);
+  const responseA = await worker.fetch(new Request(
+    "https://example.test/api/memory?profileId=" + profileB,
+    { headers: accessA.headers }
+  ), accessA.env);
+  const responseB = await worker.fetch(new Request(
+    "https://example.test/api/memory?profileId=" + profileA,
+    { headers: accessB.headers }
+  ), accessB.env);
+  const bodyA = await responseA.json();
+  const bodyB = await responseB.json();
+  assert.equal(responseA.status, 200);
+  assert.equal(responseB.status, 200);
+  assert.deepEqual(queries, [profileA, profileB]);
+  assert.equal(bodyA.memories[0].id, "memory-a");
+  assert.equal(bodyB.memories[0].id, "memory-b");
+  assert.doesNotMatch(JSON.stringify(bodyA), /private record B|memory-b/);
+  assert.doesNotMatch(JSON.stringify(bodyB), /private record A|memory-a/);
+});
+
 test("feedback summary returns aggregate-only diagnostics", async () => {
   const response = await worker.fetch(
     new Request("https://example.test/api/feedback/summary"),
