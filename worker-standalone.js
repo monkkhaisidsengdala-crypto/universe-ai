@@ -1510,9 +1510,16 @@ async function handleTaskProgress(request, env, requestId, profileId) {
 
 
 
+const SAFE_CODE_REVIEW_MAX_BODY_BYTES = 1024 * 1024;
+
 async function handleSafeCodeReview(request,requestId) {
-  let body;
-  try { body=await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody = await readBoundedJsonBody(request,SAFE_CODE_REVIEW_MAX_BODY_BYTES);
+  if (!parsedBody.success) {
+    const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 1 MiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
   const patch=typeof body.patch==="string"?body.patch:"";
   if(patch.length>24000)return json({success:false,error:"PATCH_TOO_LARGE"},413,requestId);
   const sources=Array.isArray(body.sources)?body.sources:[];
