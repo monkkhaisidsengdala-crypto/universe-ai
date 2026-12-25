@@ -2144,7 +2144,7 @@ async function handleChat(request, env, requestId) {
   // Surface contradictory approved records to the model instead of silently letting
   // confidence ranking choose one side. Conflict detection is heuristic and review-only.
   const knowledgeConflicts = detectKnowledgeConflicts(memories);
-  const evidenceAssessment = assessEvidenceContext(evidenceSources, knowledgeConflicts);
+  const evidenceContextAssessment = assessEvidenceContext(evidenceSources, knowledgeConflicts);
   const knowledgeConflictBlock = knowledgeConflicts.length
     ? "\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\n" +
       knowledgeConflicts.slice(0, 5).map((item, index) =>
@@ -2190,7 +2190,7 @@ async function handleChat(request, env, requestId) {
     "\nContext Intelligence: " + JSON.stringify(contextIntelligence) + " | คะแนนความเกี่ยวข้องไม่ใช่การรับรองความจริง",
     "\nมาตรการป้องกัน: " + adaptiveStrategy.safeguards.join(" | "),
     "\nแหล่งหลักฐานและความสดใหม่: " + JSON.stringify(evidenceSources) + " | ข้อมูลเก่า/ไม่ทราบวันที่ต้องแจ้งข้อจำกัด และห้ามแต่งที่มา",
-    "\nผลประเมินบริบทหลักฐาน: " + JSON.stringify(evidenceAssessment) + " | ใช้เป็นสัญญาณ metadata เท่านั้น ห้ามอ้างว่าเป็นการตรวจสอบข้อเท็จจริง",
+    "\nผลประเมินบริบทหลักฐาน: " + JSON.stringify(evidenceContextAssessment) + " | ใช้เป็นสัญญาณ metadata เท่านั้น ห้ามอ้างว่าเป็นการตรวจสอบข้อเท็จจริง",
     "\nหากหลักฐานไม่พอ ให้ตอบอย่างตรงไปตรงมาว่าอะไรทราบ อะไรอนุมาน และอะไรยังยืนยันไม่ได้ อย่าสร้าง citation หรือแหล่งที่มาขึ้นเอง",
     commitCiEvidence ? "\\nผลตรวจ CI จาก GitHub Actions สำหรับ Commit ที่ผู้ใช้ระบุ: " + JSON.stringify(commitCiEvidence) + " | ใช้สถานะจาก assessment เท่านั้น ห้ามเรียก unavailable ว่าผ่าน และต้องระบุว่าไม่ใช่การรับรองความปลอดภัย" : "",
     "\nประเมินคำตอบโดยอ้างเฉพาะหลักฐานที่ให้มา หากไม่มีหลักฐานรองรับให้บอกว่าไม่พบ ห้ามใช้คะแนน confidence เป็นการรับรองความจริง.",
