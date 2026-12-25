@@ -925,7 +925,8 @@ test("chat retrieves only approved knowledge and supplies its source to the mode
 
 test("knowledge conflict scan excludes pending records and never auto-resolves approved conflicts", async () => {
   let query = "";
-  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts", { headers: { Authorization: "Bearer test-review-token-1234567890" } }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB: {
       prepare(sql) {
         query = sql;
@@ -948,7 +949,8 @@ test("knowledge conflict scan excludes pending records and never auto-resolves a
 });
 
 test("knowledge conflict scan returns no conflict for same-polarity facts", async () => {
-  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts", { headers: { Authorization: "Bearer test-review-token-1234567890" } }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB: {
       prepare() {
         return { all: async () => ({ results: [
@@ -966,7 +968,8 @@ test("knowledge conflict scan returns no conflict for same-polarity facts", asyn
 });
 
 test("knowledge conflict scan fails closed when D1 is unavailable", async () => {
-  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts", { headers: { Authorization: "Bearer test-review-token-1234567890" } }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB: { prepare() { throw new Error("private database detail"); } }
   });
   const body = await response.json();
@@ -1042,14 +1045,14 @@ test("knowledge duplicate scan does not flag shared titles with different conten
     {id:"a",title:"Universe AI version",content:"The API supports memory retrieval."},
     {id:"b",title:"Universe AI version",content:"The API does not support image generation."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates", { headers: { Authorization: "Bearer test-review-token-1234567890" } }),{DB:db});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.duplicateCount,0);
 });
 
 test("knowledge duplicate scan fails closed when database is unavailable", async () => {
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates", { headers: { Authorization: "Bearer test-review-token-1234567890" } }),{KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,500);
   assert.equal(body.error,"DATABASE_UNAVAILABLE");
@@ -2426,6 +2429,7 @@ test("chat rate limit rejects excess requests before calling Gemini", async () =
     method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.10"},
     body:JSON.stringify({message:"สวัสดี"})
   }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB:mockDb(), GEMINI_API_KEY:"test-key",
     CHAT_RATE_LIMIT:{limit:async(input)=>{key=input.key;return {success:false};}}
   });
@@ -2441,6 +2445,7 @@ test("chat fails closed when configured rate limiter is unavailable", async () =
     method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.11"},
     body:JSON.stringify({message:"สวัสดี"})
   }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB:mockDb(), GEMINI_API_KEY:"test-key",
     CHAT_RATE_LIMIT:{limit:async()=>{throw new Error("private limiter detail");}}
   });
