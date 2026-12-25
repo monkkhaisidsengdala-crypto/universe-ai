@@ -3124,3 +3124,45 @@ test("Gemini HTTP failures are classified before attempting to parse provider bo
     console.error=originalConsoleError;
   }
 });
+
+
+test("chat classifies evidence source metadata without treating HTTPS as verified trust", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [
+    {id:"source-https",title:"Source metadata guidance",content:"Evidence record with a secure URL source.",source:"https://docs.example.org/guide",confidence:0.9,created_at:new Date().toISOString()},
+    {id:"source-http",title:"Source metadata guidance",content:"Evidence record with an insecure URL source.",source:"http://legacy.example.org/guide",confidence:0.8,created_at:new Date().toISOString()},
+    {id:"source-label",title:"Source metadata guidance",content:"Evidence record with a named internal source.",source:"internal-review",confidence:0.7,created_at:new Date().toISOString()},
+    {id:"source-missing",title:"Source metadata guidance",content:"Evidence record with no source.",source:"",confidence:0.6,created_at:new Date().toISOString()}
+  ];
+  const baseDb = mockDb();
+  const db = { prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } }
+    return baseDb.prepare(sql);
+  }};
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"แสดง metadata ของแหล่งข้อมูลโดยไม่สรุปว่าเชื่อถือได้"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"Source metadata guidance"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceContextAssessment.sourceUrlCount,2);
+    assert.equal(body.evidenceContextAssessment.secureUrlCount,1);
+    assert.equal(body.evidenceContextAssessment.nonSecureUrlCount,1);
+    assert.equal(body.evidenceContextAssessment.labelOnlyCount,1);
+    assert.equal(body.evidenceContextAssessment.missingSourceCount,1);
+    assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    const byId = new Map(body.evidenceSources.map(item => [item.id,item]));
+    assert.equal(byId.get("source-https").sourceMetadataStatus,"https_url");
+    assert.equal(byId.get("source-https").sourceHost,"docs.example.org");
+    assert.equal(byId.get("source-http").sourceMetadataStatus,"non_https_url");
+    assert.equal(byId.get("source-label").sourceMetadataStatus,"label_only");
+    assert.equal(byId.get("source-missing").sourceMetadataStatus,"missing");
+    assert.match(byId.get("source-https").reliabilityNote,/ไม่ได้พิสูจน์/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
