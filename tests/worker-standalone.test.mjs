@@ -2337,3 +2337,39 @@ test("anonymous chat fails closed when configured limiter has no edge client IP"
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
 });
+
+
+test("GitHub outbound read endpoints enforce configured per-IP rate limits", async () => {
+  const originalFetch=globalThis.fetch;
+  let outbound=0, limiterKeys=[];
+  globalThis.fetch=async()=>{outbound++;return new Response("{}",{status:200});};
+  const env={GITHUB_READ_RATE_LIMIT:{limit:async({key})=>{limiterKeys.push(key);return {success:false};}}};
+  try {
+    const sha="a".repeat(40);
+    const requests=[
+      new Request("https://example.test/api/ci/evidence?sha="+sha,{headers:{"cf-connecting-ip":"203.0.113.20"}}),
+      new Request("https://example.test/api/github/commit?sha="+sha,{headers:{"cf-connecting-ip":"203.0.113.20"}}),
+      new Request("https://example.test/api/github/compare?base="+sha+"&head="+"b".repeat(40),{headers:{"cf-connecting-ip":"203.0.113.20"}})
+    ];
+    for(const request of requests){
+      const response=await worker.fetch(request,env);
+      assert.equal(response.status,429);
+      assert.equal(response.headers.get("Retry-After"),"60");
+      assert.equal((await response.json()).error,"GITHUB_READ_RATE_LIMIT_EXCEEDED");
+    }
+    assert.equal(outbound,0);
+    assert.deepEqual(limiterKeys,["github-read:203.0.113.20","github-read:203.0.113.20","github-read:203.0.113.20"]);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+test("GitHub outbound read endpoints fail closed on malformed limiter configuration", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/github/commit?sha="+"a".repeat(40),{headers:{"cf-connecting-ip":"203.0.113.21"}}),{GITHUB_READ_RATE_LIMIT:{}});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"GITHUB_RATE_LIMITER_MISCONFIGURED");
+});
+
+test("GitHub outbound read endpoints fail closed when client IP is missing", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/github/commit?sha="+"a".repeat(40)),{GITHUB_READ_RATE_LIMIT:{limit:async()=>({success:true})}});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
+});
