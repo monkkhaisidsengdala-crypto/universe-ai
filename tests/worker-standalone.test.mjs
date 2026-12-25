@@ -3422,3 +3422,18 @@ test("chat distinguishes decimal SI and binary IEC data units when detecting con
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("knowledge conflict scan detects Thai polarity opposites with matching claim context", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"thai-positive",title:"การสำรองข้อมูลอัตโนมัติ",content:"ระบบนี้รองรับการสำรองข้อมูลอัตโนมัติ"},
+    {id:"thai-negative",title:"การสำรองข้อมูลอัตโนมัติ",content:"ระบบนี้ไม่รองรับการสำรองข้อมูลอัตโนมัติ"}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.conflicts[0].signals.polarityConflict,true);
+  assert.equal(body.conflicts[0].requiresHumanReview,true);
+  assert.equal(body.autoResolved,false);
+});
