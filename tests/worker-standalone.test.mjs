@@ -1507,6 +1507,24 @@ test("approval gateway records request and audit atomically and never executes a
 });
 
 
+test("safe code review rejects oversized streamed request bodies", async () => {
+  const oversized = JSON.stringify({patch:"x",sources:[]}) + " ".repeat(1024 * 1024);
+  const response = await worker.fetch(new Request("https://example.test/api/code-agent/review", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("safe code review rejects oversized declared content length", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/code-agent/review", {
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(1024 * 1024 + 1)},
+    body:JSON.stringify({patch:"x",sources:[]})
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("safe code review endpoint validates patch and never executes repository actions", async () => {
   const patch=`diff --git a/src/example.js b/src/example.js
 --- a/src/example.js
