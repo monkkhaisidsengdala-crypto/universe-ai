@@ -40,11 +40,43 @@ test("Cloudflare Access request authentication configuration and token gates", a
       called++;
       assert.equal(url, team + "/cdn-cgi/access/certs");
       assert.equal(options.redirect, "error");
-      return new Response(JSON.stringify({ keys: [] }), {
+      return new Response(JSON.stringify({ keys: [{ kty: "RSA", kid: "test" }] }), {
         status: 200, headers: { "content-type": "application/json" }
       });
     });
     assert.equal(called, 1);
     assert.deepEqual(result, { success: false, status: 401, error: "ACCESS_TOKEN_INVALID" });
+  });
+
+  await t.test("does not share an in-flight JWKS request across different Access issuers", async () => {
+    const teamA = "https://team-a.cloudflareaccess.com";
+    const teamB = "https://team-b.cloudflareaccess.com";
+    const calls = [];
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const fetchImpl = async url => {
+      calls.push(url);
+      await gate;
+      return new Response(JSON.stringify({ keys: [{ kty: "RSA", kid: "test" }] }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    };
+    const request = () => new Request("https://example.test/api/memory", {
+      headers: { "cf-access-jwt-assertion": "bad.token.value" }
+    });
+    const first = authenticateCloudflareAccess(request(), {
+      TEAM_DOMAIN: teamA, POLICY_AUD: "aud-a"
+    }, fetchImpl);
+    const second = authenticateCloudflareAccess(request(), {
+      TEAM_DOMAIN: teamB, POLICY_AUD: "aud-b"
+    }, fetchImpl);
+    await Promise.resolve();
+    await Promise.resolve();
+    release();
+    await Promise.all([first, second]);
+    assert.deepEqual(calls.sort(), [
+      teamA + "/cdn-cgi/access/certs",
+      teamB + "/cdn-cgi/access/certs"
+    ].sort());
   });
 });
