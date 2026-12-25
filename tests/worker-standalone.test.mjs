@@ -3325,3 +3325,55 @@ test("chat compares equivalent numeric units without false conflicts", async () 
     }
   }
 });
+
+
+test("chat distinguishes decimal SI and binary IEC data units when detecting conflicts", async () => {
+  const originalFetch = globalThis.fetch;
+  const cases = [
+    {
+      first: "A transfer rate is 1 kB per second.",
+      second: "A transfer rate is 1000 bytes per second.",
+      expected: 0
+    },
+    {
+      first: "A transfer rate is 1 KiB per second.",
+      second: "A transfer rate is 1024 bytes per second.",
+      expected: 0
+    },
+    {
+      first: "A transfer rate is 1 kB per second.",
+      second: "A transfer rate is 1024 bytes per second.",
+      expected: 1
+    },
+    {
+      first: "A transfer rate is 1 KiB per second.",
+      second: "A transfer rate is 1000 bytes per second.",
+      expected: 1
+    }
+  ];
+  try {
+    for (const [index, item] of cases.entries()) {
+      const knowledge = [
+        {id:"unit-a-"+index,title:"Transfer rate guidance",content:item.first,source:"reviewed-a",confidence:0.9,created_at:new Date().toISOString()},
+        {id:"unit-b-"+index,title:"Transfer rate guidance",content:item.second,source:"reviewed-b",confidence:0.9,created_at:new Date().toISOString()}
+      ];
+      const baseDb = mockDb();
+      const db = { prepare(sql) {
+        if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+        return baseDb.prepare(sql);
+      }};
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        candidates:[{content:{parts:[{text:"ตรวจสอบหน่วยข้อมูลแล้ว"}]}}]
+      }),{status:200,headers:{"Content-Type":"application/json"}});
+      const response = await worker.fetch(new Request("https://example.test/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({message:"วิเคราะห์ Transfer rate guidance"})
+      }),{DB:db,GEMINI_API_KEY:"test-key"});
+      const body = await response.json();
+      assert.equal(response.status,200);
+      assert.equal(body.knowledgeConflictCount,item.expected, item.first+" vs "+item.second);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
