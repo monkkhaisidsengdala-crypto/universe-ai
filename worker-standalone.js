@@ -1486,10 +1486,14 @@ async function handleTaskProgress(request, env, requestId, profileId) {
     const nextTasks = result.tasks;
     const nextVersion = version + 1;
     const updatedAt = new Date().toISOString();
-    await env.DB.prepare(
+    const write = await env.DB.prepare(
       "INSERT INTO " + table + " (profile_id,tasks_json,version,updated_at) VALUES (?,?,?,?) " +
-      "ON CONFLICT(profile_id) DO UPDATE SET tasks_json=excluded.tasks_json, version=excluded.version, updated_at=excluded.updated_at"
-    ).bind(profileId,JSON.stringify(nextTasks),nextVersion,updatedAt).run();
+      "ON CONFLICT(profile_id) DO UPDATE SET tasks_json=excluded.tasks_json, version=excluded.version, updated_at=excluded.updated_at " +
+      "WHERE " + table + ".version = ?"
+    ).bind(profileId,JSON.stringify(nextTasks),nextVersion,updatedAt,version).run();
+    if (Number(write.meta?.changes) !== 1) {
+      return json({success:false,error:"TASK_PROGRESS_VERSION_CONFLICT",message:"ข้อมูลถูกแก้ไขพร้อมกัน กรุณาโหลดข้อมูลล่าสุดแล้วลองใหม่"},409,requestId);
+    }
     return json({success:true,version:nextVersion,tasks:nextTasks,summary:summarizeProgress(nextTasks),...(result.restoredStatus?{restoredStatus:result.restoredStatus}:{})},200,requestId);
   } catch(error) {
     console.error("task_progress_failed",requestId,safeError(error));
