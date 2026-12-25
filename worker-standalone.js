@@ -2187,8 +2187,8 @@ async function handleChat(request, env, requestId) {
   catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
 
   if (!upstream.ok) {
-    const providerMessage = text(data?.error?.message || "Gemini request failed", 500);
-    console.error("gemini_api_error", requestId, upstream.status, providerMessage);
+    // Upstream error bodies may contain sensitive request or account details; log only the status.
+    console.error("gemini_api_error", requestId, upstream.status);
     return json({
       success:false, error:"GEMINI_API_ERROR", message:"บริการโมเดลไม่สามารถประมวลผลคำขอนี้ได้ กรุณาลองใหม่",
       upstreamStatus:upstream.status
