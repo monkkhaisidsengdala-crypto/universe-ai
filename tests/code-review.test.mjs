@@ -50,9 +50,17 @@ test("flags workflow privilege and sensitive configuration", () => {
   assert.ok(workflow.findings.some(item => item.id === "workflow-broad-permissions"));
   assert.ok(workflow.findings.some(item => item.id === "sensitive-config"));
 });
-test("returns invalid for empty and oversized inputs", () => {
+test("accepts normal patches above the former 24k limit and rejects extreme input", () => {
   assert.equal(reviewUnifiedPatch("").validInput, false);
-  assert.equal(reviewUnifiedPatch("x".repeat(24001)).validInput, false);
+  assert.equal(reviewUnifiedPatch("x".repeat(24001)).validInput, false, "malformed input still fails validation");
+  const largeValidPatch = Array.from({ length: 12 }, (_, index) =>
+    patch(`src/module-${index}.js`, `export const value${index} = ${index};\n${"// context ".repeat(240)}`)
+  ).join("\n");
+  const result = reviewUnifiedPatch(largeValidPatch);
+  assert.equal(result.validInput, true);
+  assert.equal(result.files.length, 12, "all changed files must be reviewed, not only the first eight");
+  assert.equal(result.findings.some(item => item.id === "missing-tests"), true);
+  assert.equal(reviewUnifiedPatch("x".repeat(1_000_001)).validInput, false);
 });
 test("bounds review findings and exposes counts", () => {
   const result = reviewUnifiedPatch(patch("src/a.js", "const n = Math.random();"));

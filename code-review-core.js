@@ -19,11 +19,12 @@ export function reviewUnifiedPatch(input) {
   const files = [];
   const errors = [];
   if (!patch.trim()) errors.push("กรุณาใส่ unified diff ก่อนตรวจ Code Review");
-  if (patch.length > 24000) errors.push("Patch ยาวเกิน 24,000 ตัวอักษร");
+  if (patch.length > 1_000_000) errors.push("Patch ยาวเกิน 1,000,000 ตัวอักษร");
   const sections = patch.split(/^diff --git /m).slice(1);
   if (!sections.length && patch.trim()) errors.push("ไม่พบ diff --git header");
+  if (sections.length > 100) errors.push("Patch มีไฟล์เปลี่ยนแปลงเกินขีดจำกัด 100 ไฟล์");
   let addedLines = 0;
-  for (const section of sections.slice(0, 8)) {
+  for (const section of sections.slice(0, 100)) {
     const header = section.split("\n", 1)[0].match(/^a\/(.+) b\/(.+)$/);
     if (!header) continue;
     const filePath = header[2];

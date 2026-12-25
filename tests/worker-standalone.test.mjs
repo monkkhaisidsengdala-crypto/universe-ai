@@ -1,8 +1,50 @@
+
+test("authenticated knowledge intake records server-resolved submitter identity", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174060";
+  const browserProfileId = "123e4567-e89b-42d3-a456-426614174061";
+  const auditRows = [];
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return { sql, args: [], bind(...args) { this.args=args; return this; } };
+    },
+    async batch(items) {
+      for (const item of items) statements.push({sql:item.sql,args:item.args});
+      const audit = items.find(item => /INSERT INTO knowledge_submission_audit/.test(item.sql));
+      assert.ok(audit, "submission and audit must be committed in one D1 batch");
+      auditRows.push({knowledgeId:audit.args[0],profileId:audit.args[1],type:audit.args[2]});
+      return [{meta:{changes:1}},{meta:{changes:1}}];
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const cases = [
+    {path:"/api/learn",body:{title:"Test knowledge",content:"This is a sufficiently long knowledge submission."},type:"knowledge_submission"},
+    {path:"/api/learning/proposals",body:{title:"Test proposal",proposal:"This proposal contains enough detail for review."},type:"learning_proposal"},
+    {path:"/api/quality/reflection",body:{question:"Test question",answer:"Test answer",issue:"Test issue"},type:"quality_reflection"},
+    {path:"/api/feedback/correction",body:{question:"Test question",correctedAnswer:"This is a sufficiently detailed corrected answer."},type:"feedback_correction"}
+  ];
+  for (const item of cases) {
+    const response = await worker.fetch(new Request("https://example.test"+item.path,{
+      method:"POST",
+      headers:{...access.headers,"Content-Type":"application/json"},
+      body:JSON.stringify({...item.body,profileId:browserProfileId})
+    }),access.env);
+    const body=await response.json();
+    assert.equal(response.status,200,item.path+" should accept verified Access identity");
+    assert.equal(body.status,"pending_review");
+  }
+  assert.equal(auditRows.length,4);
+  assert.deepEqual(auditRows.map(row=>row.profileId),[profileId,profileId,profileId,profileId]);
+  assert.deepEqual(auditRows.map(row=>row.type),cases.map(item=>item.type));
+  assert.equal(statements.filter(item=>/INSERT INTO knowledge_submission_audit/.test(item.sql)).length,4);
+});
+
 import test from "node:test";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-import worker from "../worker-standalone.js";
+import worker, { buildInternalBrainReply } from "../worker-standalone.js";
 import { fetchGitHubReadSnapshot } from "../github-read-adapter.js";
+import { createAccessTestContext } from "./helpers/cloudflare-access-test-context.mjs";
 
 function mockDb() {
   return {
@@ -26,12 +68,17 @@ function mockDb() {
   };
 }
 
-test("health reports cognitive core 3.5.0 and database availability", async () => {
+test("health reports database availability and degraded internal fallback without Gemini", async () => {
   const response = await worker.fetch(new Request("https://example.test/"), { DB: mockDb() });
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.version, "5.6.0");
   assert.equal(body.database, "connected");
+  assert.equal(body.status, "degraded");
+  assert.equal(body.modelProvider, "internal_fallback");
+  assert.equal(body.modelProviderConfigured, false);
+  assert.equal(body.modelProviderConnectivity, "not_configured");
+  assert.equal(body.modelProviderVerified, false);
   assert.ok(body.features.includes("Feedback Aggregation"));
   assert.ok(body.features.includes("Core Planning API"));
   assert.ok(body.features.includes("Context Intelligence"));
@@ -46,6 +93,47 @@ test("health reports cognitive core 3.5.0 and database availability", async () =
   assert.ok(body.features.includes("Regression Protection"));
 });
 
+test("health reports online only when D1 and Gemini are configured", async () => {
+  const response = await worker.fetch(new Request("https://example.test/"), {
+    DB: mockDb(),
+    GEMINI_API_KEY: "configured-test-key"
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "degraded");
+  assert.equal(body.readiness, "unverified");
+  assert.equal(body.databaseReady, true);
+  assert.equal(body.database, "connected");
+  assert.equal(body.modelProvider, "gemini");
+  assert.equal(body.modelProviderConfigured, true);
+  assert.equal(body.modelProviderConnectivity, "not_checked");
+  assert.equal(body.modelProviderVerified, false);
+});
+
+test("health remains degraded when the D1 connectivity check fails", async () => {
+  const failingDb = {
+    prepare() {
+      return {
+        first: async () => { throw new Error("private D1 connection details"); }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/"), {
+    DB: failingDb,
+    GEMINI_API_KEY: "configured-test-key"
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "degraded");
+  assert.equal(body.readiness, "unverified");
+  assert.equal(body.database, "error");
+  assert.equal(body.databaseReady, false);
+  assert.equal(body.modelProviderConfigured, true);
+  assert.equal(body.modelProviderConnectivity, "not_checked");
+  assert.equal(body.modelProviderVerified, false);
+  assert.equal(JSON.stringify(body).includes("private D1 connection details"), false);
+});
+
 test("memory API hides internal database errors from public responses", async () => {
   const failingDb = {
     prepare() {
@@ -58,15 +146,86 @@ test("memory API hides internal database errors from public responses", async ()
       };
     }
   };
+  const access = await createAccessTestContext(failingDb, "123e4567-e89b-42d3-a456-426614174000");
   const response = await worker.fetch(
-    new Request("https://example.test/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000"),
-    { DB: failingDb }
+    new Request("https://example.test/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000", { headers: access.headers }),
+    access.env
   );
   const body = await response.json();
   assert.equal(response.status, 500);
   assert.equal(body.error, "MEMORY_READ_FAILED");
   assert.equal(body.message, "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่");
   assert.equal(JSON.stringify(body).includes("private database connection string"), false);
+});
+
+
+test("memory API isolates records by verified Access identity and ignores browser profile selectors", async () => {
+  const profileA = "123e4567-e89b-42d3-a456-426614174040";
+  const profileB = "123e4567-e89b-42d3-a456-426614174041";
+  const queries = [];
+  const records = new Map([
+    [profileA, [{ id: "memory-a", content: "private record A", created_at: "2026-12-25T00:00:00Z" }]],
+    [profileB, [{ id: "memory-b", content: "private record B", created_at: "2026-12-25T00:01:00Z" }]]
+  ]);
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /FROM user_memories/i);
+      return { bind(profileId) {
+        queries.push(profileId);
+        return { all: async () => ({ results: records.get(profileId) || [] }) };
+      } };
+    }
+  };
+  const accessA = await createAccessTestContext(db, profileA);
+  const accessB = await createAccessTestContext(db, profileB);
+  const responseA = await worker.fetch(new Request(
+    "https://example.test/api/memory?profileId=" + profileB,
+    { headers: accessA.headers }
+  ), accessA.env);
+  const responseB = await worker.fetch(new Request(
+    "https://example.test/api/memory?profileId=" + profileA,
+    { headers: accessB.headers }
+  ), accessB.env);
+  const bodyA = await responseA.json();
+  const bodyB = await responseB.json();
+  assert.equal(responseA.status, 200);
+  assert.equal(responseB.status, 200);
+  assert.deepEqual(queries, [profileA, profileB]);
+  assert.equal(bodyA.memories[0].id, "memory-a");
+  assert.equal(bodyB.memories[0].id, "memory-b");
+  assert.doesNotMatch(JSON.stringify(bodyA), /private record B|memory-b/);
+  assert.doesNotMatch(JSON.stringify(bodyB), /private record A|memory-a/);
+});
+
+
+test("memory insights uses only the verified Access profile and returns aggregate-only results", async () => {
+  const profileA = "123e4567-e89b-42d3-a456-426614174050";
+  const profileB = "123e4567-e89b-42d3-a456-426614174051";
+  const queriedProfiles = [];
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /SELECT id,content,created_at FROM user_memories/i);
+      return { bind(profileId) {
+        queriedProfiles.push(profileId);
+        return { all: async () => ({ results: [{
+          id: "private-" + profileId,
+          content: "private memory content",
+          created_at: "2026-12-25T00:00:00Z"
+        }] }) };
+      } };
+    }
+  };
+  const access = await createAccessTestContext(db, profileA);
+  const response = await worker.fetch(new Request(
+    "https://example.test/api/memory/insights?profileId=" + profileB,
+    { headers: access.headers }
+  ), access.env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(queriedProfiles, [profileA]);
+  assert.equal(body.memoryCount, 1);
+  assert.equal(body.contentReturned, false);
+  assert.doesNotMatch(JSON.stringify(body), /private memory content|private-/);
 });
 
 test("feedback summary returns aggregate-only diagnostics", async () => {
@@ -183,6 +342,7 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
     }
     return { bind() { return { all: async () => ({results:[]}) }; } };
   } };
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174000");
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, options) => {
     geminiPayload = JSON.parse(options.body);
@@ -192,9 +352,9 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
   };
   try {
     const response = await worker.fetch(new Request("https://example.test/api/chat", {
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:"Universe AI",profileId:"123e4567-e89b-42d3-a456-426614174000"})
-    }), {DB:db,GEMINI_API_KEY:"test-key"});
+      method:"POST",headers:{"Content-Type":"application/json", ...access.headers},
+      body:JSON.stringify({message:"Universe AI",profileId:"spoofed-browser-profile"})
+    }), {...access.env,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     const prompt = geminiPayload.contents.at(-1).parts[0].text;
     assert.equal(response.status,200);
@@ -208,33 +368,151 @@ test("personal memory retrieval ranks relevant memories and excludes unrelated r
   }
 });
 
-test("feedback correction enters pending human review without model training", async () => {
-  let inserted = null;
-  const db = { prepare(sql) { return { bind(...values) { return { run: async () => { inserted = { sql, values }; return { success: true }; } }; } }; } };
+test("feedback correction requires a verified Cloudflare Access identity", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
   const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question: "Universe AI คืออะไร", correctedAnswer: "Universe AI เป็นผู้ช่วยที่ใช้ Gemini ร่วมกับระบบความจำและฐานความรู้ของตนเอง" })
   }), { DB: db });
   const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
+  assert.equal(databaseCalled, false);
+});
+
+test("quality reflection requires verified Cloudflare Access before touching D1", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/quality/reflection", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Q", answer: "A", issue: "Issue" })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
+  assert.equal(databaseCalled, false);
+});
+
+test("learning proposals require verified Cloudflare Access before touching D1", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
+  const response = await worker.fetch(new Request("https://example.test/api/learning/proposals", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Proposal", proposal: "A sufficiently detailed proposal for system improvement." })
+  }), { DB: db });
+  const body = await response.json();
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
+  assert.equal(databaseCalled, false);
+});
+
+test("authenticated feedback correction enters pending human review without model training", async () => {
+  const inserted = [];
+  const db = {
+    prepare(sql) { return { bind(...values) { return { run: async () => { inserted.push({ sql, values }); return { success: true, meta: { changes: 1 } }; } }; } }; },
+    async batch(statements) { return Promise.all(statements.map(statement => statement.run())); }
+  };
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174088");
+  const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
+    method: "POST", headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ question: "Universe AI คืออะไร", correctedAnswer: "Universe AI เป็นผู้ช่วยที่ใช้ Gemini ร่วมกับระบบความจำและฐานความรู้ของตนเอง" })
+  }), access.env);
+  const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.status, "pending_review");
   assert.equal(body.modelWeightsUpdated, false);
-  assert.ok(inserted);
-  assert.match(inserted.sql, /INSERT INTO knowledge/);
-  assert.equal(inserted.values[5], 0.5);
-  assert.equal(inserted.values[6], "pending_review");
+  const knowledgeInsert = inserted.find(item => /INSERT INTO knowledge/.test(item.sql));
+  const auditInsert = inserted.find(item => /INSERT INTO knowledge_submission_audit/.test(item.sql));
+  assert.ok(knowledgeInsert);
+  assert.ok(auditInsert);
+  assert.equal(knowledgeInsert.values[5], 0.5);
+  assert.equal(knowledgeInsert.values[6], "pending_review");
+  assert.equal(auditInsert.values[1], "123e4567-e89b-42d3-a456-426614174088");
+  assert.equal(auditInsert.values[2], "feedback_correction");
 });
 
-test("feedback correction rejects too-short corrected answers", async () => {
+test("authenticated feedback correction rejects too-short corrected answers", async () => {
   const db = { prepare() { throw new Error("database must not be called"); } };
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174089");
   const response = await worker.fetch(new Request("https://example.test/api/feedback/correction", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", ...access.headers },
     body: JSON.stringify({ question: "test", correctedAnswer: "short" })
-  }), { DB: db });
+  }), access.env);
   const body = await response.json();
   assert.equal(response.status, 400);
   assert.equal(body.error, "CORRECTION_TOO_SHORT");
 });
+test("authenticated knowledge write routes reject oversized streamed JSON before D1 access", async () => {
+  const cases=[
+    {path:"/api/learn",limit:32*1024,auth:"access"},
+    {path:"/api/feedback/correction",limit:16*1024,auth:"access"},
+    {path:"/api/learning/proposals",limit:8*1024,auth:"access"},
+    {path:"/api/quality/reflection",limit:16*1024,auth:"access"},
+    {path:"/api/knowledge/review",limit:16*1024,auth:"reviewer"},
+    {path:"/api/knowledge/versions/rollback",limit:4*1024,auth:"reviewer"}
+  ];
+  for(let i=0;i<cases.length;i++){
+    const item=cases[i],db={prepare(){throw new Error("D1 must not be accessed");}};
+    let env,headers={"Content-Type":"application/json"};
+    if(item.auth==="access"){
+      const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-4266141741"+String(i).padStart(2,"0"));
+      env=access.env;headers={...headers,...access.headers};
+    }else{
+      env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+      headers.Authorization="Bearer test-review-token-1234567890";
+    }
+    const oversized=JSON.stringify({operation:"test"})+" ".repeat(item.limit);
+    const response=await worker.fetch(new Request("https://example.test"+item.path,{method:"POST",headers,body:oversized}),env);
+    assert.equal(response.status,413,item.path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",item.path);
+  }
+});
+
+test("authenticated knowledge write routes reject oversized declared JSON before D1 access", async () => {
+  const cases=[
+    {path:"/api/learn",limit:32*1024,auth:"access"},
+    {path:"/api/feedback/correction",limit:16*1024,auth:"access"},
+    {path:"/api/learning/proposals",limit:8*1024,auth:"access"},
+    {path:"/api/quality/reflection",limit:16*1024,auth:"access"},
+    {path:"/api/knowledge/review",limit:16*1024,auth:"reviewer"},
+    {path:"/api/knowledge/versions/rollback",limit:4*1024,auth:"reviewer"}
+  ];
+  for(let i=0;i<cases.length;i++){
+    const item=cases[i],db={prepare(){throw new Error("D1 must not be accessed");}};
+    let env,headers={"Content-Type":"application/json","Content-Length":String(item.limit+1)};
+    if(item.auth==="access"){
+      const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-4266141742"+String(i).padStart(2,"0"));
+      env=access.env;headers={...headers,...access.headers};
+    }else{
+      env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+      headers.Authorization="Bearer test-review-token-1234567890";
+    }
+    const response=await worker.fetch(new Request("https://example.test"+item.path,{method:"POST",headers,body:JSON.stringify({operation:"test"})}),env);
+    assert.equal(response.status,413,item.path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",item.path);
+  }
+});
+
+test("reviewer-only GET endpoints reject missing credentials before D1 access", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed without reviewer authorization");}};
+  const cases=[
+    {path:"/api/knowledge/review",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/versions?id=knowledge-1",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/versions/diff?id=knowledge-1&from=1&to=2",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/conflicts",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/duplicates",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/quality/diagnostics",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/approvals?view=audit",env:{DB:db,APPROVAL_REVIEW_TOKEN:"test-approval-token-1234567890"}}
+  ];
+  for(const item of cases){
+    const response=await worker.fetch(new Request("https://example.test"+item.path),item.env);
+    assert.equal(response.status,401,item.path);
+    const body=await response.json();
+    assert.equal(body.error,"UNAUTHORIZED",item.path);
+  }
+});
+
 test("knowledge review API is protected when reviewer token is not configured", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/knowledge/review"), { DB: {} });
   const body = await response.json();
@@ -384,15 +662,16 @@ test("context ranking excludes unrelated personal memories", async () => {
     ]})};}};
     return {bind() {return {all:async()=>({results:[]})};}};
   }};
+  const access = await createAccessTestContext(db, "123e4567-e89b-42d3-a456-426614174000");
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({
     candidates:[{content:{parts:[{text:"Universe AI uses D1."}]}}]
   }),{status:200,headers:{"Content-Type":"application/json"}});
   try {
     const response = await worker.fetch(new Request("https://example.test/api/chat", {
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:"Universe AI knowledge database",profileId:"123e4567-e89b-42d3-a456-426614174000"})
-    }),{DB:db,GEMINI_API_KEY:"test-key"});
+      method:"POST",headers:{"Content-Type":"application/json", ...access.headers},
+      body:JSON.stringify({message:"Universe AI knowledge database",profileId:"spoofed-browser-profile"})
+    }),{...access.env,GEMINI_API_KEY:"test-key"});
     const body = await response.json();
     assert.equal(response.status,200);
     assert.equal(body.version,"5.6.0");
@@ -411,6 +690,25 @@ test("core plan rejects overlong messages before truncation", async () => {
   assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
 });
 
+test("core plan rejects oversized streamed request bodies before planning", async () => {
+  const oversized = JSON.stringify({message:"plan",history:[{role:"user",content:"x".repeat(256 * 1024)}]});
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("core plan rejects oversized declared content length before reading", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/plan", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Content-Length":String(256 * 1024 + 1)},
+    body:JSON.stringify({message:"plan"})
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("chat rejects overlong messages before calling Gemini", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/chat", {
     method:"POST",headers:{"Content-Type":"application/json"},
@@ -420,11 +718,26 @@ test("chat rejects overlong messages before calling Gemini", async () => {
   assert.equal((await response.json()).error,"MESSAGE_TOO_LONG");
 });
 
-test("knowledge submission rejects overlong content before truncation", async () => {
+test("knowledge intake requires verified Cloudflare Access before touching D1", async () => {
+  let databaseCalled = false;
+  const db = { prepare() { databaseCalled = true; throw new Error("database must not be called"); } };
+  for (const path of ["/api/learn", "/api/knowledge"]) {
+    const response = await worker.fetch(new Request("https://example.test" + path, {
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({title:"test",content:"A knowledge submission long enough to be valid."})
+    }), {DB:db});
+    assert.equal(response.status,401);
+    assert.equal((await response.json()).error,"ACCESS_TOKEN_REQUIRED");
+  }
+  assert.equal(databaseCalled,false);
+});
+
+test("authenticated knowledge submission rejects overlong content before truncation", async () => {
+  const access = await createAccessTestContext(mockDb(),"123e4567-e89b-42d3-a456-426614174093");
   const response = await worker.fetch(new Request("https://example.test/api/learn", {
-    method:"POST",headers:{"Content-Type":"application/json"},
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},
     body:JSON.stringify({title:"test",content:"x".repeat(12001)})
-  }), {DB:mockDb()});
+  }), access.env);
   assert.equal(response.status,413);
   assert.equal((await response.json()).error,"CONTENT_TOO_LONG");
 });
@@ -481,13 +794,23 @@ test("health reports degraded when database check fails", async () => {
   assert.equal(body.database,"error");
 });
 
+test("private quality and knowledge diagnostics reject missing reviewer credentials before D1 access", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed without reviewer authorization");}};
+  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  for(const path of ["/api/quality/diagnostics","/api/knowledge/conflicts","/api/knowledge/duplicates"]){
+    const response=await worker.fetch(new Request("https://example.test"+path),env);
+    assert.equal(response.status,401,path);
+    assert.equal((await response.json()).error,"UNAUTHORIZED",path);
+  }
+});
+
 test("quality diagnostics groups low-rated feedback into task types", async () => {
   const db={prepare(sql){assert.match(sql,/FROM feedback/);return{all:async()=>({results:[
     {question:"ช่วย debug API",answer:"error",rating:1,comment:"พบ error"},
     {question:"ช่วยวางแผนโครงการ",answer:"แผน",rating:2,comment:"ไม่ครบ"},
     {question:"ทักทาย",answer:"สวัสดีครับ",rating:5,comment:"ดี"}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/quality/diagnostics"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/quality/diagnostics",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.diagnostics.sampleSize,3);
@@ -501,7 +824,7 @@ test("knowledge conflict scan flags possible contradiction without auto-resolvin
     {id:"a",title:"Universe AI version",content:"Universe AI supports long term memory."},
     {id:"b",title:"Universe AI version",content:"Universe AI does not support long term memory."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.conflictCount,1);
@@ -510,33 +833,53 @@ test("knowledge conflict scan flags possible contradiction without auto-resolvin
 });
 
 test("learning proposals are stored pending human approval", async () => {
-  let values=null;
-  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const statementsSeen=[];
+  const db={
+    prepare(sql){return{sql,args:[],bind(...values){this.args=values;return this;},run:async()=>({success:true,meta:{changes:1}})};},
+    async batch(statements){statementsSeen.push(...statements.map(statement=>({sql:statement.sql,args:statement.args})));return Promise.all(statements.map(statement=>statement.run()));}
+  };
+  const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174090");
   const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
-    method:"POST",headers:{"Content-Type":"application/json"},
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},
     body:JSON.stringify({title:"Improve engineering answers",proposal:"Add explicit test coverage for API timeout and database failure scenarios.",rationale:"Repeated low ratings"})
-  }),{DB:db});
+  }),access.env);
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.status,"pending_review");
   assert.equal(body.requiresHumanApproval,true);
   assert.equal(body.modelWeightsUpdated,false);
-  assert.equal(values[4],"improvement-proposal");
-  assert.equal(values[6],"pending_review");
+  const knowledge=statementsSeen.find(statement=>/INSERT INTO knowledge/i.test(statement.sql));
+  const audit=statementsSeen.find(statement=>/INSERT INTO knowledge_submission_audit/i.test(statement.sql));
+  assert.ok(knowledge);
+  assert.ok(audit);
+  assert.equal(knowledge.args[4],"improvement-proposal");
+  assert.equal(knowledge.args[6],"pending_review");
+  assert.equal(audit.args[1],"123e4567-e89b-42d3-a456-426614174090");
+  assert.equal(audit.args[2],"learning_proposal");
 });
 
 test("quality reflection records issue for human review", async () => {
-  let values=null;
-  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const statementsSeen=[];
+  const db={
+    prepare(sql){return{sql,args:[],bind(...values){this.args=values;return this;},run:async()=>({success:true,meta:{changes:1}})};},
+    async batch(statements){statementsSeen.push(...statements.map(statement=>({sql:statement.sql,args:statement.args})));return Promise.all(statements.map(statement=>statement.run()));}
+  };
+  const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174091");
   const response=await worker.fetch(new Request("https://example.test/api/quality/reflection",{
-    method:"POST",headers:{"Content-Type":"application/json"},
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},
     body:JSON.stringify({question:"Why did API fail?",answer:"The request failed.",issue:"Database timeout",rating:2})
-  }),{DB:db});
+  }),access.env);
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.status,"pending_review");
   assert.equal(body.requiresHumanReview,true);
-  assert.equal(values[4],"quality-reflection");
+  const knowledge=statementsSeen.find(statement=>/INSERT INTO knowledge/i.test(statement.sql));
+  const audit=statementsSeen.find(statement=>/INSERT INTO knowledge_submission_audit/i.test(statement.sql));
+  assert.ok(knowledge);
+  assert.ok(audit);
+  assert.equal(knowledge.args[4],"quality-reflection");
+  assert.equal(audit.args[1],"123e4567-e89b-42d3-a456-426614174091");
+  assert.equal(audit.args[2],"quality_reflection");
 });
 
 test("quality metrics compares recent and previous feedback samples", async () => {
@@ -553,9 +896,10 @@ test("quality metrics compares recent and previous feedback samples", async () =
 
 test("learning proposal rejects short proposal without database write", async () => {
   const db={prepare(){throw new Error("must not write");}};
+  const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174092");
   const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
-    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"test",proposal:"too short"})
-  }),{DB:db});
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},body:JSON.stringify({title:"test",proposal:"too short"})
+  }),access.env);
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"PROPOSAL_REQUIRED");
 });
@@ -750,7 +1094,8 @@ test("chat retrieves only approved knowledge and supplies its source to the mode
 
 test("knowledge conflict scan excludes pending records and never auto-resolves approved conflicts", async () => {
   let query = "";
-  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts", { headers: { Authorization: "Bearer test-review-token-1234567890" } }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB: {
       prepare(sql) {
         query = sql;
@@ -773,7 +1118,8 @@ test("knowledge conflict scan excludes pending records and never auto-resolves a
 });
 
 test("knowledge conflict scan returns no conflict for same-polarity facts", async () => {
-  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts", { headers: { Authorization: "Bearer test-review-token-1234567890" } }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB: {
       prepare() {
         return { all: async () => ({ results: [
@@ -791,7 +1137,8 @@ test("knowledge conflict scan returns no conflict for same-polarity facts", asyn
 });
 
 test("knowledge conflict scan fails closed when D1 is unavailable", async () => {
-  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"), {
+  const response = await worker.fetch(new Request("https://example.test/api/knowledge/conflicts", { headers: { Authorization: "Bearer test-review-token-1234567890" } }), {
+    KNOWLEDGE_REVIEW_TOKEN: "test-review-token-1234567890",
     DB: { prepare() { throw new Error("private database detail"); } }
   });
   const body = await response.json();
@@ -853,7 +1200,7 @@ test("knowledge duplicate scan flags near-identical approved records without mer
     {id:"b",title:"Universe AI memory system",content:"The system stores approved knowledge records and retrieves them for relevant questions."},
     {id:"c",title:"Weather forecast",content:"Rain is expected tomorrow in the city."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.duplicateCount,1);
@@ -867,14 +1214,14 @@ test("knowledge duplicate scan does not flag shared titles with different conten
     {id:"a",title:"Universe AI version",content:"The API supports memory retrieval."},
     {id:"b",title:"Universe AI version",content:"The API does not support image generation."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates", { headers: { Authorization: "Bearer test-review-token-1234567890" } }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.duplicateCount,0);
 });
 
 test("knowledge duplicate scan fails closed when database is unavailable", async () => {
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates", { headers: { Authorization: "Bearer test-review-token-1234567890" } }),{KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,500);
   assert.equal(body.error,"DATABASE_UNAVAILABLE");
@@ -1215,6 +1562,30 @@ test("internal brain inherits the active engineering goal for a continuation", a
   assert.ok(body.reasoningWorkflow.semanticContext.actions.includes("modify"));
 });
 
+test("task progress rejects oversized streamed requests before D1 access", async () => {
+  const profileId="123e4567-e89b-42d3-a456-426614174000";
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const access=await createAccessTestContext(db,profileId);
+  const oversized=JSON.stringify({operation:"initialize",tasks:[]})+" ".repeat(256*1024);
+  const response=await worker.fetch(new Request("https://example.test/api/tasks/progress",{
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},body:oversized
+  }),access.env);
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("task progress rejects oversized declared content length", async () => {
+  const profileId="123e4567-e89b-42d3-a456-426614174000";
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const access=await createAccessTestContext(db,profileId);
+  const response=await worker.fetch(new Request("https://example.test/api/tasks/progress",{
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(256*1024+1),...access.headers},
+    body:JSON.stringify({operation:"initialize",tasks:[]})
+  }),access.env);
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("task progress API persists versioned task state and requires evidence to complete", async () => {
   const rows = new Map();
   const db = {
@@ -1227,8 +1598,12 @@ test("task progress API persists versioned task state and requires evidence to c
               return {results: row ? [{...row}] : []};
             },
             run: async () => {
+              const current = rows.get(values[0]);
+              const expectedVersion = values[4];
+              if (current && current.version !== expectedVersion) return {success:true,meta:{changes:0}};
+              if (!current && expectedVersion !== 0) return {success:true,meta:{changes:0}};
               rows.set(values[0], {tasks_json:values[1],version:values[2],updated_at:values[3]});
-              return {success:true};
+              return {success:true,meta:{changes:1}};
             }
           };
         }
@@ -1236,9 +1611,10 @@ test("task progress API persists versioned task state and requires evidence to c
     }
   };
   const profileId="123e4567-e89b-42d3-a456-426614174000";
-  const send = (method,body) => worker.fetch(new Request("https://example.test/api/tasks/progress?profileId="+profileId,{
-    method,headers:{"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})
-  }),{DB:db});
+  const access = await createAccessTestContext(db, profileId);
+  const send = (method,body) => worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=spoofed-profile",{
+    method,headers:{"Content-Type":"application/json", ...access.headers},...(body?{body:JSON.stringify(body)}:{})
+  }),access.env);
   let response=await send("POST",{operation:"initialize",tasks:[{id:"a",title:"Build API"}]});
   let body=await response.json();
   assert.equal(response.status,200);
@@ -1262,17 +1638,56 @@ test("task progress API persists versioned task state and requires evidence to c
 test("task progress API rejects stale writes and invalid profile identifiers", async () => {
   const profileId="123e4567-e89b-42d3-a456-426614174000";
   const db={prepare(){return {bind(){return {all:async()=>({results:[]}),run:async()=>({success:true})}}}}};
-  const stale=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId="+profileId,{
-    method:"POST",headers:{"Content-Type":"application/json"},
+  const access = await createAccessTestContext(db, profileId);
+  const stale=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=spoofed-profile",{
+    method:"POST",headers:{"Content-Type":"application/json", ...access.headers},
     body:JSON.stringify({operation:"initialize",tasks:[{id:"a",title:"A"}],expectedVersion:3})
-  }),{DB:db});
+  }),access.env);
   assert.equal(stale.status,409);
   assert.equal((await stale.json()).error,"TASK_PROGRESS_VERSION_CONFLICT");
   const invalid=await worker.fetch(new Request("https://example.test/api/tasks/progress?profileId=bad"),{DB:db});
-  assert.equal(invalid.status,400);
-  assert.equal((await invalid.json()).error,"INVALID_PROFILE_ID");
+  assert.equal(invalid.status,401);
+  assert.equal((await invalid.json()).error,"ACCESS_TOKEN_REQUIRED");
 });
 
+
+test("bounded public planning and evaluation endpoints reject oversized streamed JSON", async () => {
+  const paths=[
+    "/api/tools/plan",
+    "/api/skills/match",
+    "/api/core/assess",
+    "/api/core/autonomy",
+    "/api/core/reasoning",
+    "/api/quality/evaluate"
+  ];
+  const oversized=JSON.stringify({message:"x"})+" ".repeat(64*1024);
+  for(const path of paths){
+    const response=await worker.fetch(new Request("https://example.test"+path,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+    }),{});
+    assert.equal(response.status,413,path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",path);
+  }
+});
+
+test("bounded public planning and evaluation endpoints reject oversized declared content length", async () => {
+  const paths=[
+    "/api/tools/plan",
+    "/api/skills/match",
+    "/api/core/assess",
+    "/api/core/autonomy",
+    "/api/core/reasoning",
+    "/api/quality/evaluate"
+  ];
+  for(const path of paths){
+    const response=await worker.fetch(new Request("https://example.test"+path,{
+      method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(64*1024+1)},
+      body:JSON.stringify({message:"safe"})
+    }),{});
+    assert.equal(response.status,413,path);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE",path);
+  }
+});
 
 test("tool orchestrator exposes a safe catalogue and creates plan-only tool plans",async()=>{
  const catalogResponse=await worker.fetch(new Request("https://example.test/api/tools/catalog"),{});
@@ -1363,6 +1778,26 @@ test("approval gateway validates scopes, resource, reason and bounded expiry", a
   assert.equal(valid.request.expiresInHours,2);
 });
 
+test("approval gateway rejects oversized streamed review requests before D1 access", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const body=JSON.stringify({operation:"review",id:"approval-1",decision:"reject",reviewReason:"Reviewed carefully"})+" ".repeat(16*1024);
+  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},body
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("approval gateway rejects oversized declared review request bodies", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(16*1024+1),Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-1",decision:"reject",reviewReason:"Reviewed carefully"})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("approval gateway is closed without a dedicated reviewer token", async () => {
   const response=await worker.fetch(new Request("https://example.test/api/approvals"),{DB:mockDb()});
   assert.equal(response.status,503);
@@ -1402,6 +1837,24 @@ test("approval gateway records request and audit atomically and never executes a
   assert.match(statements[1].sql,/INSERT INTO approval_audit_log/);
 });
 
+
+test("safe code review rejects oversized streamed request bodies", async () => {
+  const oversized = JSON.stringify({patch:"x",sources:[]}) + " ".repeat(1024 * 1024);
+  const response = await worker.fetch(new Request("https://example.test/api/code-agent/review", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("safe code review rejects oversized declared content length", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/code-agent/review", {
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(1024 * 1024 + 1)},
+    body:JSON.stringify({patch:"x",sources:[]})
+  }), {});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
 
 test("safe code review endpoint validates patch and never executes repository actions", async () => {
   const patch=`diff --git a/src/example.js b/src/example.js
@@ -1728,4 +2181,808 @@ test("approval audit read reports a valid empty audit log",async()=>{
   assert.equal(body.auditIntegrity,"valid");
   assert.equal(body.invalidCount,0);
   assert.deepEqual(body.events,[]);
+});
+
+
+test("internal fallback actually includes retrieved personal memory in its response", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174000";
+  const memoryContent = "Universe AI ใช้ Cloudflare Worker และ D1 สำหรับระบบความจำ";
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          if (/FROM user_memories/i.test(sql)) {
+            assert.equal(values[0], profileId, "personal memory reads must be scoped to the caller profile");
+          }
+          return {
+            all: async () => /FROM user_memories/i.test(sql)
+              ? { results: [{ id: "memory-1", content: memoryContent, created_at: "2026-12-22T10:00:00Z" }] }
+              : { results: [] }
+          };
+        },
+        all: async () => ({ results: [] }),
+        first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ mode: "internal", message: "Universe AI", profileId: "spoofed-profile" })
+  }), access.env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.mode, "internal");
+  assert.equal(body.personalMemoryUsed, 1);
+  assert.match(body.answer, /Relevant personal memories:/);
+  assert.match(body.answer, /Cloudflare Worker และ D1/);
+});
+
+test("internal mode rejects oversized remember-that content without truncating or persisting it", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174055";
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => { inserts.push({sql,values}); return {success:true,meta:{changes:1}}; },
+            all: async () => ({results:[]}),
+            first: async () => null
+          };
+        }
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const remembered = "ข้อมูล".repeat(300);
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",
+    headers:{"Content-Type":"application/json",...access.headers},
+    body:JSON.stringify({mode:"internal",message:"จำไว้ว่า "+remembered})
+  }), access.env);
+  const body = await response.json();
+  assert.equal(inserts.length, 0);
+  assert.equal(body.memorySaved, false);
+  assert.equal(body.memoryStatus, "rejected");
+});
+
+
+test("internal mode persists explicit remember-that requests to the caller profile", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174000";
+  const remembered = "Universe AI ต้องแยกข้อมูลส่วนตัวตามโปรไฟล์";
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => { if (/INSERT INTO user_memories/i.test(sql)) inserts.push(values); return { success: true }; },
+            all: async () => ({ results: [] }),
+            first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+          };
+        }
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ mode: "internal", message: "จำไว้ว่า " + remembered, profileId: "spoofed-profile" })
+  }), access.env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.memorySaved, true);
+  assert.equal(body.memoryStatus, "ok");
+  assert.equal(inserts.length, 1);
+  assert.equal(inserts[0][1], profileId);
+  assert.equal(inserts[0][2], remembered);
+});
+
+
+test("unauthenticated chat ignores spoofed profile IDs and never reads or writes personal memory", async () => {
+  const originalFetch = globalThis.fetch;
+  const databaseQueries = [];
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      databaseQueries.push(sql);
+      return {
+        bind(...values) {
+          return {
+            all: async () => ({ results: [] }),
+            run: async () => {
+              if (/INSERT INTO user_memories/i.test(sql)) inserts.push(values);
+              return { success: true };
+            },
+            first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+          };
+        }
+      };
+    }
+  };
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: "ตอบแชตทั่วไปโดยไม่ใช้ความจำส่วนตัว" }] } }]
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "จำไว้ว่า ข้อมูลนี้ต้องไม่ถูกบันทึกโดยไม่มีการยืนยันตัวตน",
+        profileId: "123e4567-e89b-42d3-a456-426614174000"
+      })
+    }), { DB: db, GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.memoryStatus, "disabled");
+    assert.equal(body.memorySaved, false);
+    assert.equal(body.personalMemoryUsed, 0);
+    assert.equal(databaseQueries.some(sql => /FROM user_memories/i.test(sql)), false);
+    assert.equal(inserts.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("personal data endpoints reject unauthenticated profileId spoofing before database access", async () => {
+  const queries = [];
+  const db = {
+    prepare(sql) {
+      queries.push(sql);
+      return { bind() { return { all: async () => ({ results: [] }), first: async () => null, run: async () => ({ success: true }) }; } };
+    }
+  };
+  const paths = [
+    "/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000",
+    "/api/memory/insights?profileId=123e4567-e89b-42d3-a456-426614174000",
+    "/api/tasks/progress?profileId=123e4567-e89b-42d3-a456-426614174000"
+  ];
+
+  for (const path of paths) {
+    const response = await worker.fetch(new Request("https://example.test" + path), { DB: db });
+    const body = await response.json();
+    assert.equal(response.status, 401, path);
+    assert.equal(body.error, "ACCESS_TOKEN_REQUIRED", path);
+  }
+  assert.equal(queries.length, 0, "unauthenticated requests must not touch D1");
+});
+
+
+test("authenticated users can only read memories mapped to their own Access identity", async () => {
+  const firstProfile = "123e4567-e89b-42d3-a456-426614174031";
+  const secondProfile = "123e4567-e89b-42d3-a456-426614174032";
+  const stored = [
+    { id: "memory-a", profile_id: firstProfile, content: "ข้อมูลส่วนตัวของบัญชี A", created_at: "2026-12-25T10:00:00Z" },
+    { id: "memory-b", profile_id: secondProfile, content: "ข้อมูลส่วนตัวของบัญชี B", created_at: "2026-12-25T10:01:00Z" }
+  ];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(profileId) {
+          return {
+            all: async () => ({
+              results: stored.filter(row => row.profile_id === profileId)
+                .map(({ id, content, created_at }) => ({ id, content, created_at }))
+            })
+          };
+        }
+      };
+    }
+  };
+
+  const firstAccess = await createAccessTestContext(db, firstProfile);
+  const secondAccess = await createAccessTestContext(db, secondProfile);
+  const firstResponse = await worker.fetch(new Request("https://example.test/api/memory", {
+    headers: firstAccess.headers
+  }), firstAccess.env);
+  const secondResponse = await worker.fetch(new Request("https://example.test/api/memory", {
+    headers: secondAccess.headers
+  }), secondAccess.env);
+  const firstBody = await firstResponse.json();
+  const secondBody = await secondResponse.json();
+
+  assert.equal(firstResponse.status, 200);
+  assert.equal(secondResponse.status, 200);
+  assert.deepEqual(firstBody.memories.map(item => item.id), ["memory-a"]);
+  assert.deepEqual(secondBody.memories.map(item => item.id), ["memory-b"]);
+  assert.equal(JSON.stringify(firstBody).includes("ข้อมูลส่วนตัวของบัญชี B"), false);
+  assert.equal(JSON.stringify(secondBody).includes("ข้อมูลส่วนตัวของบัญชี A"), false);
+});
+
+
+test("concurrent authenticated remember requests persist only to each caller profile", async () => {
+  const firstProfile = "123e4567-e89b-42d3-a456-426614174041";
+  const secondProfile = "123e4567-e89b-42d3-a456-426614174042";
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => {
+              if (/INSERT INTO user_memories/i.test(sql)) writes.push(values);
+              return { success: true };
+            },
+            all: async () => ({ results: [] }),
+            first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+          };
+        }
+      };
+    }
+  };
+  const [firstAccess, secondAccess] = await Promise.all([
+    createAccessTestContext(db, firstProfile),
+    createAccessTestContext(db, secondProfile)
+  ]);
+  const sendRememberRequest = (access, message) => worker.fetch(new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ mode: "internal", message, profileId: "attacker-controlled-profile" })
+  }), access.env);
+
+  const [firstResponse, secondResponse] = await Promise.all([
+    sendRememberRequest(firstAccess, "จำไว้ว่า ข้อมูลเฉพาะบัญชีแรก"),
+    sendRememberRequest(secondAccess, "จำไว้ว่า ข้อมูลเฉพาะบัญชีที่สอง")
+  ]);
+  const [firstBody, secondBody] = await Promise.all([firstResponse.json(), secondResponse.json()]);
+
+  assert.equal(firstResponse.status, 200);
+  assert.equal(secondResponse.status, 200);
+  assert.equal(firstBody.memorySaved, true);
+  assert.equal(secondBody.memorySaved, true);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes.map(values => values[1]).sort(), [firstProfile, secondProfile].sort());
+  assert.deepEqual(writes.map(values => values[2]).sort(), ["ข้อมูลเฉพาะบัญชีแรก", "ข้อมูลเฉพาะบัญชีที่สอง"].sort());
+});
+
+
+test("task progress reads and writes remain isolated across concurrent Access profiles", async () => {
+  const firstProfile = "123e4567-e89b-42d3-a456-426614174051";
+  const secondProfile = "123e4567-e89b-42d3-a456-426614174052";
+  const rows = new Map();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            all: async () => {
+              const row = rows.get(values[0]);
+              return { results: row ? [{ ...row }] : [] };
+            },
+            run: async () => {
+              const current = rows.get(values[0]);
+              const expectedVersion = values[4];
+              if (current && current.version !== expectedVersion) return { success: true, meta: { changes: 0 } };
+              if (!current && expectedVersion !== 0) return { success: true, meta: { changes: 0 } };
+              rows.set(values[0], {
+                tasks_json: values[1],
+                version: values[2],
+                updated_at: values[3]
+              });
+              return { success: true, meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const [firstAccess, secondAccess] = await Promise.all([
+    createAccessTestContext(db, firstProfile),
+    createAccessTestContext(db, secondProfile)
+  ]);
+  const initialize = (access, title) => worker.fetch(new Request(
+    "https://example.test/api/tasks/progress?profileId=spoofed-profile",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...access.headers },
+      body: JSON.stringify({ operation: "initialize", tasks: [{ id: "task-1", title }] })
+    }
+  ), access.env);
+  const [firstWrite, secondWrite] = await Promise.all([
+    initialize(firstAccess, "งานของบัญชีแรก"),
+    initialize(secondAccess, "งานของบัญชีที่สอง")
+  ]);
+  assert.equal(firstWrite.status, 200);
+  assert.equal(secondWrite.status, 200);
+
+  const read = access => worker.fetch(new Request(
+    "https://example.test/api/tasks/progress?profileId=spoofed-profile",
+    { headers: access.headers }
+  ), access.env);
+  const [firstRead, secondRead] = await Promise.all([read(firstAccess), read(secondAccess)]);
+  const [firstBody, secondBody] = await Promise.all([firstRead.json(), secondRead.json()]);
+
+  assert.equal(firstRead.status, 200);
+  assert.equal(secondRead.status, 200);
+  assert.equal(firstBody.tasks[0].title, "งานของบัญชีแรก");
+  assert.equal(secondBody.tasks[0].title, "งานของบัญชีที่สอง");
+  assert.equal(JSON.stringify(firstBody).includes("งานของบัญชีที่สอง"), false);
+  assert.equal(JSON.stringify(secondBody).includes("งานของบัญชีแรก"), false);
+  assert.deepEqual([...rows.keys()].sort(), [firstProfile, secondProfile].sort());
+});
+
+
+test("task progress rejects oversized snapshots without writing to D1", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174054";
+  const oversizedHistory = Array.from({ length: 500 }, (_, index) => ({
+    from: "todo", to: "todo", at: new Date(index * 1000).toISOString(),
+    evidence: "e".repeat(500), reason: "r".repeat(500)
+  }));
+  const existingTasks = [{
+    id: "task-1", title: "Large history", status: "todo", dependsOn: [],
+    evidence: [], history: oversizedHistory, blocker: null
+  }];
+  const stored = JSON.stringify(existingTasks);
+  assert.ok(new TextEncoder().encode(stored).byteLength > 256 * 1024);
+  let writes = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            all: async () => ({ results: [{ tasks_json: stored, version: 7 }] }),
+            run: async () => { writes += 1; return { success: true, meta: { changes: 1 } }; }
+          };
+        }
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const response = await worker.fetch(new Request("https://example.test/api/tasks/progress", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ operation: "transition", taskId: "task-1", status: "in_progress", expectedVersion: 7 })
+  }), access.env);
+  const body = await response.json();
+  assert.equal(response.status, 413);
+  assert.equal(body.error, "TASK_PROGRESS_SNAPSHOT_TOO_LARGE");
+  assert.equal(writes, 0);
+});
+
+
+test("task progress rejects a concurrent same-profile write instead of overwriting newer state", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174053";
+  const rows = new Map();
+  let readCount = 0;
+  let releaseReads;
+  const readsReady = new Promise(resolve => { releaseReads = resolve; });
+  const db = {
+    prepare() {
+      return {
+        bind(...values) {
+          return {
+            all: async () => {
+              const snapshot = rows.get(values[0]);
+              readCount += 1;
+              if (readCount === 2) releaseReads();
+              await readsReady;
+              return { results: snapshot ? [{ ...snapshot }] : [] };
+            },
+            run: async () => {
+              const current = rows.get(values[0]);
+              const expectedVersion = values[4];
+              if (current && current.version !== expectedVersion) return { success: true, meta: { changes: 0 } };
+              if (!current && expectedVersion !== 0) return { success: true, meta: { changes: 0 } };
+              rows.set(values[0], { tasks_json: values[1], version: values[2], updated_at: values[3] });
+              return { success: true, meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const send = title => worker.fetch(new Request("https://example.test/api/tasks/progress", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ operation: "initialize", tasks: [{ id: "task-1", title }] })
+  }), access.env);
+  const responses = await Promise.all([send("first concurrent write"), send("second concurrent write")]);
+  const statuses = responses.map(response => response.status).sort();
+  assert.deepEqual(statuses, [200, 409]);
+  assert.equal(rows.get(profileId).version, 1);
+  const conflict = await Promise.all(responses.map(async response => ({ status: response.status, body: await response.json() })));
+  assert.equal(conflict.filter(item => item.body.error === "TASK_PROGRESS_VERSION_CONFLICT").length, 1);
+});
+
+
+test("chat rate limit rejects excess requests before calling Gemini", async () => {
+  let key = null;
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.10"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), {
+    DB:mockDb(), GEMINI_API_KEY:"test-key",
+    CHAT_RATE_LIMIT:{limit:async(input)=>{key=input.key;return {success:false};}}
+  });
+  const body=await response.json();
+  assert.equal(response.status,429);
+  assert.equal(body.error,"CHAT_RATE_LIMIT_EXCEEDED");
+  assert.equal(response.headers.get("Retry-After"),"60");
+  assert.equal(key,"chat:203.0.113.10");
+});
+
+test("chat fails closed when configured rate limiter is unavailable", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.11"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), {
+    DB:mockDb(), GEMINI_API_KEY:"test-key",
+    CHAT_RATE_LIMIT:{limit:async()=>{throw new Error("private limiter detail");}}
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,"RATE_LIMITER_UNAVAILABLE");
+  assert.equal(JSON.stringify(body).includes("private limiter detail"),false);
+});
+
+test("chat rate limit uses verified profile identity instead of client profileId", async () => {
+  const access=await createAccessTestContext(mockDb(),"123e4567-e89b-42d3-a456-426614174000");
+  let key=null;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ตอบแล้ว"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json",...access.headers,"cf-connecting-ip":"203.0.113.12"},
+      body:JSON.stringify({message:"สวัสดี",profileId:"spoofed-profile"})
+    }),{...access.env,GEMINI_API_KEY:"test-key",CHAT_RATE_LIMIT:{limit:async(input)=>{key=input.key;return {success:true};}}});
+    assert.equal(response.status,200);
+    assert.equal(key,"chat:123e4567-e89b-42d3-a456-426614174000");
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+
+test("public feedback rejects oversized request bodies before D1 writes", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {meta:{changes:1}}; } }; } }; } };
+  const oversized = JSON.stringify({question:"q",answer:"a",rating:5,comment:"x".repeat(16 * 1024)});
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST",headers:{"Content-Type":"application/json"},body:oversized
+  }), {DB:db});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+  assert.equal(writes,0);
+});
+
+test("public feedback rejects oversized declared content length", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Content-Length":String(16 * 1024 + 1)},
+    body:JSON.stringify({question:"q",answer:"a",rating:5,comment:"ok"})
+  }), {DB:{prepare(){throw new Error("D1 must not be accessed");}}});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("public feedback rate limit rejects before any D1 write", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.10"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{limit:async ({key}) => { assert.equal(key,"feedback:203.0.113.10"); return {success:false}; }} });
+  assert.equal(response.status,429);
+  assert.equal(response.headers.get("Retry-After"),"60");
+  assert.equal(writes,0);
+});
+
+test("public feedback rate limiter failure fails closed before D1 write", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.11"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{limit:async () => { throw new Error("limiter unavailable"); }} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"RATE_LIMITER_UNAVAILABLE");
+  assert.equal(writes,0);
+});
+
+test("public feedback rate limiter requires edge client IP when configured", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{limit:async () => ({success:true})} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
+  assert.equal(writes,0);
+});
+
+
+test("configured but malformed public feedback rate limiter fails closed", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { run: async () => { writes++; return {success:true}; } }; } }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/feedback", {
+    method:"POST", headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.12"},
+    body:JSON.stringify({question:"Question",answer:"Answer",rating:5})
+  }), { DB:db, FEEDBACK_RATE_LIMIT:{} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"RATE_LIMITER_MISCONFIGURED");
+  assert.equal(writes,0);
+});
+
+
+test("chat fails closed when configured rate limiter binding is malformed", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.13"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), { DB:mockDb(), GEMINI_API_KEY:"test-key", CHAT_RATE_LIMIT:{} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"RATE_LIMITER_MISCONFIGURED");
+});
+
+test("anonymous chat fails closed when configured limiter has no edge client IP", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), { DB:mockDb(), GEMINI_API_KEY:"test-key", CHAT_RATE_LIMIT:{limit:async()=>({success:true})} });
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
+});
+
+
+test("GitHub outbound read endpoints enforce configured per-IP rate limits", async () => {
+  const originalFetch=globalThis.fetch;
+  let outbound=0, limiterKeys=[];
+  globalThis.fetch=async()=>{outbound++;return new Response("{}",{status:200});};
+  const env={GITHUB_READ_RATE_LIMIT:{limit:async({key})=>{limiterKeys.push(key);return {success:false};}}};
+  try {
+    const sha="a".repeat(40);
+    const requests=[
+      new Request("https://example.test/api/ci/evidence?sha="+sha,{headers:{"cf-connecting-ip":"203.0.113.20"}}),
+      new Request("https://example.test/api/github/commit?sha="+sha,{headers:{"cf-connecting-ip":"203.0.113.20"}}),
+      new Request("https://example.test/api/github/compare?base="+sha+"&head="+"b".repeat(40),{headers:{"cf-connecting-ip":"203.0.113.20"}})
+    ];
+    for(const request of requests){
+      const response=await worker.fetch(request,env);
+      assert.equal(response.status,429);
+      assert.equal(response.headers.get("Retry-After"),"60");
+      assert.equal((await response.json()).error,"GITHUB_READ_RATE_LIMIT_EXCEEDED");
+    }
+    assert.equal(outbound,0);
+    assert.deepEqual(limiterKeys,["github-read:203.0.113.20","github-read:203.0.113.20","github-read:203.0.113.20"]);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+test("GitHub outbound read endpoints fail closed on malformed limiter configuration", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/github/commit?sha="+"a".repeat(40),{headers:{"cf-connecting-ip":"203.0.113.21"}}),{GITHUB_READ_RATE_LIMIT:{}});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"GITHUB_RATE_LIMITER_MISCONFIGURED");
+});
+
+test("GitHub outbound read endpoints fail closed when client IP is missing", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/github/commit?sha="+"a".repeat(40)),{GITHUB_READ_RATE_LIMIT:{limit:async()=>({success:true})}});
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
+});
+
+
+test("chat rejects request bodies larger than 256 KiB before model or database work", async () => {
+  let modelCalls=0;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{modelCalls++;return new Response("{}",{status:200});};
+  try {
+    const payload={message:"hello",history:[{role:"user",content:"x".repeat(270*1024)}]};
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
+    }),{GEMINI_API_KEY:"test-key"});
+    assert.equal(response.status,413);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+    assert.equal(modelCalls,0);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+test("chat rejects declared oversized content length without reading JSON", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/chat",{
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(300*1024)},body:"{}"
+  }),{});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("knowledge submission audit requires Access and reviewer credentials and is read-only", async () => {
+  const rows=[{knowledge_id:"knowledge-1",profile_id:"123e4567-e89b-42d3-a456-426614174060",submission_type:"knowledge_submission",submitted_at:"2026-12-25 16:00:00"}];
+  let capturedSql="",capturedArgs=[];
+  const db={prepare(sql){capturedSql=sql;return{bind(...args){capturedArgs=args;return this;},all:async()=>({results:rows}),first:async()=>rows[0]};}};
+  const access=await createAccessTestContext(db,null);
+  const env={...access.env,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const noAccess=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  assert.equal(noAccess.status,401);
+  assert.equal((await noAccess.json()).error,"ACCESS_TOKEN_REQUIRED");
+
+  const denied=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:access.headers
+  }),env);
+  assert.equal(denied.status,401);
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit?limit=500",{
+    headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.readOnly,true);
+  assert.deepEqual(body.results,rows);
+  assert.match(capturedSql,/FROM knowledge_submission_audit/);
+  assert.deepEqual(capturedArgs,[100]);
+  const method=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    method:"POST",headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  assert.equal(method.status,405);
+});
+
+test("knowledge submission audit filters one knowledge ID with Access and a bound read-only query", async () => {
+  const row={knowledge_id:"knowledge-exact",profile_id:"123e4567-e89b-42d3-a456-426614174060",submission_type:"feedback_correction",submitted_at:"2026-12-25 16:00:00"};
+  let sql="",args=[];
+  const db={prepare(value){sql=value;return{bind(...values){args=values;return this;},first:async()=>row};}};
+  const access=await createAccessTestContext(db,null);
+  const env={...access.env,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit?knowledgeId=knowledge-exact",{
+    headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.deepEqual(args,["knowledge-exact"]);
+  assert.match(sql,/WHERE knowledge_id = \? LIMIT 1/);
+  assert.deepEqual(body.results,[row]);
+  assert.equal(body.readOnly,true);
+});
+
+test("knowledge submission audit fails closed when reviewer configuration or migration is unavailable", async () => {
+  const unconfiguredAccess=await createAccessTestContext(mockDb(),null);
+  const unconfiguredEnv={...unconfiguredAccess.env};
+  const unconfigured=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:unconfiguredAccess.headers
+  }),unconfiguredEnv);
+  assert.equal(unconfigured.status,503);
+  assert.equal((await unconfigured.json()).error,"REVIEW_TOKEN_NOT_CONFIGURED");
+
+  const db={prepare(){return{bind(){return this;},all:async()=>{throw new Error("no such table: knowledge_submission_audit");}};}};
+  const access=await createAccessTestContext(db,null);
+  const env={...access.env,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+  }),env);
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,"KNOWLEDGE_SUBMISSION_AUDIT_UNAVAILABLE");
+});
+
+
+test("Gemini upstream errors return generic details and never log provider error text", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  const secretLikeProviderDetail = "sensitive-provider-detail-test-value";
+  const logged = [];
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { message: secretLikeProviderDetail }
+  }), { status: 403, headers: { "Content-Type": "application/json" } });
+  console.error = (...args) => logged.push(args.map(String).join(" "));
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello" })
+    }), { GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "GEMINI_API_ERROR");
+    assert.equal(body.upstreamStatus, 403);
+    assert.equal(JSON.stringify(body).includes(secretLikeProviderDetail), false);
+    assert.equal(logged.some(line => line.includes(secretLikeProviderDetail)), false);
+    assert.ok(logged.some(line => line.includes("gemini_api_error") && line.includes("403")));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});
+
+
+test("Gemini network failures do not expose exception details in logs or responses", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  const sensitiveDetail = "sensitive-network-detail-test-value";
+  const logged = [];
+  globalThis.fetch = async () => { throw new Error(sensitiveDetail); };
+  console.error = (...args) => logged.push(args.map(String).join(" "));
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello" })
+    }), { GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "UPSTREAM_UNREACHABLE");
+    assert.equal(JSON.stringify(body).includes(sensitiveDetail), false);
+    assert.equal(logged.some(line => line.includes(sensitiveDetail)), false);
+    assert.ok(logged.some(line => line.includes("gemini_fetch_failed")));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});
+
+
+test("Gemini rejects malformed success payloads and missing candidate text", async () => {
+  const originalFetch=globalThis.fetch;
+  const cases=[
+    {response:new Response("{not-json",{status:200}),status:502,error:"UPSTREAM_INVALID_JSON"},
+    {response:new Response("null",{status:200}),status:502,error:"UPSTREAM_INVALID_RESPONSE"},
+    {response:new Response(JSON.stringify({candidates:[]}),{status:200}),status:502,error:"EMPTY_MODEL_RESPONSE"}
+  ];
+  try {
+    for(const item of cases){
+      globalThis.fetch=async()=>item.response;
+      const response=await worker.fetch(new Request("https://example.test/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+      }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+      const body=await response.json();
+      assert.equal(response.status,item.status);
+      assert.equal(body.error,item.error);
+      assert.equal(body.success,false);
+    }
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+test("Gemini blocked responses use allowlisted reasons and never echo provider-controlled reason text", async () => {
+  const originalFetch=globalThis.fetch;
+  const hostileReason="SAFETY-private-provider-detail";
+  try {
+    globalThis.fetch=async()=>new Response(JSON.stringify({
+      promptFeedback:{blockReason:"SAFETY"},
+      candidates:[]
+    }),{status:200});
+    const blocked=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const blockedBody=await blocked.json();
+    assert.equal(blocked.status,502);
+    assert.equal(blockedBody.error,"MODEL_RESPONSE_BLOCKED");
+    assert.equal(blockedBody.reason,"SAFETY");
+
+    globalThis.fetch=async()=>new Response(JSON.stringify({
+      candidates:[{finishReason:hostileReason,content:{parts:[]}}]
+    }),{status:200});
+    const empty=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const emptyBody=await empty.json();
+    assert.equal(empty.status,502);
+    assert.equal(emptyBody.error,"EMPTY_MODEL_RESPONSE");
+    assert.equal(emptyBody.reason,"EMPTY_RESPONSE");
+    assert.equal(JSON.stringify(emptyBody).includes(hostileReason),false);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+
+test("Gemini HTTP failures are classified before attempting to parse provider bodies", async () => {
+  const originalFetch=globalThis.fetch;
+  const originalConsoleError=console.error;
+  const secret="provider-private-error-body";
+  const logged=[];
+  try {
+    globalThis.fetch=async()=>new Response(secret,{status:429});
+    console.error=(...args)=>logged.push(args.map(String).join(" "));
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+    }),{GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    assert.equal(response.status,502);
+    assert.equal(body.error,"GEMINI_API_ERROR");
+    assert.equal(body.upstreamStatus,429);
+    assert.equal(JSON.stringify(body).includes(secret),false);
+    assert.equal(logged.some(line=>line.includes(secret)),false);
+    assert.ok(logged.some(line=>line.includes("gemini_api_error")&&line.includes("429")));
+  } finally {
+    globalThis.fetch=originalFetch;
+    console.error=originalConsoleError;
+  }
 });

@@ -230,3 +230,8 @@ Gemini upstream failures return stable public error codes and generic user-facin
 - Request body accepts a unified diff and a bounded source inventory (up to 100 files, 30,000 characters per file, 250,000 characters total).
 - Returns a review report and a separate approval requirement; high-impact paths require the repository-write scope.
 - This endpoint does not execute tests, apply patches, write files, create branches or pull requests, merge, or deploy. CI evidence must be retrieved from GitHub Actions independently; client-submitted test claims are not accepted.
+
+
+## Identity and Personal Memory Security Gate
+
+The current client-generated `profileId` is an identifier, not authentication. Personal memory and task-progress endpoints must not be described as account-private until verified identity is enforced server-side. See [`docs/IDENTITY-AND-MEMORY-SECURITY.md`](docs/IDENTITY-AND-MEMORY-SECURITY.md) for affected routes, the target identity design, mandatory regression tests, and release gates. No identity provider or production configuration is assumed to be active.

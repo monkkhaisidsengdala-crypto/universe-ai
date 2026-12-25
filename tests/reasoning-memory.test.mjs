@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker-standalone.js";
+import { createAccessTestContext } from "./helpers/cloudflare-access-test-context.mjs";
 
 const profileId = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -42,7 +43,8 @@ test("memory insights return aggregate topic counts without memory content", asy
       ] }) };
     } };
   } };
-  const response = await worker.fetch(new Request("https://example.test/api/memory/insights?profileId=" + profileId), { DB: db });
+  const access = await createAccessTestContext(db, profileId);
+  const response = await worker.fetch(new Request("https://example.test/api/memory/insights?profileId=spoofed-profile", { headers: access.headers }), access.env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.memoryCount, 2);
@@ -54,10 +56,10 @@ test("memory insights return aggregate topic counts without memory content", asy
 });
 
 test("memory insights require a valid profile ID", async () => {
-  const response = await worker.fetch(new Request("https://example.test/api/memory/insights?profileId=invalid"), { DB: {} });
+  const response = await worker.fetch(new Request("https://example.test/api/memory/insights?profileId=" + profileId), { DB: {} });
   const body = await response.json();
-  assert.equal(response.status, 400);
-  assert.equal(body.error, "INVALID_PROFILE_ID");
+  assert.equal(response.status, 401);
+  assert.equal(body.error, "ACCESS_TOKEN_REQUIRED");
 });
 
 

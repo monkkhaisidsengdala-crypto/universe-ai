@@ -6,6 +6,8 @@ import { verifyApprovalPatchBinding } from "./approval-patch-binding-core.js";
 import { isAuthorizedApprovalReviewer } from "./approval-auth-core.js";
 import { reviewSafeCodeProposal } from "./safe-code-agent-core.js";
 import { prepareApprovalAuditChainAppend, verifyApprovalAuditChainRows } from "./approval-audit-chain-store.js";
+import { authenticateCloudflareAccess } from "./cloudflare-access-auth.js";
+import { resolveCloudflareAccessProfile } from "./cloudflare-access-profile-core.js";
 /* Universe AI Worker 5.6.0 — standalone bundle. */
 
 /*
@@ -700,10 +702,10 @@ const HEADERS = {
   "Content-Type": "application/json; charset=utf-8"
 };
 
-function json(data, status = 200, requestId = crypto.randomUUID()) {
+function json(data, status = 200, requestId = crypto.randomUUID(), extraHeaders = {}) {
   return new Response(JSON.stringify({ requestId, ...data }), {
     status,
-    headers: HEADERS
+    headers: { ...HEADERS, ...extraHeaders }
   });
 }
 function text(value, max = 12000) {
@@ -917,7 +919,7 @@ export function formatSelfEvaluationSummary(evaluation, language = "th") {
 }
 
 // 5.8.0: deterministic response composer for model-independent chat mode.
-export function buildInternalBrainReply({ message, decision, memories = [] } = {}) {
+export function buildInternalBrainReply({ message, decision, memories = [], personalMemories = [] } = {}) {
   const task = String(message ?? "").trim().slice(0, 12000);
   if (!task || !decision?.success) return { success: false, error: "INVALID_INTERNAL_BRAIN_INPUT" };
   const thai = /[ก-๙]/.test(task);
@@ -935,6 +937,13 @@ export function buildInternalBrainReply({ message, decision, memories = [] } = {
   else if (Array.isArray(memories) && memories.length) {
     lines.push("", thai ? "ความรู้ภายในที่ค้นพบ:" : "Retrieved internal knowledge:");
     for (const item of memories.slice(0, 3)) lines.push("- " + String(item.title || "Untitled") + (item.source ? " (" + String(item.source) + ")" : ""));
+  }
+  if (Array.isArray(personalMemories) && personalMemories.length) {
+    lines.push("", thai ? "ความจำส่วนตัวที่เกี่ยวข้อง:" : "Relevant personal memories:");
+    for (const item of personalMemories.slice(0, 3)) {
+      const content = String(item?.content || "").trim().slice(0, 600);
+      if (content) lines.push("- " + content);
+    }
   }
   lines.push("", thai
     ? "สถานะ: เป็นการวิเคราะห์และวางแผนแบบ deterministic ยังไม่ได้ดำเนินการเปลี่ยนแปลงระบบหรือยืนยันผลภายนอก"
@@ -1349,11 +1358,9 @@ function summarizeMemoryTopics(rows) {
   })).filter(item => item.count > 0);
 }
 
-async function handleMemoryInsights(request, env, requestId) {
+async function handleMemoryInsights(request, env, requestId, profileId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
-  const url = new URL(request.url);
-  const profileId = validProfileId(url.searchParams.get("profileId"));
-  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  if (!profileId) return json({success:false,error:"ACCESS_IDENTITY_REQUIRED"},401,requestId);
   try {
     const result = await env.DB.prepare(
       "SELECT id,content,created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
@@ -1373,14 +1380,25 @@ async function handleMemoryInsights(request, env, requestId) {
   }
 }
 
+async function resolveAccessProfileId(request, env) {
+  const authentication = await authenticateCloudflareAccess(request, env);
+  if (!authentication.success) return authentication;
+  if (!env.DB) return { success: false, status: 503, error: "DATABASE_UNAVAILABLE" };
+  const mapping = await resolveCloudflareAccessProfile(env.DB, authentication.identity);
+  if (!mapping.success) console.error("access_identity_mapping_failed", mapping.error);
+  return mapping;
+}
+
 function validProfileId(value) {
   const id = String(value || "").trim();
   return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }
 
 async function saveLongTermMemory(db, profileId, content) {
-  const value = text(content, 1000);
-  if (!profileId || !value) return { saved: false };
+  const raw = String(content ?? "").trim();
+  if (!profileId || !raw) return { saved: false, error: "MEMORY_CONTENT_REQUIRED" };
+  if (raw.length > 1000) return { saved: false, error: "MEMORY_CONTENT_TOO_LONG" };
+  const value = raw;
   const id = crypto.randomUUID();
   await db.prepare(
     "INSERT INTO user_memories (id, profile_id, content) VALUES (?, ?, ?)"
@@ -1416,11 +1434,9 @@ async function retrieveLongTermMemory(db, profileId, message) {
 }
 
 
-async function handleTaskProgress(request, env, requestId) {
+async function handleTaskProgress(request, env, requestId, profileId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},503,requestId);
-  const url = new URL(request.url);
-  const profileId = validProfileId(url.searchParams.get("profileId"));
-  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  if (!profileId) return json({success:false,error:"ACCESS_IDENTITY_REQUIRED"},401,requestId);
   const table = "task_progress_snapshots";
   try {
     if (request.method === "GET") {
@@ -1434,8 +1450,13 @@ async function handleTaskProgress(request, env, requestId) {
       if (!Array.isArray(tasks)) return json({success:false,error:"TASK_PROGRESS_DATA_INVALID"},500,requestId);
       return json({success:true,exists:true,version:Number(row.version)||1,updatedAt:row.updated_at,tasks,summary:summarizeProgress(tasks)},200,requestId);
     }
-    let body;
-    try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+    const parsedBody = await readBoundedJsonBody(request,CHAT_MAX_BODY_BYTES);
+    if (!parsedBody.success) {
+      const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+      return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 256 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+    }
+    const body = parsedBody.value;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
     const operation = String(body.operation || "");
     const currentResult = await env.DB.prepare(
       "SELECT tasks_json, version FROM " + table + " WHERE profile_id = ? LIMIT 1"
@@ -1470,12 +1491,20 @@ async function handleTaskProgress(request, env, requestId) {
     }
     if (!result.valid) return json({success:false,error:"TASK_PROGRESS_VALIDATION_FAILED",message:result.reason,version},422,requestId);
     const nextTasks = result.tasks;
+    const serializedTasks = JSON.stringify(nextTasks);
+    if (new TextEncoder().encode(serializedTasks).byteLength > 256 * 1024) {
+      return json({success:false,error:"TASK_PROGRESS_SNAPSHOT_TOO_LARGE",message:"ข้อมูลความคืบหน้ามีขนาดเกินขีดจำกัด กรุณาลดประวัติงานก่อนบันทึก"},413,requestId);
+    }
     const nextVersion = version + 1;
     const updatedAt = new Date().toISOString();
-    await env.DB.prepare(
+    const write = await env.DB.prepare(
       "INSERT INTO " + table + " (profile_id,tasks_json,version,updated_at) VALUES (?,?,?,?) " +
-      "ON CONFLICT(profile_id) DO UPDATE SET tasks_json=excluded.tasks_json, version=excluded.version, updated_at=excluded.updated_at"
-    ).bind(profileId,JSON.stringify(nextTasks),nextVersion,updatedAt).run();
+      "ON CONFLICT(profile_id) DO UPDATE SET tasks_json=excluded.tasks_json, version=excluded.version, updated_at=excluded.updated_at " +
+      "WHERE " + table + ".version = ?"
+    ).bind(profileId,serializedTasks,nextVersion,updatedAt,version).run();
+    if (Number(write.meta?.changes) !== 1) {
+      return json({success:false,error:"TASK_PROGRESS_VERSION_CONFLICT",message:"ข้อมูลถูกแก้ไขพร้อมกัน กรุณาโหลดข้อมูลล่าสุดแล้วลองใหม่"},409,requestId);
+    }
     return json({success:true,version:nextVersion,tasks:nextTasks,summary:summarizeProgress(nextTasks),...(result.restoredStatus?{restoredStatus:result.restoredStatus}:{})},200,requestId);
   } catch(error) {
     console.error("task_progress_failed",requestId,safeError(error));
@@ -1486,9 +1515,16 @@ async function handleTaskProgress(request, env, requestId) {
 
 
 
+const SAFE_CODE_REVIEW_MAX_BODY_BYTES = 1024 * 1024;
+
 async function handleSafeCodeReview(request,requestId) {
-  let body;
-  try { body=await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody = await readBoundedJsonBody(request,SAFE_CODE_REVIEW_MAX_BODY_BYTES);
+  if (!parsedBody.success) {
+    const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 1 MiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
   const patch=typeof body.patch==="string"?body.patch:"";
   if(patch.length>24000)return json({success:false,error:"PATCH_TOO_LARGE"},413,requestId);
   const sources=Array.isArray(body.sources)?body.sources:[];
@@ -1547,7 +1583,13 @@ async function handleApprovals(request,env,requestId) {
       const result=await env.DB.prepare("SELECT id,scope,resource,reason,status,created_at,expires_at,reviewed_at,patch_sha256,base_commit_sha,target_branch,files_json FROM approval_requests ORDER BY created_at DESC LIMIT 50").all();
       return json({success:true,count:result.results?.length||0,requests:result.results||[],requiresHumanApproval:true,executionEnabled:false},200,requestId);
     }
-    let body;try{body=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,requestId);}
+    const parsedBody=await readBoundedJsonBody(request,16*1024);
+    if(!parsedBody.success){
+      const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";
+      return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+    }
+    const body=parsedBody.value;
+    if(!body||typeof body!=="object"||Array.isArray(body))return json({success:false,error:"INVALID_JSON"},400,requestId);
     if(body.operation==="review") {
       const id=text(body.id,80),decision=text(body.decision,20),reason=text(body.reviewReason,1000);
       if(!id||!["approve","reject"].includes(decision))return json({success:false,error:"INVALID_APPROVAL_DECISION"},400,requestId);
@@ -1617,11 +1659,9 @@ async function handleApprovals(request,env,requestId) {
   }
 }
 
-async function handleMemoryList(request, env, requestId) {
+async function handleMemoryList(request, env, requestId, profileId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
-  const url = new URL(request.url);
-  const profileId = validProfileId(url.searchParams.get("profileId"));
-  if (!profileId) return json({success:false,error:"INVALID_PROFILE_ID"},400,requestId);
+  if (!profileId) return json({success:false,error:"ACCESS_IDENTITY_REQUIRED"},401,requestId);
   try {
     const result = await env.DB.prepare(
       "SELECT id, content, created_at FROM user_memories WHERE profile_id = ? ORDER BY created_at DESC LIMIT 50"
@@ -1633,10 +1673,18 @@ async function handleMemoryList(request, env, requestId) {
   }
 }
 
+const CORE_PLAN_MAX_BODY_BYTES = 256 * 1024;
+
 async function handleCorePlan(request, env, requestId) {
-  let body;
-  try { body = await request.json(); }
-  catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody = await readBoundedJsonBody(request,CORE_PLAN_MAX_BODY_BYTES);
+  if (!parsedBody.success) {
+    const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 256 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({success:false,error:"INVALID_JSON"},400,requestId);
+  }
 
   const rawMessage = String(body.message ?? "").trim();
   if (rawMessage.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
@@ -1869,6 +1917,18 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   let memories = [], personalMemories = [];
   let knowledgeStatus = env.DB ? "ok" : "unavailable";
   let memoryStatus = env.DB && profileId ? "ok" : "disabled";
+  let memorySaved = false;
+  const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\s*[:：-]?\s*(.+)$/is);
+  if (env.DB && profileId && rememberMatch && rememberMatch[1].trim()) {
+    try {
+      const saved = await saveLongTermMemory(env.DB, profileId, rememberMatch[1].trim());
+      memorySaved = saved.saved;
+      if (!saved.saved) memoryStatus = "rejected";
+    } catch (error) {
+      memoryStatus = "error";
+      console.error("internal_brain_memory_save_failed", requestId, safeError(error));
+    }
+  }
   if (env.DB) {
     const reads = await Promise.allSettled([
       retrieveKnowledge(env.DB, message),
@@ -1884,7 +1944,7 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   if (!cognition.success) return json({success:false,error:"COGNITION_INPUT_INVALID",message:cognition.error},400,requestId);
   const decision = buildAutonomousDecision({ message, knowledgeCount:memories.length,
     historyCount:cognition.history.length, history:cognition.history, externalModelAvailable:Boolean(env.GEMINI_API_KEY) });
-  const composed = buildInternalBrainReply({message,decision,memories});
+  const composed = buildInternalBrainReply({message,decision,memories,personalMemories});
   if (!composed.success) return json({success:false,error:"INTERNAL_REASONING_FAILED"},500,requestId);
   const totalMs = Math.round((performance.now() - requestStartedAt) * 100) / 100;
   return json({
@@ -1895,32 +1955,119 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
     reasoningWorkflow:decision.workflow, autonomousDecision:decision,
     selfEvaluation:decision.workflow.selfEvaluation, selfEvaluationSummary:formatSelfEvaluationSummary(decision.workflow.selfEvaluation, /[ก-๙]/.test(message) ? "th" : "en"),
     commitCiEvidence, commitCiEvidenceSummary:summarizeCommitCiEvidence(commitCiEvidence, /[ก-๙]/.test(message) ? "th" : "en"),
-    knowledgeUsed:memories.length, knowledgeStatus, memoryStatus,
+    knowledgeUsed:memories.length, knowledgeStatus, memoryStatus, memorySaved,
     personalMemoryUsed:personalMemories.length, evidenceSources:describeEvidence(memories),
     performanceMetrics:{databaseMs,totalMs}, limitations:decision.limitations,
     review:{mode:"deterministic_internal_review",verified:false}
   },200,requestId);
 }
 
+async function enforceGitHubReadRateLimit(request,env,requestId) {
+  if (env.GITHUB_READ_RATE_LIMIT === undefined || env.GITHUB_READ_RATE_LIMIT === null) return null;
+  if (typeof env.GITHUB_READ_RATE_LIMIT.limit !== "function") {
+    return json({success:false,error:"GITHUB_RATE_LIMITER_MISCONFIGURED"},503,requestId);
+  }
+  const ip=request.headers.get("cf-connecting-ip");
+  if (!ip) return json({success:false,error:"CLIENT_IP_UNAVAILABLE"},503,requestId);
+  try {
+    const result=await env.GITHUB_READ_RATE_LIMIT.limit({key:"github-read:"+ip});
+    if (!result || result.success !== true) return json({success:false,error:"GITHUB_READ_RATE_LIMIT_EXCEEDED"},429,requestId,{"Retry-After":"60"});
+    return null;
+  } catch {
+    return json({success:false,error:"GITHUB_RATE_LIMITER_UNAVAILABLE"},503,requestId);
+  }
+}
+
+const CHAT_MAX_BODY_BYTES = 256 * 1024;
+
+async function readBoundedJsonBody(request,maxBytes) {
+  const declared=Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) return {success:false,error:"REQUEST_BODY_TOO_LARGE"};
+  if (!request.body) return {success:false,error:"INVALID_JSON"};
+  const reader=request.body.getReader();
+  const chunks=[];
+  let total=0;
+  try {
+    while(true) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      total+=value.byteLength;
+      if(total>maxBytes) {
+        await reader.cancel();
+        return {success:false,error:"REQUEST_BODY_TOO_LARGE"};
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return {success:false,error:"INVALID_JSON"};
+  }
+  const bytes=new Uint8Array(total);
+  let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  try {
+    return {success:true,value:JSON.parse(new TextDecoder().decode(bytes))};
+  } catch {
+    return {success:false,error:"INVALID_JSON"};
+  }
+}
+
+async function readBoundedJsonObject(request,maxBytes) {
+  const parsed=await readBoundedJsonBody(request,maxBytes);
+  if(!parsed.success)return parsed;
+  if(!parsed.value||typeof parsed.value!=="object"||Array.isArray(parsed.value))return {success:false,error:"INVALID_JSON"};
+  return parsed;
+}
+
 async function handleChat(request, env, requestId) {
   const requestStartedAt = performance.now();
 
-  let body;
-  try { body = await request.json(); }
-  catch { return json({ success:false, error:"INVALID_JSON", message:"Request body must be valid JSON" }, 400, requestId); }
+  const parsedBody=await readBoundedJsonBody(request,CHAT_MAX_BODY_BYTES);
+  if(!parsedBody.success) {
+    const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 256 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body=parsedBody.value;
+  if(!body || typeof body!=="object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON",message:"Request body must be a JSON object"},400,requestId);
 
   const rawMessage = String(body.message ?? "").trim();
   if (rawMessage.length > 12000) return json({ success:false, error:"MESSAGE_TOO_LONG", message:"Message exceeds 12000 characters" }, 413, requestId);
   const message = text(rawMessage);
   if (!message) return json({ success:false, error:"EMPTY_MESSAGE", message:"Message is required" }, 400, requestId);
+  // A browser-supplied profileId is never an identity credential. Personal memory
+  // is enabled only after verifying the Cloudflare Access assertion server-side.
+  let profileId = null;
+  if (request.headers.get("cf-access-jwt-assertion")) {
+    const identity = await resolveAccessProfileId(request, env);
+    if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+    profileId = identity.profileId;
+  }
+
+  // Cloudflare's approximate, per-location limiter protects expensive chat work.
+  // Authenticated requests use server identity; anonymous requests use the edge IP.
+  if (env.CHAT_RATE_LIMIT !== undefined && env.CHAT_RATE_LIMIT !== null) {
+    if (typeof env.CHAT_RATE_LIMIT.limit !== "function") {
+      return json({success:false,error:"RATE_LIMITER_MISCONFIGURED",message:"ระบบจำกัดคำขอไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง"},503,requestId);
+    }
+    const actor = profileId || request.headers.get("cf-connecting-ip");
+    if (!actor) return json({success:false,error:"CLIENT_IP_UNAVAILABLE",message:"ไม่สามารถตรวจสอบต้นทางคำขอได้"},503,requestId);
+    let rateLimit;
+    try {
+      rateLimit = await env.CHAT_RATE_LIMIT.limit({ key: "chat:" + actor });
+    } catch {
+      return json({success:false,error:"RATE_LIMITER_UNAVAILABLE",message:"ระบบจำกัดคำขอไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง"},503,requestId);
+    }
+    if (!rateLimit || rateLimit.success !== true) {
+      return json({success:false,error:"CHAT_RATE_LIMIT_EXCEEDED",message:"ส่งข้อความบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"},429,requestId,{"Retry-After":"60"});
+    }
+  }
+
   const commitCiEvidence = await getRequestedCommitCiEvidence(message);
   // Explicit internal mode is model-free; it is also the fallback when no provider key exists.
   if (body.mode === "internal" || !env.GEMINI_API_KEY) {
-    return handleInternalBrainChat({ message, history: body.history, profileId: validProfileId(body.profileId), commitCiEvidence }, env, requestId, requestStartedAt);
+    return handleInternalBrainChat({ message, history: body.history, profileId, commitCiEvidence }, env, requestId, requestStartedAt);
   }
 
   const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
-  const profileId = validProfileId(body.profileId);
   const rememberMatch = message.match(/^(?:จำไว้ว่า|โปรดจำไว้ว่า|remember that)\s*[:：-]?\s*(.+)$/is);
   let memorySaved = false;
   let personalMemories = [];
@@ -2030,34 +2177,60 @@ async function handleChat(request, env, requestId) {
       signal: AbortSignal.timeout(25000)
     });
   } catch (error) {
-    console.error("gemini_fetch_failed", requestId, safeError(error));
+    // Network exception messages can contain internal details; log only the request identifier.
+    console.error("gemini_fetch_failed", requestId);
     return json({ success:false, error:"UPSTREAM_UNREACHABLE", message:"เชื่อมต่อบริการโมเดลไม่สำเร็จ กรุณาลองใหม่" }, 502, requestId);
   }
 
   const geminiRequestMs = Math.round((performance.now() - geminiStartedAt) * 100) / 100;
-  let data;
-  try { data = await upstream.json(); }
-  catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
-
   if (!upstream.ok) {
-    const providerMessage = text(data?.error?.message || "Gemini request failed", 500);
-    console.error("gemini_api_error", requestId, upstream.status, providerMessage);
+    // Classify HTTP failures before parsing untrusted provider bodies.
+    // Upstream error bodies may contain sensitive request or account details; log only the status.
+    console.error("gemini_api_error", requestId, upstream.status);
     return json({
       success:false, error:"GEMINI_API_ERROR", message:"บริการโมเดลไม่สามารถประมวลผลคำขอนี้ได้ กรุณาลองใหม่",
       upstreamStatus:upstream.status
     }, 502, requestId);
   }
 
-  const usageMetadata = data.usageMetadata || {};
+  let data;
+  try { data = await upstream.json(); }
+  catch { return json({ success:false, error:"UPSTREAM_INVALID_JSON", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง", upstreamStatus:upstream.status }, 502, requestId); }
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return json({ success:false, error:"UPSTREAM_INVALID_RESPONSE", message:"โมเดลส่งข้อมูลกลับมาไม่ถูกต้อง" }, 502, requestId);
+  }
+
+  const usageMetadata = data.usageMetadata && typeof data.usageMetadata === "object" && !Array.isArray(data.usageMetadata)
+    ? data.usageMetadata : {};
   const tokenUsage = {
     promptTokenCount: Number.isFinite(Number(usageMetadata.promptTokenCount)) ? Number(usageMetadata.promptTokenCount) : null,
     candidatesTokenCount: Number.isFinite(Number(usageMetadata.candidatesTokenCount)) ? Number(usageMetadata.candidatesTokenCount) : null,
     totalTokenCount: Number.isFinite(Number(usageMetadata.totalTokenCount)) ? Number(usageMetadata.totalTokenCount) : null
   };
-  const answer = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+  const candidate = Array.isArray(data.candidates) ? data.candidates[0] : null;
+  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+  const answer = parts
+    .filter(part => part && typeof part.text === "string")
+    .map(part => part.text)
+    .join("")
+    .trim();
   if (!answer) {
-    const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "EMPTY_RESPONSE";
-    return json({ success:false, error:"EMPTY_MODEL_RESPONSE", message:"โมเดลไม่ส่งข้อความคำตอบ", reason }, 502, requestId);
+    const rawReason = typeof data.promptFeedback?.blockReason === "string"
+      ? data.promptFeedback.blockReason
+      : typeof candidate?.finishReason === "string" ? candidate.finishReason : "";
+    const allowedReasons = new Set([
+      "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "OTHER",
+      "MAX_TOKENS", "STOP", "FINISH_REASON_UNSPECIFIED"
+    ]);
+    const reason = allowedReasons.has(rawReason) ? rawReason : "EMPTY_RESPONSE";
+    const blockedReasons = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"]);
+    return json({
+      success:false,
+      error:blockedReasons.has(reason) ? "MODEL_RESPONSE_BLOCKED" : "EMPTY_MODEL_RESPONSE",
+      message:blockedReasons.has(reason) ? "โมเดลไม่สามารถตอบคำขอนี้ได้" : "โมเดลไม่ส่งข้อความคำตอบ",
+      reason
+    }, 502, requestId);
   }
   const evaluationStartedAt = performance.now();
   const review = reviewResponse({ answer, message });
@@ -2107,10 +2280,25 @@ async function handleChat(request, env, requestId) {
   }, 200, requestId);
 }
 
-async function handleLearn(request, env, requestId) {
+
+async function insertKnowledgeSubmission(env, profileId, record, submissionType) {
+  if (!profileId) throw new Error("VERIFIED_SUBMITTER_REQUIRED");
+  const knowledgeId = record.id;
+  const knowledgeInsert = env.DB.prepare(
+    "INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)"
+  ).bind(knowledgeId,record.title,record.content,record.source,record.category,record.confidence,record.status);
+  const auditInsert = env.DB.prepare(
+    "INSERT INTO knowledge_submission_audit (knowledge_id,profile_id,submission_type) VALUES (?,?,?)"
+  ).bind(knowledgeId,profileId,submissionType);
+  await env.DB.batch([knowledgeInsert,auditInsert]);
+  return knowledgeId;
+}
+
+async function handleLearn(request, env, requestId, profileId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE",message:"D1 binding DB is missing" },500,requestId);
-  let body;
-  try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody=await readBoundedJsonObject(request,32*1024);
+  if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 32*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,requestId);}
+  const body=parsedBody.value;
   const title = text(body.title,200);
   const rawContent = String(body.content ?? "").trim();
   if (rawContent.length > 12000) return json({success:false,error:"CONTENT_TOO_LONG"},413,requestId);
@@ -2118,8 +2306,10 @@ async function handleLearn(request, env, requestId) {
   if (!title || !content) return json({success:false,error:"TITLE_AND_CONTENT_REQUIRED"},400,requestId);
   const id = crypto.randomUUID();
   try {
-    await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
-      .bind(id,title,content,text(body.source || "user-submission",200),text(body.category || "general",100),0.5,"pending_review").run();
+    await insertKnowledgeSubmission(env,profileId,{
+      id,title,content,source:text(body.source || "user-submission",200),
+      category:text(body.category || "general",100),confidence:0.5,status:"pending_review"
+    },"knowledge_submission");
     return json({success:true,id,status:"pending_review",message:"ส่งความรู้เข้าคิวรอตรวจสอบแล้ว"},200,requestId);
   } catch(error) {
     console.error("knowledge_insert_failed",requestId,safeError(error));
@@ -2150,6 +2340,31 @@ function authorizedKnowledgeReviewer(request, env) {
   return configured.length >= 24 && supplied === "Bearer " + configured;
 }
 
+async function handleKnowledgeSubmissionAudit(request, env, requestId) {
+  const access = await authenticateCloudflareAccess(request,env);
+  if (!access.success) return json({success:false,error:access.error},access.status,requestId);
+  if (!authorizedKnowledgeReviewer(request,env)) {
+    return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
+  }
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  if (request.method !== "GET") return json({success:false,error:"METHOD_NOT_ALLOWED"},405,requestId);
+  const url = new URL(request.url);
+  const knowledgeId = text(url.searchParams.get("knowledgeId") || "",100);
+  const parsedLimit = Number(url.searchParams.get("limit") || 50);
+  const limit = Number.isInteger(parsedLimit) ? Math.max(1,Math.min(parsedLimit,100)) : 50;
+  try {
+    const statement = knowledgeId
+      ? env.DB.prepare("SELECT knowledge_id,profile_id,submission_type,submitted_at FROM knowledge_submission_audit WHERE knowledge_id = ? LIMIT 1").bind(knowledgeId)
+      : env.DB.prepare("SELECT knowledge_id,profile_id,submission_type,submitted_at FROM knowledge_submission_audit ORDER BY submitted_at DESC LIMIT ?").bind(limit);
+    const result = knowledgeId ? await statement.first() : await statement.all();
+    const rows = knowledgeId ? (result ? [result] : []) : (result.results || []);
+    return json({success:true,count:rows.length,results:rows,readOnly:true},200,requestId);
+  } catch(error) {
+    console.error("knowledge_submission_audit_read_failed",requestId,safeError(error));
+    return json({success:false,error:"KNOWLEDGE_SUBMISSION_AUDIT_UNAVAILABLE",message:"ตรวจสอบตาราง audit ไม่ได้ กรุณาตรวจ migration 0012 ในฐานข้อมูลเป้าหมาย"},503,requestId);
+  }
+}
+
 async function handleKnowledgeReview(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   if (!authorizedKnowledgeReviewer(request,env)) return json({success:false,error: env.KNOWLEDGE_REVIEW_TOKEN ? "UNAUTHORIZED" : "REVIEW_TOKEN_NOT_CONFIGURED",message:"ต้องตั้งค่า KNOWLEDGE_REVIEW_TOKEN อย่างปลอดภัยก่อนใช้งาน"}, env.KNOWLEDGE_REVIEW_TOKEN ? 401 : 503,requestId);
@@ -2164,8 +2379,9 @@ async function handleKnowledgeReview(request, env, requestId) {
     }
   }
   if (request.method === "POST") {
-    let body;
-    try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+    const parsedBody=await readBoundedJsonObject(request,16*1024);
+      if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,requestId);}
+      const body=parsedBody.value;
     const id = text(body.id,100);
     const action = text(body.action,20);
     if (!id || !["approve","reject"].includes(action)) return json({success:false,error:"INVALID_REVIEW_ACTION",message:"ต้องระบุ id และ action เป็น approve หรือ reject"},400,requestId);
@@ -2203,7 +2419,7 @@ async function handleKnowledgeReview(request, env, requestId) {
 
 function qualityPolarity(v){const x=String(v||"").toLowerCase();return{negative:/(ไม่ใช่|ไม่มี|ไม่รองรับ|ล้มเหลว|ผิดพลาด|cannot|not |never|false|failed|unsupported)/i.test(x),positive:/(ใช่|มีระบบ|รองรับ|สำเร็จ|ทำงานได้|can |supports|true|success|available)/i.test(x),numbers:x.match(/\b\d+(?:\.\d+)?\b/g)||[]};}
 function detectKnowledgeConflicts(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],ta=normalize(a.title||""),tb=normalize(b.title||""),A=new Set(ta.split(" ").filter(x=>x.length>=2)),B=new Set(tb.split(" ").filter(x=>x.length>=2)),n=[...A].filter(x=>B.has(x)).length,u=new Set([...A,...B]).size,sim=u?n/u:0;if(sim<0.5&&ta!==tb)continue;const pa=qualityPolarity(a.content),pb=qualityPolarity(b.content),pol=(pa.negative&&pb.positive)||(pa.positive&&pb.negative),num=pa.numbers.length&&pb.numbers.length&&pa.numbers.some(x=>!pb.numbers.includes(x))&&pb.numbers.some(x=>!pa.numbers.includes(x));if(!pol&&!num)continue;pairs.push({first:{id:a.id,title:a.title,content:text(a.content,500)},second:{id:b.id,title:b.title,content:text(b.content,500)},signals:{titleSimilarity:Number(sim.toFixed(2)),polarityConflict:pol,numberConflict:Boolean(num)},status:"possible_conflict",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
-async function handleQualityDiagnostics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT question,answer,rating,comment FROM feedback ORDER BY rowid DESC LIMIT 100").all(),rows=r.results||[],low=rows.filter(x=>Number(x.rating)<=2),byTask={};for(const x of low){const t=classifyTask(x.question||"");byTask[t]=(byTask[t]||0)+1;}const avg=rows.length?Number((rows.reduce((a,x)=>a+Number(x.rating||0),0)/rows.length).toFixed(2)):null,signals=[];if(low.length)signals.push("พบ Feedback คะแนนต่ำ ควรตรวจตัวอย่างคำถามและคำตอบ");if(low.some(x=>/(ช้า|timeout|error|ผิดพลาด|ล้มเหลว)/i.test(String(x.comment||""))))signals.push("มีความคิดเห็นที่กล่าวถึงข้อผิดพลาดหรือความล่าช้า");if(rows.length<5)signals.push("ข้อมูลยังน้อยเกินไปสำหรับสรุปแนวโน้ม");return json({success:true,diagnostics:{sampleSize:rows.length,averageRating:avg,lowRatingCount:low.length,lowRatingTaskTypes:byTask},signals,reviewRequired:true,modelWeightsUpdated:false,note:"การจัดกลุ่ม Feedback ไม่ใช่การพิสูจน์สาเหตุ"},200,id);}catch(e){console.error("quality_diagnostics_failed",id,safeError(e));return json({success:false,error:"QUALITY_DIAGNOSTICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleQualityDiagnostics(request,env,id){if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,id);if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT question,answer,rating,comment FROM feedback ORDER BY rowid DESC LIMIT 100").all(),rows=r.results||[],low=rows.filter(x=>Number(x.rating)<=2),byTask={};for(const x of low){const t=classifyTask(x.question||"");byTask[t]=(byTask[t]||0)+1;}const avg=rows.length?Number((rows.reduce((a,x)=>a+Number(x.rating||0),0)/rows.length).toFixed(2)):null,signals=[];if(low.length)signals.push("พบ Feedback คะแนนต่ำ ควรตรวจตัวอย่างคำถามและคำตอบ");if(low.some(x=>/(ช้า|timeout|error|ผิดพลาด|ล้มเหลว)/i.test(String(x.comment||""))))signals.push("มีความคิดเห็นที่กล่าวถึงข้อผิดพลาดหรือความล่าช้า");if(rows.length<5)signals.push("ข้อมูลยังน้อยเกินไปสำหรับสรุปแนวโน้ม");return json({success:true,diagnostics:{sampleSize:rows.length,averageRating:avg,lowRatingCount:low.length,lowRatingTaskTypes:byTask},signals,reviewRequired:true,modelWeightsUpdated:false,note:"การจัดกลุ่ม Feedback ไม่ใช่การพิสูจน์สาเหตุ"},200,id);}catch(e){console.error("quality_diagnostics_failed",id,safeError(e));return json({success:false,error:"QUALITY_DIAGNOSTICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 
 function similarityScore(a,b){const A=new Set(normalize(a).split(" ").filter(x=>x.length>=2)),B=new Set(normalize(b).split(" ").filter(x=>x.length>=2));if(!A.size&&!B.size)return 1;const intersection=[...A].filter(x=>B.has(x)).length,union=new Set([...A,...B]).size;return union?intersection/union:0;}
 function detectKnowledgeDuplicates(items){const rows=Array.isArray(items)?items.slice(0,100):[],pairs=[];for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j],titleSimilarity=similarityScore(a.title,b.title),contentSimilarity=similarityScore(a.content,b.content),exactTitle=normalize(a.title)===normalize(b.title);if(!((exactTitle&&contentSimilarity>=0.65)||(titleSimilarity>=0.85&&contentSimilarity>=0.85)))continue;pairs.push({first:{id:a.id,title:a.title},second:{id:b.id,title:b.title},signals:{titleSimilarity:Number(titleSimilarity.toFixed(2)),contentSimilarity:Number(contentSimilarity.toFixed(2)),exactTitle},status:"possible_duplicate",requiresHumanReview:true});if(pairs.length>=20)return pairs;}return pairs;}
@@ -2214,7 +2430,9 @@ function detectKnowledgeDuplicates(items){const rows=Array.isArray(items)?items.
 async function handleKnowledgeVersionRollback(request,env,requestId){
   if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
-  let body;try{body=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,requestId);}
+  const parsedBody=await readBoundedJsonObject(request,4*1024);
+  if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 4*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,requestId);}
+  const body=parsedBody.value;
   const id=text(body.knowledgeId,100),version=Number(body.version);
   if(!id||!Number.isSafeInteger(version)||version<1||body.confirm!=="ROLLBACK")return json({success:false,error:"ROLLBACK_CONFIRMATION_REQUIRED",message:"ต้องระบุ knowledgeId, version และ confirm เป็น ROLLBACK"},400,requestId);
   try{
@@ -2255,18 +2473,22 @@ async function handleKnowledgeVersions(request,env,requestId){
   }catch(e){console.error("knowledge_versions_read_failed",requestId,safeError(e));return json({success:false,error:"KNOWLEDGE_VERSIONS_READ_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,requestId);}
 }
 
-async function handleKnowledgeConflicts(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],conflicts=detectKnowledgeConflicts(items);return json({success:true,scanned:Math.min(items.length,100),conflictCount:conflicts.length,conflicts,autoResolved:false,requiresHumanReview:true,limitation:"ตรวจจากชื่อเรื่อง คำปฏิเสธ และตัวเลข เป็นเพียงสัญญาณเบื้องต้น"},200,id);}catch(e){console.error("conflict_scan_failed",id,safeError(e));return json({success:false,error:"CONFLICT_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleKnowledgeConflicts(request,env,id){if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,id);if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],conflicts=detectKnowledgeConflicts(items);return json({success:true,scanned:Math.min(items.length,100),conflictCount:conflicts.length,conflicts,autoResolved:false,requiresHumanReview:true,limitation:"ตรวจจากชื่อเรื่อง คำปฏิเสธ และตัวเลข เป็นเพียงสัญญาณเบื้องต้น"},200,id);}catch(e){console.error("conflict_scan_failed",id,safeError(e));return json({success:false,error:"CONFLICT_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 
-async function handleKnowledgeDuplicates(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],duplicates=detectKnowledgeDuplicates(items);return json({success:true,scanned:Math.min(items.length,100),duplicateCount:duplicates.length,duplicates,autoMerged:false,requiresHumanReview:true,limitation:"ตรวจจากความคล้ายของชื่อเรื่องและเนื้อหา เป็นเพียงสัญญาณเบื้องต้น ไม่ยืนยันว่าเป็นข้อมูลซ้ำจริง"} ,200,id);}catch(e){console.error("knowledge_duplicate_scan_failed",id,safeError(e));return json({success:false,error:"DUPLICATE_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleKnowledgeDuplicates(request,env,id){if(!authorizedKnowledgeReviewer(request,env))return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,id);if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT id,title,content,category FROM knowledge WHERE status='approved' ORDER BY rowid DESC LIMIT 100").all(),items=r.results||[],duplicates=detectKnowledgeDuplicates(items);return json({success:true,scanned:Math.min(items.length,100),duplicateCount:duplicates.length,duplicates,autoMerged:false,requiresHumanReview:true,limitation:"ตรวจจากความคล้ายของชื่อเรื่องและเนื้อหา เป็นเพียงสัญญาณเบื้องต้น ไม่ยืนยันว่าเป็นข้อมูลซ้ำจริง"} ,200,id);}catch(e){console.error("knowledge_duplicate_scan_failed",id,safeError(e));return json({success:false,error:"DUPLICATE_SCAN_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 
-async function handleLearningProposal(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);let b;try{b=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,id);}const title=text(b.title,200),proposal=text(b.proposal,3000),reason=text(b.rationale,1500);if(!title||proposal.length<20)return json({success:false,error:"PROPOSAL_REQUIRED"},400,id);const key=crypto.randomUUID(),content="ข้อเสนอ: "+proposal+"\nเหตุผล: "+(reason||"ยังไม่ได้ระบุ")+"\nต้องผ่านการตรวจสอบโดยมนุษย์";try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,title,content,"human-reviewed-learning","improvement-proposal",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanApproval:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("proposal_write_failed",id,safeError(e));return json({success:false,error:"LEARNING_PROPOSAL_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
-async function handleQualityReflection(request,env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);let b;try{b=await request.json();}catch{return json({success:false,error:"INVALID_JSON"},400,id);}const q=text(b.question,2000),a=text(b.answer,5000),issue=text(b.issue,1500),rating=b.rating===undefined?null:Number(b.rating);if(!q||!a||!issue)return json({success:false,error:"QUESTION_ANSWER_ISSUE_REQUIRED"},400,id);if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))return json({success:false,error:"INVALID_RATING"},400,id);const key=crypto.randomUUID(),content="คำถาม: "+q+"\nคำตอบ: "+a+"\nปัญหา: "+issue+"\nคะแนน: "+(rating===null?"ไม่ระบุ":rating);try{await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)").bind(key,"Quality reflection: "+q.slice(0,150),content,"quality-reflection","quality-reflection",0.5,"pending_review").run();return json({success:true,id:key,status:"pending_review",requiresHumanReview:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("reflection_write_failed",id,safeError(e));return json({success:false,error:"QUALITY_REFLECTION_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleLearningProposal(request,env,id,profileId){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);const parsedBody=await readBoundedJsonObject(request,8*1024);
+  if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 8*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,id);}
+  const b=parsedBody.value;const title=text(b.title,200),proposal=text(b.proposal,3000),reason=text(b.rationale,1500);if(!title||proposal.length<20)return json({success:false,error:"PROPOSAL_REQUIRED"},400,id);const key=crypto.randomUUID(),content="ข้อเสนอ: "+proposal+"\nเหตุผล: "+(reason||"ยังไม่ได้ระบุ")+"\nต้องผ่านการตรวจสอบโดยมนุษย์";try{await insertKnowledgeSubmission(env,profileId,{id:key,title,content,source:"human-reviewed-learning",category:"improvement-proposal",confidence:0.5,status:"pending_review"},"learning_proposal");return json({success:true,id:key,status:"pending_review",requiresHumanApproval:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("proposal_write_failed",id,safeError(e));return json({success:false,error:"LEARNING_PROPOSAL_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
+async function handleQualityReflection(request,env,id,profileId){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);const parsedBody=await readBoundedJsonObject(request,16*1024);
+  if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,id);}
+  const b=parsedBody.value;const q=text(b.question,2000),a=text(b.answer,5000),issue=text(b.issue,1500),rating=b.rating===undefined?null:Number(b.rating);if(!q||!a||!issue)return json({success:false,error:"QUESTION_ANSWER_ISSUE_REQUIRED"},400,id);if(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5))return json({success:false,error:"INVALID_RATING"},400,id);const key=crypto.randomUUID(),content="คำถาม: "+q+"\nคำตอบ: "+a+"\nปัญหา: "+issue+"\nคะแนน: "+(rating===null?"ไม่ระบุ":rating);try{await insertKnowledgeSubmission(env,profileId,{id:key,title:"Quality reflection: "+q.slice(0,150),content,source:"quality-reflection",category:"quality-reflection",confidence:0.5,status:"pending_review"},"quality_reflection");return json({success:true,id:key,status:"pending_review",requiresHumanReview:true,modelWeightsUpdated:false},200,id);}catch(e){console.error("reflection_write_failed",id,safeError(e));return json({success:false,error:"QUALITY_REFLECTION_WRITE_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
 async function handleQualityMetrics(env,id){if(!env.DB)return json({success:false,error:"DATABASE_UNAVAILABLE"},500,id);try{const r=await env.DB.prepare("SELECT rating FROM feedback ORDER BY rowid DESC LIMIT 100").all(),ratings=(r.results||[]).map(x=>Number(x.rating)).filter(x=>Number.isInteger(x)&&x>=1&&x<=5),recent=ratings.slice(0,25),previous=ratings.slice(25,50),avg=a=>a.length?Number((a.reduce((x,y)=>x+y,0)/a.length).toFixed(2)):null,ra=avg(recent),pa=avg(previous),delta=ra!==null&&pa!==null?Number((ra-pa).toFixed(2)):null;return json({success:true,metrics:{sampleSize:ratings.length,recent:{sampleSize:recent.length,averageRating:ra},previous:{sampleSize:previous.length,averageRating:pa},ratingDelta:delta,trend:delta===null?"insufficient_data":delta>0.15?"improving_signal":delta< -0.15?"declining_signal":"stable_signal"},regressionProtection:{automatedTests:true,modelWeightsUpdated:false},note:"เปรียบเทียบคะแนน 25 รายการล่าสุดกับ 25 รายการก่อนหน้า เป็นเพียงสัญญาณแนวโน้ม"},200,id);}catch(e){console.error("quality_metrics_failed",id,safeError(e));return json({success:false,error:"QUALITY_METRICS_FAILED",message:"เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่"},500,id);}}
-async function handleFeedbackCorrection(request, env, requestId) {
+async function handleFeedbackCorrection(request, env, requestId, profileId) {
   if (!env.DB) return json({ success:false,error:"DATABASE_UNAVAILABLE" },500,requestId);
-  let body;
-  try { body = await request.json(); }
-  catch { return json({ success:false,error:"INVALID_JSON" },400,requestId); }
+  const parsedBody=await readBoundedJsonObject(request,16*1024);
+  if(!parsedBody.success){const tooLarge=parsedBody.error==="REQUEST_BODY_TOO_LARGE";return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16*1024 bytes":"Request body must be a JSON object"},tooLarge?413:400,requestId);}
+  const body=parsedBody.value;
   const question = text(body.question,2000);
   const correctedAnswer = text(body.correctedAnswer,5000);
   if (!question || !correctedAnswer) return json({success:false,error:"QUESTION_AND_CORRECTION_REQUIRED"},400,requestId);
@@ -2275,8 +2497,10 @@ async function handleFeedbackCorrection(request, env, requestId) {
   const title = "Feedback correction: " + question.slice(0,150);
   const content = "คำถาม: " + question + "\nคำตอบที่แก้ไข: " + correctedAnswer;
   try {
-    await env.DB.prepare("INSERT INTO knowledge (id,title,content,source,category,confidence,status) VALUES (?,?,?,?,?,?,?)")
-      .bind(id,title,content,"feedback-correction","feedback-correction",0.5,"pending_review").run();
+    await insertKnowledgeSubmission(env,profileId,{
+      id,title,content,source:"feedback-correction",category:"feedback-correction",
+      confidence:0.5,status:"pending_review"
+    },"feedback_correction");
     return json({success:true,id,status:"pending_review",learningMode:"human_review_required",modelWeightsUpdated:false,message:"รับคำแก้ไขแล้ว ส่งเข้าคิวรอตรวจสอบโดยมนุษย์"},200,requestId);
   } catch(error) {
     console.error("feedback_correction_write_failed",requestId,safeError(error));
@@ -2314,10 +2538,17 @@ async function handleFeedbackSummary(env, requestId) {
   }
 }
 
+const FEEDBACK_MAX_BODY_BYTES = 16 * 1024;
+
 async function handleFeedback(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
-  let body;
-  try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody = await readBoundedJsonBody(request,FEEDBACK_MAX_BODY_BYTES);
+  if (!parsedBody.success) {
+    const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 16 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
   const parsed = recordFeedback({
     question:text(body.question,2000), answer:text(body.answer,5000),
     rating:Number(body.rating), comment:text(body.comment,1000)
@@ -2340,8 +2571,17 @@ async function health(env, requestId) {
     try { await env.DB.prepare("SELECT 1").first(); database = "connected"; }
     catch(error) { database = "error"; console.error("health_db_failed",requestId,safeError(error)); }
   }
+  const modelProviderConfigured = typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim().length > 0;
+  const providerVerified = false;
+  const ready = database === "connected" && modelProviderConfigured && providerVerified;
   return json({
-    success:true,name:"Universe AI API",status:database === "connected" ? "online" : "degraded",version:VERSION,model:MODEL,database,
+    success:true,name:"Universe AI API",status:ready ? "online" : "degraded",version:VERSION,model:MODEL,database,
+    databaseReady: database === "connected",
+    readiness: ready ? "ready" : "unverified",
+    modelProvider: modelProviderConfigured ? "gemini" : "internal_fallback",
+    modelProviderConfigured,
+    modelProviderConnectivity: modelProviderConfigured ? "not_checked" : "not_configured",
+    modelProviderVerified: providerVerified,
     features:["Autonomous Brain Decision API","Bounded Model-Independent Reasoning","Gemini Chat","Multi-Constraint Assessment","Plan Priority Scoring","Reasoning Plan Review","Autonomous Reasoning Workflow","Memory Topic Intelligence","Evidence-Based Intelligence","Knowledge Source Attribution","Knowledge Freshness Detection","Evidence Support Assessment","Evidence Progress Reporting","Adaptive Cognitive Core 1.1","Task-Aware Reasoning Plans","Heuristic Response Review","Reasoning Diagnostics","D1 Knowledge Retrieval","Opt-in Long-term Memory","Feedback Aggregation","Human-reviewed Correction Intake","Pending Knowledge Review","Protected Human Review API","Core Planning API","Knowledge-Augmented Planning","Adaptive Strategy Selection","Context Intelligence","Relevance Confidence Scoring","Self-Evaluation Diagnostics","Context Trust Boundaries","Strict Input Length Validation","Error Intelligence","Feedback-Based Improvement Proposals","Knowledge Conflict Detection","Continuous Quality Metrics","Regression Protection","Structured Diagnostics","Performance Intelligence","Per-Request Bottleneck Analysis","Prompt and Token Diagnostics","Task-Aware Performance History"]
   },200,requestId);
 }
@@ -2356,6 +2596,8 @@ export default {
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/ci/evidence" && request.method === "GET") {
+        const limited = await enforceGitHubReadRateLimit(request,env,requestId);
+        if (limited) return limited;
         const sha = url.searchParams.get("sha") || "";
         const result = await fetchCommitCiEvidence(sha);
         const status = result.error === "INVALID_COMMIT_SHA" ? 400 :
@@ -2364,12 +2606,16 @@ export default {
       }
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
       if (url.pathname === "/api/github/commit" && request.method === "GET") {
+        const limited = await enforceGitHubReadRateLimit(request,env,requestId);
+        if (limited) return limited;
         const sha = url.searchParams.get("sha") || "";
         const result = await fetchGitHubReadSnapshot(sha,{token:env.GITHUB_TOKEN || ""});
         const status = result.success ? 200 : result.error === "INVALID_COMMIT_SHA" ? 400 : result.status === 404 ? 404 : result.status === 403 || result.status === 429 ? 503 : 502;
         return json(result,status,requestId);
       }
       if (url.pathname === "/api/github/compare" && request.method === "GET") {
+        const limited = await enforceGitHubReadRateLimit(request,env,requestId);
+        if (limited) return limited;
         const base = url.searchParams.get("base") || "";
         const head = url.searchParams.get("head") || "";
         const result = await compareGitHubCommits(base,head,{token:env.GITHUB_TOKEN || ""});
@@ -2378,7 +2624,13 @@ export default {
       }
       if (url.pathname === "/api/tools/catalog" && request.method === "GET") return json({success:true,version:VERSION,orchestratorVersion:"1.0.0",tools:listOrchestratorTools(),executionEnabled:false},200,requestId);
       if (url.pathname === "/api/tools/plan" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const plan = buildToolPlan(body.goal, body.tools ?? null);
         if (!plan.success) return json(plan,plan.error === "GOAL_TOO_LONG" ? 413 : 400,requestId);
         return json(plan,200,requestId);
@@ -2387,7 +2639,13 @@ export default {
         return json({success:true,version:VERSION,skillEngineVersion:"1.0.0",skills:listSkills(),count:SKILLS.length,executableCodeLoaded:false},200,requestId);
       }
       if (url.pathname === "/api/skills/match" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const message = String(body.message ?? "").trim();
         if (!message) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
         if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
@@ -2397,27 +2655,56 @@ export default {
       }
       if (url.pathname === "/api/performance/metrics" && request.method === "GET") return handlePerformanceMetrics(request,env,requestId);
       if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,env,requestId);
-      if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
+      if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleLearn(request,env,requestId,identity.profileId);
+      }
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
+      if (url.pathname === "/api/knowledge/submission-audit") return handleKnowledgeSubmissionAudit(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
-      if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) return handleTaskProgress(request,env,requestId);
+      if (url.pathname === "/api/tasks/progress" && (request.method === "GET" || request.method === "POST")) {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleTaskProgress(request,env,requestId,identity.profileId);
+      }
       if (url.pathname === "/api/code-agent/review" && request.method === "POST") return handleSafeCodeReview(request,requestId);
       if (url.pathname === "/api/approvals" && (request.method === "GET" || request.method === "POST")) return handleApprovals(request,env,requestId);
       if (url.pathname === "/api/approvals/review" && request.method === "POST") return handleApprovals(request,env,requestId);
-      if (url.pathname === "/api/memory" && request.method === "GET") return handleMemoryList(request,env,requestId);
-      if (url.pathname === "/api/memory/insights" && request.method === "GET") return handleMemoryInsights(request,env,requestId);
+      if (url.pathname === "/api/memory" && request.method === "GET") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleMemoryList(request,env,requestId,identity.profileId);
+      }
+      if (url.pathname === "/api/memory/insights" && request.method === "GET") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleMemoryInsights(request,env,requestId,identity.profileId);
+      }
       if (url.pathname === "/api/core/assess" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const candidate = String(body.candidate ?? "").trim();
         if (candidate.length > 12000) return json({success:false,error:"CANDIDATE_TOO_LONG"},413,requestId);
         if (!Array.isArray(body.constraints) || body.constraints.length === 0) return json({success:false,error:"CONSTRAINTS_REQUIRED"},400,requestId);
         return json({success:true,version:VERSION,assessment:evaluateConstraints(candidate,body.constraints)},200,requestId);
       }
       if (url.pathname === "/api/core/autonomy" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const message = String(body.message ?? "").trim();
         if (!message) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
         if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
@@ -2431,7 +2718,13 @@ export default {
         return json({success:true,version:VERSION,decision,requiresModelCall:false},200,requestId);
       }
       if (url.pathname === "/api/core/reasoning" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const raw = String(body.message ?? "").trim();
         if (raw.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
         if (!raw) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
@@ -2439,11 +2732,41 @@ export default {
         const toolPlan = buildToolPlan(raw);
         return json({success:true,version:VERSION,workflow,toolPlan,requiresModelCall:false,executionEnabled:false},200,requestId);
       }
-      if (url.pathname === "/api/feedback" && request.method === "POST") return handleFeedback(request,env,requestId);
+      if (url.pathname === "/api/feedback" && request.method === "POST") {
+        // Public ratings stay anonymous; throttle by the edge-observed client IP.
+        // Never trust a browser-supplied identity for public abuse controls.
+        if (env.FEEDBACK_RATE_LIMIT !== undefined && env.FEEDBACK_RATE_LIMIT !== null) {
+          if (typeof env.FEEDBACK_RATE_LIMIT.limit !== "function") {
+            return json({success:false,error:"RATE_LIMITER_MISCONFIGURED"},503,requestId);
+          }
+          const actor = request.headers.get("cf-connecting-ip");
+          if (!actor) return json({success:false,error:"CLIENT_IP_UNAVAILABLE"},503,requestId);
+          let rateLimit;
+          try {
+            rateLimit = await env.FEEDBACK_RATE_LIMIT.limit({ key: "feedback:" + actor });
+          } catch {
+            return json({success:false,error:"RATE_LIMITER_UNAVAILABLE"},503,requestId);
+          }
+          if (!rateLimit || rateLimit.success !== true) {
+            return json({success:false,error:"FEEDBACK_RATE_LIMIT_EXCEEDED"},429,requestId,{"Retry-After":"60"});
+          }
+        }
+        return handleFeedback(request,env,requestId);
+      }
       if (url.pathname === "/api/feedback/summary" && request.method === "GET") return handleFeedbackSummary(env,requestId);
-      if (url.pathname === "/api/feedback/correction" && request.method === "POST") return handleFeedbackCorrection(request,env,requestId);
+      if (url.pathname === "/api/feedback/correction" && request.method === "POST") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleFeedbackCorrection(request,env,requestId,identity.profileId);
+      }
       if (url.pathname === "/api/quality/evaluate" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const message = String(body.message ?? "").trim();
         const answer = String(body.answer ?? "").trim();
         if (message.length > 12000 || answer.length > 12000) return json({success:false,error:"TEXT_TOO_LONG"},413,requestId);
@@ -2451,12 +2774,20 @@ export default {
         if (!evaluation.success) return json(evaluation,400,requestId);
         return json({success:true,evaluation},200,requestId);
       }
-      if (url.pathname === "/api/quality/diagnostics" && request.method === "GET") return handleQualityDiagnostics(env,requestId);
+      if (url.pathname === "/api/quality/diagnostics" && request.method === "GET") return handleQualityDiagnostics(request,env,requestId);
       if (url.pathname === "/api/quality/metrics" && request.method === "GET") return handleQualityMetrics(env,requestId);
-      if (url.pathname === "/api/quality/reflection" && request.method === "POST") return handleQualityReflection(request,env,requestId);
-      if (url.pathname === "/api/knowledge/conflicts" && request.method === "GET") return handleKnowledgeConflicts(env,requestId);
-      if (url.pathname === "/api/knowledge/duplicates" && request.method === "GET") return handleKnowledgeDuplicates(env,requestId);
-      if (url.pathname === "/api/learning/proposals" && request.method === "POST") return handleLearningProposal(request,env,requestId);
+      if (url.pathname === "/api/quality/reflection" && request.method === "POST") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleQualityReflection(request,env,requestId,identity.profileId);
+      }
+      if (url.pathname === "/api/knowledge/conflicts" && request.method === "GET") return handleKnowledgeConflicts(request,env,requestId);
+      if (url.pathname === "/api/knowledge/duplicates" && request.method === "GET") return handleKnowledgeDuplicates(request,env,requestId);
+      if (url.pathname === "/api/learning/proposals" && request.method === "POST") {
+        const identity = await resolveAccessProfileId(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleLearningProposal(request,env,requestId,identity.profileId);
+      }
       return json({success:false,error:"NOT_FOUND",message:"Endpoint not found"},404,requestId);
     } catch(error) {
       console.error("worker_unhandled_error",requestId,safeError(error));
@@ -2464,4 +2795,3 @@ export default {
     }
   }
 };
-

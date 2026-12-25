@@ -44,10 +44,17 @@ test("recommends regression tests when source changes omit tests", () => {
   assert.ok(result.recommendations.some(item => item.includes("regression tests")));
 });
 
-test("rejects empty, oversized, duplicate and excessive-file patches", () => {
+test("accepts complete patches above legacy limits and rejects extreme inputs", () => {
   assert.equal(analyzePatchImpact("").validInput, false);
-  assert.equal(analyzePatchImpact("x".repeat(24001)).validInput, false);
+  const large = Array.from({ length: 12 }, (_, i) =>
+    makePatch(`src/${i}.js`, `const value${i} = 1;\n${"// context ".repeat(250)}`)
+  ).join("\n");
+  assert.ok(large.length > 24000);
+  const reviewed = analyzePatchImpact(large);
+  assert.equal(reviewed.validInput, true);
+  assert.equal(reviewed.files.length, 12);
+  assert.equal(analyzePatchImpact("x".repeat(1_000_001)).validInput, false);
   assert.equal(analyzePatchImpact(makePatch("src/a.js") + "\n" + makePatch("src/a.js")).validInput, false);
-  const many = Array.from({ length: 9 }, (_, i) => makePatch(`src/${i}.js`)).join("\n");
-  assert.equal(analyzePatchImpact(many).validInput, false);
+  const tooMany = Array.from({ length: 101 }, (_, i) => makePatch(`src/${i}.js`)).join("\n");
+  assert.equal(analyzePatchImpact(tooMany).validInput, false);
 });
