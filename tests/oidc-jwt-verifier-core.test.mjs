@@ -71,10 +71,17 @@ test("OIDC JWT verifier", async t => {
       issuer, audience, jwks, nowSeconds: now
     }), /TOKEN_NOT_YET_VALID/);
   });
-  await t.test("rejects unsupported algorithms and unknown signing keys", async () => {
-    await assert.rejects(async () => verifyOidcJwt(await token({}, privateKey, { alg: "none" }), {
-      issuer, audience, jwks, nowSeconds: now
-    }), /TOKEN_ALGORITHM_REJECTED/);
+  await t.test("rejects unsupported algorithms, critical extensions and unencoded payload mode", async () => {
+    for (const headers of [
+      { alg: "none" },
+      { crit: [] },
+      { crit: ["b64"] },
+      { b64: false }
+    ]) {
+      await assert.rejects(async () => verifyOidcJwt(await token({}, privateKey, headers), {
+        issuer, audience, jwks, nowSeconds: now
+      }), /TOKEN_ALGORITHM_REJECTED/);
+    }
     await assert.rejects(async () => verifyOidcJwt(await token({}, privateKey, { kid: "unknown" }), {
       issuer, audience, jwks, nowSeconds: now
     }), /SIGNING_KEY_NOT_FOUND/);
