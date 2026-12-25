@@ -2807,14 +2807,19 @@ test("knowledge submission audit filters one knowledge ID with Access and a boun
 });
 
 test("knowledge submission audit fails closed when reviewer configuration or migration is unavailable", async () => {
-  const unconfigured=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit"),{DB:mockDb()});
+  const unconfiguredAccess=await createAccessTestContext(mockDb(),null);
+  const unconfiguredEnv={...unconfiguredAccess.env};
+  const unconfigured=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
+    headers:unconfiguredAccess.headers
+  }),unconfiguredEnv);
   assert.equal(unconfigured.status,503);
   assert.equal((await unconfigured.json()).error,"REVIEW_TOKEN_NOT_CONFIGURED");
 
   const db={prepare(){return{bind(){return this;},all:async()=>{throw new Error("no such table: knowledge_submission_audit");}};}};
-  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  const access=await createAccessTestContext(db,null);
+  const env={...access.env,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
   const response=await worker.fetch(new Request("https://example.test/api/knowledge/submission-audit",{
-    headers:{Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
+    headers:{...access.headers,Authorization:"Bearer "+env.KNOWLEDGE_REVIEW_TOKEN}
   }),env);
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,"KNOWLEDGE_SUBMISSION_AUDIT_UNAVAILABLE");
