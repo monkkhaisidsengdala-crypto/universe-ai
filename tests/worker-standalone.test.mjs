@@ -1045,7 +1045,7 @@ test("knowledge duplicate scan does not flag shared titles with different conten
     {id:"a",title:"Universe AI version",content:"The API supports memory retrieval."},
     {id:"b",title:"Universe AI version",content:"The API does not support image generation."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates", { headers: { Authorization: "Bearer test-review-token-1234567890" } }),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates", { headers: { Authorization: "Bearer test-review-token-1234567890" } }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.duplicateCount,0);
