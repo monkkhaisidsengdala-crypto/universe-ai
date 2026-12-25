@@ -2315,10 +2315,12 @@ function authorizedKnowledgeReviewer(request, env) {
 }
 
 async function handleKnowledgeSubmissionAudit(request, env, requestId) {
-  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  const access = await authenticateCloudflareAccess(request,env);
+  if (!access.success) return json({success:false,error:access.error},access.status,requestId);
   if (!authorizedKnowledgeReviewer(request,env)) {
     return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
   }
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   if (request.method !== "GET") return json({success:false,error:"METHOD_NOT_ALLOWED"},405,requestId);
   const url = new URL(request.url);
   const knowledgeId = text(url.searchParams.get("knowledgeId") || "",100);
