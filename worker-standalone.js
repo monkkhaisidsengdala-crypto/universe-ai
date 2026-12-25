@@ -2122,7 +2122,7 @@ async function handleChat(request, env, requestId) {
   // confidence ranking choose one side. Conflict detection is heuristic and review-only.
   const knowledgeConflicts = detectKnowledgeConflicts(memories);
   const knowledgeConflictBlock = knowledgeConflicts.length
-    ? "\n\\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\\n" +
+    ? "\\n\\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\\n" +
       knowledgeConflicts.slice(0, 5).map((item, index) =>
         (index + 1) + ". หัวข้อ: " + text(item.first.title, 160) +
         "\\nข้อมูล A: " + text(item.first.content, 500) +
