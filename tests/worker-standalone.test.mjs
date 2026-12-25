@@ -2909,3 +2909,55 @@ test("Gemini network failures do not expose exception details in logs or respons
     console.error = originalConsoleError;
   }
 });
+
+
+test("Gemini rejects malformed success payloads and missing candidate text", async () => {
+  const originalFetch=globalThis.fetch;
+  const cases=[
+    {response:new Response("{not-json",{status:200}),status:502,error:"UPSTREAM_INVALID_JSON"},
+    {response:new Response("null",{status:200}),status:502,error:"UPSTREAM_INVALID_RESPONSE"},
+    {response:new Response(JSON.stringify({candidates:[]}),{status:200}),status:502,error:"EMPTY_MODEL_RESPONSE"}
+  ];
+  try {
+    for(const item of cases){
+      globalThis.fetch=async()=>item.response;
+      const response=await worker.fetch(new Request("https://example.test/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+      }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+      const body=await response.json();
+      assert.equal(response.status,item.status);
+      assert.equal(body.error,item.error);
+      assert.equal(body.success,false);
+    }
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+test("Gemini blocked responses use allowlisted reasons and never echo provider-controlled reason text", async () => {
+  const originalFetch=globalThis.fetch;
+  const hostileReason="SAFETY-private-provider-detail";
+  try {
+    globalThis.fetch=async()=>new Response(JSON.stringify({
+      promptFeedback:{blockReason:"SAFETY"},
+      candidates:[]
+    }),{status:200});
+    const blocked=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const blockedBody=await blocked.json();
+    assert.equal(blocked.status,502);
+    assert.equal(blockedBody.error,"MODEL_RESPONSE_BLOCKED");
+    assert.equal(blockedBody.reason,"SAFETY");
+
+    globalThis.fetch=async()=>new Response(JSON.stringify({
+      candidates:[{finishReason:hostileReason,content:{parts:[]}}]
+    }),{status:200});
+    const empty=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"hello"})
+    }),{DB:mockDb(),GEMINI_API_KEY:"test-key"});
+    const emptyBody=await empty.json();
+    assert.equal(empty.status,502);
+    assert.equal(emptyBody.error,"EMPTY_MODEL_RESPONSE");
+    assert.equal(emptyBody.reason,"EMPTY_RESPONSE");
+    assert.equal(JSON.stringify(emptyBody).includes(hostileReason),false);
+  } finally {globalThis.fetch=originalFetch;}
+});
