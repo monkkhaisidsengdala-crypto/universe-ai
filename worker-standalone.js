@@ -2314,6 +2314,29 @@ function authorizedKnowledgeReviewer(request, env) {
   return configured.length >= 24 && supplied === "Bearer " + configured;
 }
 
+async function handleKnowledgeSubmissionAudit(request, env, requestId) {
+  if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
+  if (!authorizedKnowledgeReviewer(request,env)) {
+    return json({success:false,error:env.KNOWLEDGE_REVIEW_TOKEN?"UNAUTHORIZED":"REVIEW_TOKEN_NOT_CONFIGURED"},env.KNOWLEDGE_REVIEW_TOKEN?401:503,requestId);
+  }
+  if (request.method !== "GET") return json({success:false,error:"METHOD_NOT_ALLOWED"},405,requestId);
+  const url = new URL(request.url);
+  const knowledgeId = text(url.searchParams.get("knowledgeId") || "",100);
+  const parsedLimit = Number(url.searchParams.get("limit") || 50);
+  const limit = Number.isInteger(parsedLimit) ? Math.max(1,Math.min(parsedLimit,100)) : 50;
+  try {
+    const statement = knowledgeId
+      ? env.DB.prepare("SELECT knowledge_id,profile_id,submission_type,submitted_at FROM knowledge_submission_audit WHERE knowledge_id = ? LIMIT 1").bind(knowledgeId)
+      : env.DB.prepare("SELECT knowledge_id,profile_id,submission_type,submitted_at FROM knowledge_submission_audit ORDER BY submitted_at DESC LIMIT ?").bind(limit);
+    const result = knowledgeId ? await statement.first() : await statement.all();
+    const rows = knowledgeId ? (result ? [result] : []) : (result.results || []);
+    return json({success:true,count:rows.length,results:rows,readOnly:true},200,requestId);
+  } catch(error) {
+    console.error("knowledge_submission_audit_read_failed",requestId,safeError(error));
+    return json({success:false,error:"KNOWLEDGE_SUBMISSION_AUDIT_UNAVAILABLE",message:"ตรวจสอบตาราง audit ไม่ได้ กรุณาตรวจ migration 0012 ในฐานข้อมูลเป้าหมาย"},503,requestId);
+  }
+}
+
 async function handleKnowledgeReview(request, env, requestId) {
   if (!env.DB) return json({success:false,error:"DATABASE_UNAVAILABLE"},500,requestId);
   if (!authorizedKnowledgeReviewer(request,env)) return json({success:false,error: env.KNOWLEDGE_REVIEW_TOKEN ? "UNAUTHORIZED" : "REVIEW_TOKEN_NOT_CONFIGURED",message:"ต้องตั้งค่า KNOWLEDGE_REVIEW_TOKEN อย่างปลอดภัยก่อนใช้งาน"}, env.KNOWLEDGE_REVIEW_TOKEN ? 401 : 503,requestId);
@@ -2606,6 +2629,7 @@ export default {
       }
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
+      if (url.pathname === "/api/knowledge/submission-audit") return handleKnowledgeSubmissionAudit(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/diff" && request.method === "GET") return handleKnowledgeVersionDiff(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions/rollback" && request.method === "POST") return handleKnowledgeVersionRollback(request,env,requestId);
