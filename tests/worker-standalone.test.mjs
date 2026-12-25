@@ -1979,3 +1979,65 @@ test("concurrent authenticated remember requests persist only to each caller pro
   assert.deepEqual(writes.map(values => values[1]).sort(), [firstProfile, secondProfile].sort());
   assert.deepEqual(writes.map(values => values[2]).sort(), ["ข้อมูลเฉพาะบัญชีแรก", "ข้อมูลเฉพาะบัญชีที่สอง"].sort());
 });
+
+
+test("task progress reads and writes remain isolated across concurrent Access profiles", async () => {
+  const firstProfile = "123e4567-e89b-42d3-a456-426614174051";
+  const secondProfile = "123e4567-e89b-42d3-a456-426614174052";
+  const rows = new Map();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            all: async () => {
+              const row = rows.get(values[0]);
+              return { results: row ? [{ ...row }] : [] };
+            },
+            run: async () => {
+              rows.set(values[0], {
+                tasks_json: values[1],
+                version: values[2],
+                updated_at: values[3]
+              });
+              return { success: true };
+            }
+          };
+        }
+      };
+    }
+  };
+  const [firstAccess, secondAccess] = await Promise.all([
+    createAccessTestContext(db, firstProfile),
+    createAccessTestContext(db, secondProfile)
+  ]);
+  const initialize = (access, title) => worker.fetch(new Request(
+    "https://example.test/api/tasks/progress?profileId=spoofed-profile",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...access.headers },
+      body: JSON.stringify({ operation: "initialize", tasks: [{ id: "task-1", title }] })
+    }
+  ), access.env);
+  const [firstWrite, secondWrite] = await Promise.all([
+    initialize(firstAccess, "งานของบัญชีแรก"),
+    initialize(secondAccess, "งานของบัญชีที่สอง")
+  ]);
+  assert.equal(firstWrite.status, 200);
+  assert.equal(secondWrite.status, 200);
+
+  const read = access => worker.fetch(new Request(
+    "https://example.test/api/tasks/progress?profileId=spoofed-profile",
+    { headers: access.headers }
+  ), access.env);
+  const [firstRead, secondRead] = await Promise.all([read(firstAccess), read(secondAccess)]);
+  const [firstBody, secondBody] = await Promise.all([firstRead.json(), secondRead.json()]);
+
+  assert.equal(firstRead.status, 200);
+  assert.equal(secondRead.status, 200);
+  assert.equal(firstBody.tasks[0].title, "งานของบัญชีแรก");
+  assert.equal(secondBody.tasks[0].title, "งานของบัญชีที่สอง");
+  assert.equal(JSON.stringify(firstBody).includes("งานของบัญชีที่สอง"), false);
+  assert.equal(JSON.stringify(secondBody).includes("งานของบัญชีแรก"), false);
+  assert.deepEqual([...rows.keys()].sort(), [firstProfile, secondProfile].sort());
+});
