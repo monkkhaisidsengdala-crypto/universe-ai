@@ -45,8 +45,11 @@ export async function verifyOidcJwt(token, {
   if (parts.length !== 3) throw new Error("INVALID_TOKEN");
   const header = decodeJsonSegment(parts[0]);
   const claims = decodeJsonSegment(parts[1]);
+  // This verifier supports compact, base64url-encoded RS256 JWTs only.
+  // Reject critical extensions and unencoded payload mode rather than
+  // accepting semantics that this implementation does not process.
   if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid ||
-      (header.crit !== undefined && (!Array.isArray(header.crit) || header.crit.length > 0))) {
+      Object.hasOwn(header, "crit") || header.b64 === false) {
     throw new Error("TOKEN_ALGORITHM_REJECTED");
   }
 
