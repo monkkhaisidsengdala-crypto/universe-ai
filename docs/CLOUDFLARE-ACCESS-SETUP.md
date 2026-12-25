@@ -60,7 +60,7 @@ Ordinary rating submission at `POST /api/feedback` remains public and anonymous 
 
 - When configured, requests are keyed only by the edge-provided `CF-Connecting-IP`; no browser-supplied profile or identity is trusted.
 - A rejected request returns HTTP 429 with `Retry-After: 60`.
-- If the binding errors, or the edge client IP is unavailable, the endpoint fails closed with HTTP 503 before writing to D1.
+- If the binding is present but malformed, its service call errors, or the edge client IP is unavailable, the endpoint fails closed with HTTP 503 before writing to D1.
 - If the binding is absent, the endpoint remains compatible but is **not rate limited**. Do not claim public-feedback abuse protection until configured and verified.
 
 Add a `ratelimits` entry to `wrangler.jsonc` using binding name `FEEDBACK_RATE_LIMIT`, a positive integer `namespace_id` confirmed unique in your Cloudflare account, and a conservative limit appropriate to your expected public traffic. Cloudflare's built-in limiter is approximate and per-location, not a strict global quota. Never guess or reuse a namespace ID; the account owner must configure it.
