@@ -1529,6 +1529,26 @@ test("approval gateway validates scopes, resource, reason and bounded expiry", a
   assert.equal(valid.request.expiresInHours,2);
 });
 
+test("approval gateway rejects oversized streamed review requests before D1 access", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const body=JSON.stringify({operation:"review",id:"approval-1",decision:"reject",reviewReason:"Reviewed carefully"})+" ".repeat(16*1024);
+  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+"x".repeat(32)},body
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
+test("approval gateway rejects oversized declared review request bodies", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed");}};
+  const response=await worker.fetch(new Request("https://example.test/api/approvals",{
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(16*1024+1),Authorization:"Bearer "+"x".repeat(32)},
+    body:JSON.stringify({operation:"review",id:"approval-1",decision:"reject",reviewReason:"Reviewed carefully"})
+  }),{DB:db,APPROVAL_REVIEW_TOKEN:"x".repeat(32)});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
+
 test("approval gateway is closed without a dedicated reviewer token", async () => {
   const response=await worker.fetch(new Request("https://example.test/api/approvals"),{DB:mockDb()});
   assert.equal(response.status,503);
