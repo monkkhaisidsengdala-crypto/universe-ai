@@ -26,7 +26,7 @@ Do not copy the example placeholders literally. These values are account/applica
 
 ## Database migration
 
-Apply `migrations/0010_cloudflare_access_identity_map.sql` to a non-production D1 database first, then verify identity creation and isolation before planning any production migration.
+Apply `migrations/0011_cloudflare_access_identity_map.sql` to a non-production D1 database first, then verify identity creation and isolation before planning any production migration.
 
 The mapping table deliberately does not auto-link legacy browser-generated profile IDs. Existing memory rows are not assigned to an Access identity because there is no trustworthy proof of ownership. A separately reviewed account-linking process is required if legacy memory must be retained.
 
