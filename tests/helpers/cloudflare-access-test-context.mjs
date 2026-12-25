@@ -32,6 +32,7 @@ export async function createAccessTestContext(db, profileId) {
 
   const mappings = new Map();
   const mappedDb = {
+    batch: (...statements) => db.batch(...statements),
     prepare(sql) {
       if (/INSERT OR IGNORE INTO user_identity_map/i.test(sql)) {
         return { bind(issuer, subject, proposedId) {
