@@ -2801,7 +2801,7 @@ test("knowledge submission audit filters one knowledge ID with Access and a boun
   const body=await response.json();
   assert.equal(response.status,200);
   assert.deepEqual(args,["knowledge-exact"]);
-  assert.match(sql,/WHERE knowledge_id = \\? LIMIT 1/);
+  assert.match(sql,/WHERE knowledge_id = \? LIMIT 1/);
   assert.deepEqual(body.results,[row]);
   assert.equal(body.readOnly,true);
 });
