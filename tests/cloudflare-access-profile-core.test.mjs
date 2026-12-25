@@ -110,4 +110,21 @@ test("Cloudflare Access profile mapping", async t => {
       success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE"
     });
   });
+
+  await t.test("concurrent first requests converge on one stable profile", async () => {
+    const db = fakeDb();
+    const identity = { issuer: "https://team.cloudflareaccess.com", subject: "simultaneous-first-login" };
+    const ids = [
+      "123e4567-e89b-42d3-a456-426614174030",
+      "123e4567-e89b-42d3-a456-426614174031"
+    ];
+    const results = await Promise.all(ids.map(id =>
+      resolveCloudflareAccessProfile(db, identity, () => id)
+    ));
+    assert.equal(results.every(result => result.success), true);
+    assert.equal(results[0].profileId, results[1].profileId);
+    assert.ok(ids.includes(results[0].profileId));
+    assert.equal(db.rows.size, 1);
+  });
+
 });
