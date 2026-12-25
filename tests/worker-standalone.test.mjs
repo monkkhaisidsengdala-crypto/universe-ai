@@ -1819,3 +1819,51 @@ test("internal mode persists explicit remember-that requests to the caller profi
   assert.equal(inserts[0][1], profileId);
   assert.equal(inserts[0][2], remembered);
 });
+
+
+test("unauthenticated chat ignores spoofed profile IDs and never reads or writes personal memory", async () => {
+  const originalFetch = globalThis.fetch;
+  const databaseQueries = [];
+  const inserts = [];
+  const db = {
+    prepare(sql) {
+      databaseQueries.push(sql);
+      return {
+        bind(...values) {
+          return {
+            all: async () => ({ results: [] }),
+            run: async () => {
+              if (/INSERT INTO user_memories/i.test(sql)) inserts.push(values);
+              return { success: true };
+            },
+            first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+          };
+        }
+      };
+    }
+  };
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: "ตอบแชตทั่วไปโดยไม่ใช้ความจำส่วนตัว" }] } }]
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "จำไว้ว่า ข้อมูลนี้ต้องไม่ถูกบันทึกโดยไม่มีการยืนยันตัวตน",
+        profileId: "123e4567-e89b-42d3-a456-426614174000"
+      })
+    }), { DB: db, GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.memoryStatus, "disabled");
+    assert.equal(body.memorySaved, false);
+    assert.equal(body.personalMemoryUsed, 0);
+    assert.equal(databaseQueries.some(sql => /FROM user_memories/i.test(sql)), false);
+    assert.equal(inserts.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
