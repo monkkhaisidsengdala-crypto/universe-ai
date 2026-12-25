@@ -68,6 +68,16 @@ test("Cloudflare Access profile mapping", async t => {
     }, () => "browser-controlled-id")).error, "PROFILE_ID_GENERATION_FAILED");
   });
 
+  await t.test("fails closed when server-side profile ID generation throws", async () => {
+    const db = fakeDb();
+    const result = await resolveCloudflareAccessProfile(db, {
+      issuer: "https://team.cloudflareaccess.com", subject: "user-id-generation-failure"
+    }, () => { throw new Error("random source unavailable"); });
+    assert.deepEqual(result, {
+      success: false, status: 503, error: "PROFILE_ID_GENERATION_FAILED"
+    });
+    assert.equal(db.rows.size, 0, "D1 must not be touched when ID generation fails");
+  });
 
   await t.test("treats the same subject from different issuers as different identities", async () => {
     const db = fakeDb();
@@ -100,5 +110,4 @@ test("Cloudflare Access profile mapping", async t => {
       success: false, status: 503, error: "IDENTITY_MAPPING_UNAVAILABLE"
     });
   });
-
 });
