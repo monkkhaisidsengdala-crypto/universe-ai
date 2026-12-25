@@ -1867,3 +1867,27 @@ test("unauthenticated chat ignores spoofed profile IDs and never reads or writes
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("personal data endpoints reject unauthenticated profileId spoofing before database access", async () => {
+  const queries = [];
+  const db = {
+    prepare(sql) {
+      queries.push(sql);
+      return { bind() { return { all: async () => ({ results: [] }), first: async () => null, run: async () => ({ success: true }) }; } };
+    }
+  };
+  const paths = [
+    "/api/memory?profileId=123e4567-e89b-42d3-a456-426614174000",
+    "/api/memory/insights?profileId=123e4567-e89b-42d3-a456-426614174000",
+    "/api/tasks/progress?profileId=123e4567-e89b-42d3-a456-426614174000"
+  ];
+
+  for (const path of paths) {
+    const response = await worker.fetch(new Request("https://example.test" + path), { DB: db });
+    const body = await response.json();
+    assert.equal(response.status, 401, path);
+    assert.equal(body.error, "ACCESS_TOKEN_REQUIRED", path);
+  }
+  assert.equal(queries.length, 0, "unauthenticated requests must not touch D1");
+});
