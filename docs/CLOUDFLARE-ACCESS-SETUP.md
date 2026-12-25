@@ -64,3 +64,8 @@ Ordinary rating submission at `POST /api/feedback` remains public and anonymous 
 - If the binding is absent, the endpoint remains compatible but is **not rate limited**. Do not claim public-feedback abuse protection until configured and verified.
 
 Add a `ratelimits` entry to `wrangler.jsonc` using binding name `FEEDBACK_RATE_LIMIT`, a positive integer `namespace_id` confirmed unique in your Cloudflare account, and a conservative limit appropriate to your expected public traffic. Cloudflare's built-in limiter is approximate and per-location, not a strict global quota. Never guess or reuse a namespace ID; the account owner must configure it.
+
+
+### Chat rate limiter fail-closed requirements
+
+When `CHAT_RATE_LIMIT` is present, the Worker requires a valid `limit()` method. A malformed binding returns HTTP 503 rather than silently disabling protection. Authenticated requests use the verified server-side Access profile ID; anonymous requests require the edge-provided `CF-Connecting-IP`. Missing client IP or limiter errors return HTTP 503 before model work. If the binding is absent entirely, chat remains compatible but is not rate limited; do not claim rate-limit protection until the binding is configured and verified.
