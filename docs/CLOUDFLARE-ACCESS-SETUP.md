@@ -38,3 +38,17 @@ The mapping table deliberately does not auto-link legacy browser-generated profi
 - No production variables, Access policies, secrets, or D1 migrations are changed by this source commit.
 - Do not enable personal-memory features in production until the Access application, Worker variables, migration, and end-to-end tests are independently verified.
 - If Access configuration is missing or verification fails, protected personal endpoints fail closed.
+
+## Chat API rate limiting
+
+The Worker supports an optional Cloudflare Workers Rate Limiting binding named `CHAT_RATE_LIMIT`. When configured, it is checked after request validation and Access identity verification but before GitHub evidence lookup, D1 chat work, or the Gemini request.
+
+- Authenticated requests use the server-derived Access profile ID as the key.
+- Anonymous requests use Cloudflare's `CF-Connecting-IP` header; browser-supplied profile IDs are never used as rate-limit identities.
+- A rejected request returns HTTP 429 with `Retry-After: 60`.
+- If the binding exists but its service call fails, chat fails closed with HTTP 503.
+- If the binding is absent, chat remains backward-compatible but is **not rate limited**. Do not claim abuse protection until the binding is configured and verified.
+
+Add a `ratelimits` entry to `wrangler.jsonc` using binding name `CHAT_RATE_LIMIT`, a positive integer `namespace_id` confirmed unique in your Cloudflare account, and `simple: { "limit": 30, "period": 60 }`. Cloudflare's built-in limiter is approximate and counts separately per Cloudflare location; it is not a strict global quota. See [Cloudflare Rate Limiting documentation](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/).
+
+Do not guess or reuse a namespace ID. The account owner must choose a unique ID and configure the binding before relying on this control in production.
