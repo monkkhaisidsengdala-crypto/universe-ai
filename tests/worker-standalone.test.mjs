@@ -643,13 +643,23 @@ test("health reports degraded when database check fails", async () => {
   assert.equal(body.database,"error");
 });
 
+test("private quality and knowledge diagnostics reject missing reviewer credentials before D1 access", async () => {
+  const db={prepare(){throw new Error("D1 must not be accessed without reviewer authorization");}};
+  const env={DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"};
+  for(const path of ["/api/quality/diagnostics","/api/knowledge/conflicts","/api/knowledge/duplicates"]){
+    const response=await worker.fetch(new Request("https://example.test"+path),env);
+    assert.equal(response.status,401,path);
+    assert.equal((await response.json()).error,"UNAUTHORIZED",path);
+  }
+});
+
 test("quality diagnostics groups low-rated feedback into task types", async () => {
   const db={prepare(sql){assert.match(sql,/FROM feedback/);return{all:async()=>({results:[
     {question:"ช่วย debug API",answer:"error",rating:1,comment:"พบ error"},
     {question:"ช่วยวางแผนโครงการ",answer:"แผน",rating:2,comment:"ไม่ครบ"},
     {question:"ทักทาย",answer:"สวัสดีครับ",rating:5,comment:"ดี"}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/quality/diagnostics"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/quality/diagnostics",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.diagnostics.sampleSize,3);
@@ -663,7 +673,7 @@ test("knowledge conflict scan flags possible contradiction without auto-resolvin
     {id:"a",title:"Universe AI version",content:"Universe AI supports long term memory."},
     {id:"b",title:"Universe AI version",content:"Universe AI does not support long term memory."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.conflictCount,1);
@@ -1018,7 +1028,7 @@ test("knowledge duplicate scan flags near-identical approved records without mer
     {id:"b",title:"Universe AI memory system",content:"The system stores approved knowledge records and retrieves them for relevant questions."},
     {id:"c",title:"Weather forecast",content:"Rain is expected tomorrow in the city."}
   ]})};}};
-  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates"),{DB:db});
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/duplicates",{headers:{Authorization:"Bearer test-review-token-1234567890"}}),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.duplicateCount,1);
