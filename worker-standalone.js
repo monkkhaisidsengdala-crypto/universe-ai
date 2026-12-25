@@ -1947,7 +1947,6 @@ async function handleChat(request, env, requestId) {
   if (rawMessage.length > 12000) return json({ success:false, error:"MESSAGE_TOO_LONG", message:"Message exceeds 12000 characters" }, 413, requestId);
   const message = text(rawMessage);
   if (!message) return json({ success:false, error:"EMPTY_MESSAGE", message:"Message is required" }, 400, requestId);
-  const commitCiEvidence = await getRequestedCommitCiEvidence(message);
   // A browser-supplied profileId is never an identity credential. Personal memory
   // is enabled only after verifying the Cloudflare Access assertion server-side.
   let profileId = null;
@@ -1956,6 +1955,23 @@ async function handleChat(request, env, requestId) {
     if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
     profileId = identity.profileId;
   }
+
+  // Cloudflare's approximate, per-location limiter protects expensive chat work.
+  // Authenticated requests use server identity; anonymous requests use the edge IP.
+  if (env.CHAT_RATE_LIMIT && typeof env.CHAT_RATE_LIMIT.limit === "function") {
+    const actor = profileId || request.headers.get("cf-connecting-ip") || "anonymous";
+    let rateLimit;
+    try {
+      rateLimit = await env.CHAT_RATE_LIMIT.limit({ key: "chat:" + actor });
+    } catch {
+      return json({success:false,error:"RATE_LIMITER_UNAVAILABLE",message:"ระบบจำกัดคำขอไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง"},503,requestId);
+    }
+    if (!rateLimit || rateLimit.success !== true) {
+      return json({success:false,error:"CHAT_RATE_LIMIT_EXCEEDED",message:"ส่งข้อความบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"},429,requestId,{"Retry-After":"60"});
+    }
+  }
+
+  const commitCiEvidence = await getRequestedCommitCiEvidence(message);
   // Explicit internal mode is model-free; it is also the fallback when no provider key exists.
   if (body.mode === "internal" || !env.GEMINI_API_KEY) {
     return handleInternalBrainChat({ message, history: body.history, profileId, commitCiEvidence }, env, requestId, requestStartedAt);
