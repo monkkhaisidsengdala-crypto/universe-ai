@@ -2458,7 +2458,11 @@ export default {
       }
       if (url.pathname === "/api/performance/metrics" && request.method === "GET") return handlePerformanceMetrics(request,env,requestId);
       if (url.pathname === "/api/core/plan" && request.method === "POST") return handleCorePlan(request,env,requestId);
-      if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") return handleLearn(request,env,requestId);
+      if ((url.pathname === "/api/learn" || url.pathname === "/api/knowledge") && request.method === "POST") {
+        const identity = await authenticateCloudflareAccess(request, env);
+        if (!identity.success) return json({success:false,error:identity.error},identity.status,requestId);
+        return handleLearn(request,env,requestId);
+      }
       if (url.pathname === "/api/knowledge" && request.method === "GET") return handleKnowledge(request,env,requestId);
       if (url.pathname === "/api/knowledge/review" && (request.method === "GET" || request.method === "POST")) return handleKnowledgeReview(request,env,requestId);
       if (url.pathname === "/api/knowledge/versions" && request.method === "GET") return handleKnowledgeVersions(request,env,requestId);
