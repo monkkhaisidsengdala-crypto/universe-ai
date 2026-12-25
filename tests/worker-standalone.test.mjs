@@ -2854,3 +2854,32 @@ test("knowledge submission audit fails closed when reviewer configuration or mig
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,"KNOWLEDGE_SUBMISSION_AUDIT_UNAVAILABLE");
 });
+
+
+test("Gemini upstream errors return generic details and never log provider error text", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  const secretLikeProviderDetail = "sensitive-provider-detail-test-value";
+  const logged = [];
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { message: secretLikeProviderDetail }
+  }), { status: 403, headers: { "Content-Type": "application/json" } });
+  console.error = (...args) => logged.push(args.map(String).join(" "));
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello" })
+    }), { GEMINI_API_KEY: "test-key" });
+    const body = await response.json();
+    assert.equal(response.status, 502);
+    assert.equal(body.error, "GEMINI_API_ERROR");
+    assert.equal(body.upstreamStatus, 403);
+    assert.equal(JSON.stringify(body).includes(secretLikeProviderDetail), false);
+    assert.equal(logged.some(line => line.includes(secretLikeProviderDetail)), false);
+    assert.ok(logged.some(line => line.includes("gemini_api_error") && line.includes("403")));
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});
