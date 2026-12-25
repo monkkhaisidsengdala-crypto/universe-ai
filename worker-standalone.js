@@ -2549,7 +2549,7 @@ function hasNumericContextConflict(left,right){
     return {family:unit ? "other:"+unit : "unitless",factor:1};
   };
   const extract=value=>{const source=String(value||"");const facts=[];const re=/(\d+(?:\.\d+)?)([-\s]*(?:bits?|bytes?|kb|mb|gb|tb|ms|milliseconds?|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|%|เปอร์เซ็นต์))?/gi;let match;
-    while((match=re.exec(source))!==null){const number=Number(match[1]),rawUnit=String(match[2]||"").trim().toLowerCase();if(!rawUnit&&number>=1900&&number<=2099)continue;
+    while((match=re.exec(source))!==null){const number=Number(match[1]),rawUnit=String(match[2]||"").trim();if(!rawUnit&&number>=1900&&number<=2099)continue;
       const info=unitInfo(rawUnit),start=Math.max(0,match.index-36),end=Math.min(source.length,re.lastIndex+36);
       const context=normalize(source.slice(start,match.index)+" NUM "+source.slice(re.lastIndex,end));
       facts.push({value:number*info.factor,family:info.family,context});
