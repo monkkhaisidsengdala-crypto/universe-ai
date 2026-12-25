@@ -1958,8 +1958,12 @@ async function handleChat(request, env, requestId) {
 
   // Cloudflare's approximate, per-location limiter protects expensive chat work.
   // Authenticated requests use server identity; anonymous requests use the edge IP.
-  if (env.CHAT_RATE_LIMIT && typeof env.CHAT_RATE_LIMIT.limit === "function") {
-    const actor = profileId || request.headers.get("cf-connecting-ip") || "anonymous";
+  if (env.CHAT_RATE_LIMIT !== undefined && env.CHAT_RATE_LIMIT !== null) {
+    if (typeof env.CHAT_RATE_LIMIT.limit !== "function") {
+      return json({success:false,error:"RATE_LIMITER_MISCONFIGURED",message:"ระบบจำกัดคำขอไม่พร้อมใช้งาน กรุณาลองใหม่ภายหลัง"},503,requestId);
+    }
+    const actor = profileId || request.headers.get("cf-connecting-ip");
+    if (!actor) return json({success:false,error:"CLIENT_IP_UNAVAILABLE",message:"ไม่สามารถตรวจสอบต้นทางคำขอได้"},503,requestId);
     let rateLimit;
     try {
       rateLimit = await env.CHAT_RATE_LIMIT.limit({ key: "chat:" + actor });
