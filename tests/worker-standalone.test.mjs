@@ -2207,3 +2207,49 @@ test("task progress rejects a concurrent same-profile write instead of overwriti
   const conflict = await Promise.all(responses.map(async response => ({ status: response.status, body: await response.json() })));
   assert.equal(conflict.filter(item => item.body.error === "TASK_PROGRESS_VERSION_CONFLICT").length, 1);
 });
+
+
+test("chat rate limit rejects excess requests before calling Gemini", async () => {
+  let key = null;
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.10"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), {
+    DB:mockDb(), GEMINI_API_KEY:"test-key",
+    CHAT_RATE_LIMIT:{limit:async(input)=>{key=input.key;return {success:false};}}
+  });
+  const body=await response.json();
+  assert.equal(response.status,429);
+  assert.equal(body.error,"CHAT_RATE_LIMIT_EXCEEDED");
+  assert.equal(response.headers.get("Retry-After"),"60");
+  assert.equal(key,"chat:203.0.113.10");
+});
+
+test("chat fails closed when configured rate limiter is unavailable", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/chat", {
+    method:"POST",headers:{"Content-Type":"application/json","cf-connecting-ip":"203.0.113.11"},
+    body:JSON.stringify({message:"สวัสดี"})
+  }), {
+    DB:mockDb(), GEMINI_API_KEY:"test-key",
+    CHAT_RATE_LIMIT:{limit:async()=>{throw new Error("private limiter detail");}}
+  });
+  const body=await response.json();
+  assert.equal(response.status,503);
+  assert.equal(body.error,"RATE_LIMITER_UNAVAILABLE");
+  assert.equal(JSON.stringify(body).includes("private limiter detail"),false);
+});
+
+test("chat rate limit uses verified profile identity instead of client profileId", async () => {
+  const access=await createAccessTestContext(mockDb(),"123e4567-e89b-42d3-a456-426614174000");
+  let key=null;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({candidates:[{content:{parts:[{text:"ตอบแล้ว"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  try {
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json",...access.headers,"cf-connecting-ip":"203.0.113.12"},
+      body:JSON.stringify({message:"สวัสดี",profileId:"spoofed-profile"})
+    }),{...access.env,GEMINI_API_KEY:"test-key",CHAT_RATE_LIMIT:{limit:async(input)=>{key=input.key;return {success:true};}}});
+    assert.equal(response.status,200);
+    assert.equal(key,"chat:123e4567-e89b-42d3-a456-426614174000");
+  } finally {globalThis.fetch=originalFetch;}
+});
