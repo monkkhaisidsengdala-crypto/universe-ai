@@ -352,6 +352,9 @@ test("reviewer-only GET endpoints reject missing credentials before D1 access", 
     {path:"/api/knowledge/review",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
     {path:"/api/knowledge/versions?id=knowledge-1",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
     {path:"/api/knowledge/versions/diff?id=knowledge-1&from=1&to=2",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/conflicts",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/knowledge/duplicates",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
+    {path:"/api/quality/diagnostics",env:{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"}},
     {path:"/api/approvals?view=audit",env:{DB:db,APPROVAL_REVIEW_TOKEN:"test-approval-token-1234567890"}}
   ];
   for(const item of cases){
