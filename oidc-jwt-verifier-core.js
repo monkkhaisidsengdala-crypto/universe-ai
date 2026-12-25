@@ -52,10 +52,11 @@ export async function verifyOidcJwt(token, {
 
   const key = jwks.keys.find(candidate =>
     candidate && candidate.kid === header.kid &&
-    (!candidate.use || candidate.use === "sig") &&
-    (!candidate.alg || candidate.alg === "RS256") &&
+    (!Object.hasOwn(candidate, "use") || candidate.use === "sig") &&
+    (!Object.hasOwn(candidate, "alg") || candidate.alg === "RS256") &&
     candidate.kty === "RSA" &&
-    (!candidate.key_ops || candidate.key_ops.includes("verify"))
+    (!Object.hasOwn(candidate, "key_ops") ||
+      (Array.isArray(candidate.key_ops) && candidate.key_ops.includes("verify")))
   );
   if (!key) throw new Error("SIGNING_KEY_NOT_FOUND");
 
