@@ -803,10 +803,10 @@ test("knowledge conflict scan flags possible contradiction without auto-resolvin
 });
 
 test("learning proposals are stored pending human approval", async () => {
-  let values=null;
+  const statementsSeen=[];
   const db={
-    prepare(sql){return{bind(...v){values=v;return{run:async()=>({success:true,meta:{changes:1}})};}};},
-    async batch(statements){return Promise.all(statements.map(statement=>statement.run()));}
+    prepare(sql){return{sql,args:[],bind(...values){this.args=values;return this;},run:async()=>({success:true,meta:{changes:1}})};},
+    async batch(statements){statementsSeen.push(...statements.map(statement=>({sql:statement.sql,args:statement.args})));return Promise.all(statements.map(statement=>statement.run()));}
   };
   const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174090");
   const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
@@ -818,13 +818,22 @@ test("learning proposals are stored pending human approval", async () => {
   assert.equal(body.status,"pending_review");
   assert.equal(body.requiresHumanApproval,true);
   assert.equal(body.modelWeightsUpdated,false);
-  assert.equal(values[4],"improvement-proposal");
-  assert.equal(values[6],"pending_review");
+  const knowledge=statementsSeen.find(statement=>/INSERT INTO knowledge/i.test(statement.sql));
+  const audit=statementsSeen.find(statement=>/INSERT INTO knowledge_submission_audit/i.test(statement.sql));
+  assert.ok(knowledge);
+  assert.ok(audit);
+  assert.equal(knowledge.args[4],"improvement-proposal");
+  assert.equal(knowledge.args[6],"pending_review");
+  assert.equal(audit.args[1],"123e4567-e89b-42d3-a456-426614174090");
+  assert.equal(audit.args[2],"learning_proposal");
 });
 
 test("quality reflection records issue for human review", async () => {
-  let values=null;
-  const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const statementsSeen=[];
+  const db={
+    prepare(sql){return{sql,args:[],bind(...values){this.args=values;return this;},run:async()=>({success:true,meta:{changes:1}})};},
+    async batch(statements){statementsSeen.push(...statements.map(statement=>({sql:statement.sql,args:statement.args})));return Promise.all(statements.map(statement=>statement.run()));}
+  };
   const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174091");
   const response=await worker.fetch(new Request("https://example.test/api/quality/reflection",{
     method:"POST",headers:{"Content-Type":"application/json",...access.headers},
@@ -834,7 +843,13 @@ test("quality reflection records issue for human review", async () => {
   assert.equal(response.status,200);
   assert.equal(body.status,"pending_review");
   assert.equal(body.requiresHumanReview,true);
-  assert.equal(values[4],"quality-reflection");
+  const knowledge=statementsSeen.find(statement=>/INSERT INTO knowledge/i.test(statement.sql));
+  const audit=statementsSeen.find(statement=>/INSERT INTO knowledge_submission_audit/i.test(statement.sql));
+  assert.ok(knowledge);
+  assert.ok(audit);
+  assert.equal(knowledge.args[4],"quality-reflection");
+  assert.equal(audit.args[1],"123e4567-e89b-42d3-a456-426614174091");
+  assert.equal(audit.args[2],"quality_reflection");
 });
 
 test("quality metrics compares recent and previous feedback samples", async () => {
