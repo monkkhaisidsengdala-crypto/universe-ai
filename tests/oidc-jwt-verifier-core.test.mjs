@@ -86,6 +86,26 @@ test("OIDC JWT verifier", async t => {
       issuer, audience, jwks, nowSeconds: now
     }), /SIGNING_KEY_NOT_FOUND/);
   });
+  await t.test("rejects RSA signing keys with a modulus below 2048 bits", async () => {
+    const weakPair = await crypto.subtle.generateKey({
+      name: "RSASSA-PKCS1-v1_5", modulusLength: 1024,
+      publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256"
+    }, true, ["sign", "verify"]);
+    const weakJwk = await crypto.subtle.exportKey("jwk", weakPair.publicKey);
+    const header = encode({ alg: "RS256", typ: "JWT", kid: "weak-key" });
+    const payload = encode({
+      iss: issuer, aud: audience, sub: "user-123",
+      iat: now - 10, exp: now + 300
+    });
+    const input = header + "." + payload;
+    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", weakPair.privateKey, encoder.encode(input));
+    const weakToken = input + "." + toBase64Url(signature);
+    await assert.rejects(async () => verifyOidcJwt(weakToken, {
+      issuer, audience,
+      jwks: { keys: [{ ...weakJwk, kid: "weak-key", use: "sig", alg: "RS256" }] },
+      nowSeconds: now
+    }), /SIGNING_KEY_NOT_FOUND/);
+  });
   await t.test("rejects malformed JWK key_ops declarations", async () => {
     const signedToken = await token();
     for (const keyOps of ["verify", [], ["sign"]]) {
