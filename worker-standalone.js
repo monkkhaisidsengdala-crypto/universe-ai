@@ -2529,7 +2529,13 @@ export default {
       }
       if (url.pathname === "/api/tools/catalog" && request.method === "GET") return json({success:true,version:VERSION,orchestratorVersion:"1.0.0",tools:listOrchestratorTools(),executionEnabled:false},200,requestId);
       if (url.pathname === "/api/tools/plan" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const plan = buildToolPlan(body.goal, body.tools ?? null);
         if (!plan.success) return json(plan,plan.error === "GOAL_TOO_LONG" ? 413 : 400,requestId);
         return json(plan,200,requestId);
@@ -2538,7 +2544,13 @@ export default {
         return json({success:true,version:VERSION,skillEngineVersion:"1.0.0",skills:listSkills(),count:SKILLS.length,executableCodeLoaded:false},200,requestId);
       }
       if (url.pathname === "/api/skills/match" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const message = String(body.message ?? "").trim();
         if (!message) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
         if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
@@ -2577,14 +2589,26 @@ export default {
         return handleMemoryInsights(request,env,requestId,identity.profileId);
       }
       if (url.pathname === "/api/core/assess" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const candidate = String(body.candidate ?? "").trim();
         if (candidate.length > 12000) return json({success:false,error:"CANDIDATE_TOO_LONG"},413,requestId);
         if (!Array.isArray(body.constraints) || body.constraints.length === 0) return json({success:false,error:"CONSTRAINTS_REQUIRED"},400,requestId);
         return json({success:true,version:VERSION,assessment:evaluateConstraints(candidate,body.constraints)},200,requestId);
       }
       if (url.pathname === "/api/core/autonomy" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const message = String(body.message ?? "").trim();
         if (!message) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
         if (message.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
@@ -2598,7 +2622,13 @@ export default {
         return json({success:true,version:VERSION,decision,requiresModelCall:false},200,requestId);
       }
       if (url.pathname === "/api/core/reasoning" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const raw = String(body.message ?? "").trim();
         if (raw.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
         if (!raw) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
@@ -2634,7 +2664,13 @@ export default {
         return handleFeedbackCorrection(request,env,requestId);
       }
       if (url.pathname === "/api/quality/evaluate" && request.method === "POST") {
-        let body; try { body = await request.json(); } catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+        const parsedBody = await readBoundedJsonBody(request,64 * 1024);
+        if (!parsedBody.success) {
+          const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+          return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 64 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+        }
+        const body = parsedBody.value;
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({success:false,error:"INVALID_JSON"},400,requestId);
         const message = String(body.message ?? "").trim();
         const answer = String(body.answer ?? "").trim();
         if (message.length > 12000 || answer.length > 12000) return json({success:false,error:"TEXT_TOO_LONG"},413,requestId);
