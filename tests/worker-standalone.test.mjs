@@ -126,6 +126,37 @@ test("memory API isolates records by verified Access identity and ignores browse
   assert.doesNotMatch(JSON.stringify(bodyB), /private record A|memory-a/);
 });
 
+
+test("memory insights uses only the verified Access profile and returns aggregate-only results", async () => {
+  const profileA = "123e4567-e89b-42d3-a456-426614174050";
+  const profileB = "123e4567-e89b-42d3-a456-426614174051";
+  const queriedProfiles = [];
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /SELECT id,content,created_at FROM user_memories/i);
+      return { bind(profileId) {
+        queriedProfiles.push(profileId);
+        return { all: async () => ({ results: [{
+          id: "private-" + profileId,
+          content: "private memory content",
+          created_at: "2026-12-25T00:00:00Z"
+        }] }) };
+      } };
+    }
+  };
+  const access = await createAccessTestContext(db, profileA);
+  const response = await worker.fetch(new Request(
+    "https://example.test/api/memory/insights?profileId=" + profileB,
+    { headers: access.headers }
+  ), access.env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(queriedProfiles, [profileA]);
+  assert.equal(body.memoryCount, 1);
+  assert.equal(body.contentReturned, false);
+  assert.doesNotMatch(JSON.stringify(body), /private memory content|private-/);
+});
+
 test("feedback summary returns aggregate-only diagnostics", async () => {
   const response = await worker.fetch(
     new Request("https://example.test/api/feedback/summary"),
