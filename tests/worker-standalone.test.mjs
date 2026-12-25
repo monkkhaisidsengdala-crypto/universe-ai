@@ -3285,3 +3285,38 @@ test("chat treats invalid and materially future knowledge timestamps as unknown 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("chat compares equivalent numeric units without false conflicts", async () => {
+  const originalFetch = globalThis.fetch;
+  const cases = [
+    {label:"equivalent",left:"The cache limit is 2 MB.",right:"The cache limit is 2048 KB.",expected:0},
+    {label:"different",left:"The cache limit is 2 MB.",right:"The cache limit is 3 MB.",expected:1}
+  ];
+  const originalPrepare = mockDb;
+  for (const item of cases) {
+    const knowledge = [
+      {id:"left-"+item.label,title:"Cache size limit",content:item.left,source:"reviewed-a",confidence:0.9,created_at:new Date().toISOString()},
+      {id:"right-"+item.label,title:"Cache size limit",content:item.right,source:"reviewed-b",confidence:0.9,created_at:new Date().toISOString()}
+    ];
+    const baseDb = originalPrepare();
+    const db = { prepare(sql) {
+      if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
+      return baseDb.prepare(sql);
+    }};
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"ตรวจสอบความแตกต่างของขนาด cache"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+    try {
+      const response = await worker.fetch(new Request("https://example.test/api/chat",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({message:"Cache size limit"})
+      }),{DB:db,GEMINI_API_KEY:"test-key"});
+      const body = await response.json();
+      assert.equal(response.status,200);
+      assert.equal(body.knowledgeConflictCount,item.expected,item.label);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+});
