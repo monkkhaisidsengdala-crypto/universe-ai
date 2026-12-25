@@ -14,8 +14,13 @@ export async function resolveCloudflareAccessProfile(db, identity, createId = ()
     return { success: false, status: 401, error: "ACCESS_IDENTITY_INVALID" };
   }
   try {
-    const proposedProfileId = createId();
-    if (!PROFILE_ID_PATTERN.test(proposedProfileId)) {
+    let proposedProfileId;
+    try {
+      proposedProfileId = createId();
+    } catch {
+      return { success: false, status: 503, error: "PROFILE_ID_GENERATION_FAILED" };
+    }
+    if (typeof proposedProfileId !== "string" || !PROFILE_ID_PATTERN.test(proposedProfileId)) {
       return { success: false, status: 503, error: "PROFILE_ID_GENERATION_FAILED" };
     }
     await db.prepare(
