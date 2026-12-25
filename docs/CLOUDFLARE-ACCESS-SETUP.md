@@ -74,3 +74,8 @@ When `CHAT_RATE_LIMIT` is present, the Worker requires a valid `limit()` method.
 ### GitHub outbound read API rate limiting
 
 The optional `GITHUB_READ_RATE_LIMIT` binding protects `GET /api/ci/evidence`, `GET /api/github/commit`, and `GET /api/github/compare`. Configure it as a Cloudflare Workers Rate Limiting binding before claiming production protection. The Worker keys requests by the edge-provided `CF-Connecting-IP`, returns 429 with `Retry-After: 60` when limited, and fails closed with 503 for malformed bindings, missing IP, or limiter errors. If the binding is absent, these endpoints remain compatible but have no application-level rate limit.
+
+
+### Chat request body bound
+
+The chat endpoint rejects request bodies larger than 256 KiB with HTTP 413. The Worker checks a declared content length and independently counts streamed bytes, so chunked requests cannot bypass the limit. This bounds history and other JSON fields in addition to the existing message-character limit.
