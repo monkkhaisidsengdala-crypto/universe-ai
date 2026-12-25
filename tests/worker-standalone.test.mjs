@@ -573,10 +573,11 @@ test("knowledge conflict scan flags possible contradiction without auto-resolvin
 test("learning proposals are stored pending human approval", async () => {
   let values=null;
   const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174090");
   const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
-    method:"POST",headers:{"Content-Type":"application/json"},
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},
     body:JSON.stringify({title:"Improve engineering answers",proposal:"Add explicit test coverage for API timeout and database failure scenarios.",rationale:"Repeated low ratings"})
-  }),{DB:db});
+  }),access.env);
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.status,"pending_review");
@@ -589,10 +590,11 @@ test("learning proposals are stored pending human approval", async () => {
 test("quality reflection records issue for human review", async () => {
   let values=null;
   const db={prepare(sql){assert.match(sql,/INSERT INTO knowledge/);return{bind(...v){values=v;return{run:async()=>({success:true})};}};}};
+  const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174091");
   const response=await worker.fetch(new Request("https://example.test/api/quality/reflection",{
-    method:"POST",headers:{"Content-Type":"application/json"},
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},
     body:JSON.stringify({question:"Why did API fail?",answer:"The request failed.",issue:"Database timeout",rating:2})
-  }),{DB:db});
+  }),access.env);
   const body=await response.json();
   assert.equal(response.status,200);
   assert.equal(body.status,"pending_review");
@@ -614,9 +616,10 @@ test("quality metrics compares recent and previous feedback samples", async () =
 
 test("learning proposal rejects short proposal without database write", async () => {
   const db={prepare(){throw new Error("must not write");}};
+  const access=await createAccessTestContext(db,"123e4567-e89b-42d3-a456-426614174092");
   const response=await worker.fetch(new Request("https://example.test/api/learning/proposals",{
-    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"test",proposal:"too short"})
-  }),{DB:db});
+    method:"POST",headers:{"Content-Type":"application/json",...access.headers},body:JSON.stringify({title:"test",proposal:"too short"})
+  }),access.env);
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"PROPOSAL_REQUIRED");
 });
