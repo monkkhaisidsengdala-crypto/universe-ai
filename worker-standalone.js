@@ -1936,6 +1936,22 @@ async function handleInternalBrainChat({ message, history = [], profileId = null
   },200,requestId);
 }
 
+async function enforceGitHubReadRateLimit(request,env,requestId) {
+  if (env.GITHUB_READ_RATE_LIMIT === undefined || env.GITHUB_READ_RATE_LIMIT === null) return null;
+  if (typeof env.GITHUB_READ_RATE_LIMIT.limit !== "function") {
+    return json({success:false,error:"GITHUB_RATE_LIMITER_MISCONFIGURED"},503,requestId);
+  }
+  const ip=request.headers.get("cf-connecting-ip");
+  if (!ip) return json({success:false,error:"CLIENT_IP_UNAVAILABLE"},503,requestId);
+  try {
+    const result=await env.GITHUB_READ_RATE_LIMIT.limit({key:"github-read:"+ip});
+    if (!result || result.success !== true) return json({success:false,error:"GITHUB_READ_RATE_LIMIT_EXCEEDED"},429,requestId,{"Retry-After":"60"});
+    return null;
+  } catch {
+    return json({success:false,error:"GITHUB_RATE_LIMITER_UNAVAILABLE"},503,requestId);
+  }
+}
+
 async function handleChat(request, env, requestId) {
   const requestStartedAt = performance.now();
 
@@ -2421,6 +2437,8 @@ export default {
     try {
       if (url.pathname === "/" && request.method === "GET") return health(env,requestId);
       if (url.pathname === "/api/ci/evidence" && request.method === "GET") {
+        const limited = await enforceGitHubReadRateLimit(request,env,requestId);
+        if (limited) return limited;
         const sha = url.searchParams.get("sha") || "";
         const result = await fetchCommitCiEvidence(sha);
         const status = result.error === "INVALID_COMMIT_SHA" ? 400 :
@@ -2429,12 +2447,16 @@ export default {
       }
       if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request,env,requestId);
       if (url.pathname === "/api/github/commit" && request.method === "GET") {
+        const limited = await enforceGitHubReadRateLimit(request,env,requestId);
+        if (limited) return limited;
         const sha = url.searchParams.get("sha") || "";
         const result = await fetchGitHubReadSnapshot(sha,{token:env.GITHUB_TOKEN || ""});
         const status = result.success ? 200 : result.error === "INVALID_COMMIT_SHA" ? 400 : result.status === 404 ? 404 : result.status === 403 || result.status === 429 ? 503 : 502;
         return json(result,status,requestId);
       }
       if (url.pathname === "/api/github/compare" && request.method === "GET") {
+        const limited = await enforceGitHubReadRateLimit(request,env,requestId);
+        if (limited) return limited;
         const base = url.searchParams.get("base") || "";
         const head = url.searchParams.get("head") || "";
         const result = await compareGitHubCommits(base,head,{token:env.GITHUB_TOKEN || ""});
