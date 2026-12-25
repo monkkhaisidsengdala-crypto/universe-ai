@@ -1247,8 +1247,12 @@ test("task progress API persists versioned task state and requires evidence to c
               return {results: row ? [{...row}] : []};
             },
             run: async () => {
+              const current = rows.get(values[0]);
+              const expectedVersion = values[4];
+              if (current && current.version !== expectedVersion) return {success:true,meta:{changes:0}};
+              if (!current && expectedVersion !== 0) return {success:true,meta:{changes:0}};
               rows.set(values[0], {tasks_json:values[1],version:values[2],updated_at:values[3]});
-              return {success:true};
+              return {success:true,meta:{changes:1}};
             }
           };
         }
@@ -1995,12 +1999,16 @@ test("task progress reads and writes remain isolated across concurrent Access pr
               return { results: row ? [{ ...row }] : [] };
             },
             run: async () => {
+              const current = rows.get(values[0]);
+              const expectedVersion = values[4];
+              if (current && current.version !== expectedVersion) return { success: true, meta: { changes: 0 } };
+              if (!current && expectedVersion !== 0) return { success: true, meta: { changes: 0 } };
               rows.set(values[0], {
                 tasks_json: values[1],
                 version: values[2],
                 updated_at: values[3]
               });
-              return { success: true };
+              return { success: true, meta: { changes: 1 } };
             }
           };
         }
@@ -2040,4 +2048,50 @@ test("task progress reads and writes remain isolated across concurrent Access pr
   assert.equal(JSON.stringify(firstBody).includes("งานของบัญชีที่สอง"), false);
   assert.equal(JSON.stringify(secondBody).includes("งานของบัญชีแรก"), false);
   assert.deepEqual([...rows.keys()].sort(), [firstProfile, secondProfile].sort());
+});
+
+
+test("task progress rejects a concurrent same-profile write instead of overwriting newer state", async () => {
+  const profileId = "123e4567-e89b-42d3-a456-426614174053";
+  const rows = new Map();
+  let readCount = 0;
+  let releaseReads;
+  const readsReady = new Promise(resolve => { releaseReads = resolve; });
+  const db = {
+    prepare() {
+      return {
+        bind(...values) {
+          return {
+            all: async () => {
+              const snapshot = rows.get(values[0]);
+              readCount += 1;
+              if (readCount === 2) releaseReads();
+              await readsReady;
+              return { results: snapshot ? [{ ...snapshot }] : [] };
+            },
+            run: async () => {
+              const current = rows.get(values[0]);
+              const expectedVersion = values[4];
+              if (current && current.version !== expectedVersion) return { success: true, meta: { changes: 0 } };
+              if (!current && expectedVersion !== 0) return { success: true, meta: { changes: 0 } };
+              rows.set(values[0], { tasks_json: values[1], version: values[2], updated_at: values[3] });
+              return { success: true, meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const access = await createAccessTestContext(db, profileId);
+  const send = title => worker.fetch(new Request("https://example.test/api/tasks/progress", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ operation: "initialize", tasks: [{ id: "task-1", title }] })
+  }), access.env);
+  const responses = await Promise.all([send("first concurrent write"), send("second concurrent write")]);
+  const statuses = responses.map(response => response.status).sort();
+  assert.deepEqual(statuses, [200, 409]);
+  assert.equal(rows.get(profileId).version, 1);
+  const conflict = await Promise.all(responses.map(async response => ({ status: response.status, body: await response.json() })));
+  assert.equal(conflict.filter(item => item.body.error === "TASK_PROGRESS_VERSION_CONFLICT").length, 1);
 });
