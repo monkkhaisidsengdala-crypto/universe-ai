@@ -1933,3 +1933,49 @@ test("authenticated users can only read memories mapped to their own Access iden
   assert.equal(JSON.stringify(firstBody).includes("ข้อมูลส่วนตัวของบัญชี B"), false);
   assert.equal(JSON.stringify(secondBody).includes("ข้อมูลส่วนตัวของบัญชี A"), false);
 });
+
+
+test("concurrent authenticated remember requests persist only to each caller profile", async () => {
+  const firstProfile = "123e4567-e89b-42d3-a456-426614174041";
+  const secondProfile = "123e4567-e89b-42d3-a456-426614174042";
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            run: async () => {
+              if (/INSERT INTO user_memories/i.test(sql)) writes.push(values);
+              return { success: true };
+            },
+            all: async () => ({ results: [] }),
+            first: async () => ({ total: 0, average_rating: 0, low_ratings: 0, high_ratings: 0 })
+          };
+        }
+      };
+    }
+  };
+  const [firstAccess, secondAccess] = await Promise.all([
+    createAccessTestContext(db, firstProfile),
+    createAccessTestContext(db, secondProfile)
+  ]);
+  const sendRememberRequest = (access, message) => worker.fetch(new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...access.headers },
+    body: JSON.stringify({ mode: "internal", message, profileId: "attacker-controlled-profile" })
+  }), access.env);
+
+  const [firstResponse, secondResponse] = await Promise.all([
+    sendRememberRequest(firstAccess, "จำไว้ว่า ข้อมูลเฉพาะบัญชีแรก"),
+    sendRememberRequest(secondAccess, "จำไว้ว่า ข้อมูลเฉพาะบัญชีที่สอง")
+  ]);
+  const [firstBody, secondBody] = await Promise.all([firstResponse.json(), secondResponse.json()]);
+
+  assert.equal(firstResponse.status, 200);
+  assert.equal(secondResponse.status, 200);
+  assert.equal(firstBody.memorySaved, true);
+  assert.equal(secondBody.memorySaved, true);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes.map(values => values[1]).sort(), [firstProfile, secondProfile].sort());
+  assert.deepEqual(writes.map(values => values[2]).sort(), ["ข้อมูลเฉพาะบัญชีแรก", "ข้อมูลเฉพาะบัญชีที่สอง"].sort());
+});
