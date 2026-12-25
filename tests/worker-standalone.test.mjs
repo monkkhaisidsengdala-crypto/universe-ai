@@ -2373,3 +2373,27 @@ test("GitHub outbound read endpoints fail closed when client IP is missing", asy
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,"CLIENT_IP_UNAVAILABLE");
 });
+
+
+test("chat rejects request bodies larger than 256 KiB before model or database work", async () => {
+  let modelCalls=0;
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{modelCalls++;return new Response("{}",{status:200});};
+  try {
+    const payload={message:"hello",history:[{role:"user",content:"x".repeat(270*1024)}]};
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
+    }),{GEMINI_API_KEY:"test-key"});
+    assert.equal(response.status,413);
+    assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+    assert.equal(modelCalls,0);
+  } finally {globalThis.fetch=originalFetch;}
+});
+
+test("chat rejects declared oversized content length without reading JSON", async () => {
+  const response=await worker.fetch(new Request("https://example.test/api/chat",{
+    method:"POST",headers:{"Content-Type":"application/json","Content-Length":String(300*1024)},body:"{}"
+  }),{});
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).error,"REQUEST_BODY_TOO_LARGE");
+});
