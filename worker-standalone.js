@@ -1655,10 +1655,18 @@ async function handleMemoryList(request, env, requestId, profileId) {
   }
 }
 
+const CORE_PLAN_MAX_BODY_BYTES = 256 * 1024;
+
 async function handleCorePlan(request, env, requestId) {
-  let body;
-  try { body = await request.json(); }
-  catch { return json({success:false,error:"INVALID_JSON"},400,requestId); }
+  const parsedBody = await readBoundedJsonBody(request,CORE_PLAN_MAX_BODY_BYTES);
+  if (!parsedBody.success) {
+    const tooLarge = parsedBody.error === "REQUEST_BODY_TOO_LARGE";
+    return json({success:false,error:parsedBody.error,message:tooLarge?"Request body exceeds 256 KiB":"Request body must be valid JSON"},tooLarge?413:400,requestId);
+  }
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({success:false,error:"INVALID_JSON"},400,requestId);
+  }
 
   const rawMessage = String(body.message ?? "").trim();
   if (rawMessage.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
