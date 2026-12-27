@@ -2369,7 +2369,7 @@ async function handleChat(request, env, requestId) {
     evidenceAssessment: evidenceSupportAssessment,
     evidenceContextAssessment,
     evidenceSources: evidenceSources.slice(0, 5),
-    knowledgeConflictSignals:knowledgeConflicts.slice(0,5).map(item=>({firstTitle:text(item.first.title,160),secondTitle:text(item.second.title,160),signals:item.signals,requiresHumanReview:true})),
+    knowledgeConflictSignals:knowledgeConflicts.slice(0,5).map(item=>({firstTitle:text(item.first.title,160),secondTitle:text(item.second.title,160),signals:item.signals,temporal:item.temporal,requiresHumanReview:true})),
     knowledgeStatus, knowledgeError,
     memoryStatus, memorySaved, personalMemoryUsed:personalMemories.length,
     taskType:cognition.taskType, taskComplexity:cognition.complexity,
