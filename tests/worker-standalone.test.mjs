@@ -509,8 +509,8 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
   let geminiPayload = null;
   const now = Date.now();
   const knowledge = [
-    {id:"stale-knowledge",title:"Historical system guidance",content:"Historical guidance retained for reference.",source:"internal-review",confidence:0.9,created_at:new Date(now-400*86400000).toISOString()},
-    {id:"aging-knowledge",title:"Older system guidance",content:"Older guidance retained for comparison.",source:"internal-review",confidence:0.8,created_at:new Date(now-200*86400000).toISOString()}
+    {id:"stale-knowledge",title:"Historical system guidance",content:"Historical guidance retained for reference.",source:"https://www.example.org/report?id=7&utm_source=mail#summary",confidence:0.9,created_at:new Date(now-400*86400000).toISOString()},
+    {id:"aging-knowledge",title:"Older system guidance",content:"Older guidance retained for comparison.",source:"https://example.org/report?utm_campaign=spring&id=7",confidence:0.8,created_at:new Date(now-200*86400000).toISOString()}
   ];
   const baseDb = mockDb();
   const db = { prepare(sql) {
@@ -537,6 +537,11 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
     assert.equal(body.evidenceContextAssessment.distinctSourceCount,1);
     assert.equal(body.evidenceContextAssessment.repeatedSourceCount,1);
     assert.equal(body.evidenceContextAssessment.sourceDiversityStatus,"one_source_identity");
+    assert.equal(body.evidenceContextAssessment.distinctDocumentCount,1);
+    assert.equal(body.evidenceContextAssessment.repeatedDocumentCount,1);
+    assert.equal(body.evidenceContextAssessment.documentIdentityMetadataMissingCount,0);
+    assert.equal(body.evidenceContextAssessment.documentDuplicationStatus,"duplicate_document_urls_detected");
+    assert.equal(body.evidenceContextAssessment.documentIdentityIsMetadataOnly,true);
     assert.match(geminiPayload.contents.at(-1).parts[0].text,/ห้ามใช้หลักฐาน freshness=stale, aging หรือ unknown เป็นหลักฐานเพียงอย่างเดียว/);
     assert.match(geminiPayload.contents.at(-1).parts[0].text,/ข้อมูลเก่าอาจยังใช้เป็นบริบททางประวัติศาสตร์ได้/);
   } finally {
