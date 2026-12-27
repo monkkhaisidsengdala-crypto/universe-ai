@@ -2201,9 +2201,13 @@ async function handleChat(request, env, requestId) {
   // Surface contradictory approved records to the model instead of silently letting
   // confidence ranking choose one side. Conflict detection is heuristic and review-only.
   const knowledgeConflicts = detectKnowledgeConflicts(memories);
+  const knowledgeConflictScanTruncated = knowledgeConflicts.length > 20;
+  const knowledgeConflictExamplesShown = Math.min(knowledgeConflicts.length, 5);
   const evidenceContextAssessment = assessEvidenceContext(evidenceSources, knowledgeConflicts);
   const knowledgeConflictBlock = knowledgeConflicts.length
-    ? "\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์):\n" +
+    ? "\\n\\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์): " +
+      (knowledgeConflictScanTruncated ? "พบอย่างน้อย 21 คู่; " : "พบ " + knowledgeConflicts.length + " คู่; ") +
+      "แสดงตัวอย่าง " + knowledgeConflictExamplesShown + " คู่แรกเท่านั้น ไม่ใช่รายการทั้งหมด\\n" +
       knowledgeConflicts.slice(0, 5).map((item, index) =>
         (index + 1) + ". หัวข้อ: " + text(item.first.title, 160) +
         "\nข้อมูล A: " + text(item.first.content, 500) +
@@ -2358,6 +2362,8 @@ async function handleChat(request, env, requestId) {
     success:true, answer, reply:answer, response:answer,
     model:MODEL, version:VERSION, knowledgeUsed:memories.length,
     knowledgeConflictCount:knowledgeConflicts.length,
+    knowledgeConflictScanTruncated,
+    knowledgeConflictExamplesShown,
     evidenceAssessment: evidenceSupportAssessment,
     evidenceContextAssessment,
     evidenceSources: evidenceSources.slice(0, 5),
