@@ -16,6 +16,12 @@ test("reasoning API returns a deterministic, dependency-valid engineering workfl
   assert.equal(body.workflow.requiresExternalExecution, false);
   assert.equal(body.workflow.requiresHumanApprovalForExternalActions, true);
   assert.equal(body.workflow.validation.valid, true);
+  assert.equal(body.workflow.planReview.verified, false);
+  assert.equal(body.workflow.selfEvaluation.verified, false);
+  assert.equal(body.brain.taskType, "engineering");
+  assert.equal(body.brain.autonomyLevel, "bounded_deterministic");
+  assert.equal(body.brain.readiness, "ready_to_plan");
+  assert.equal(body.brain.activeGoalInherited, false);
   assert.ok(body.workflow.steps.length >= 4);
   assert.equal(body.workflow.steps[0].dependsOn.length, 0);
   assert.ok(body.workflow.steps.every((step, index) => step.order === index + 1));
