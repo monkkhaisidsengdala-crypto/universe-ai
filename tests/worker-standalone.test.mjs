@@ -521,6 +521,8 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
     assert.equal(body.evidenceContextAssessment.staleCount,1);
     assert.equal(body.evidenceContextAssessment.agingCount,1);
     assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    assert.match(geminiPayload.contents.at(-1).parts[0].text,/ห้ามใช้หลักฐาน freshness=stale, aging หรือ unknown เป็นหลักฐานเพียงอย่างเดียว/);
+    assert.match(geminiPayload.contents.at(-1).parts[0].text,/ข้อมูลเก่าอาจยังใช้เป็นบริบททางประวัติศาสตร์ได้/);
   } finally {
     globalThis.fetch = originalFetch;
   }
