@@ -2979,9 +2979,24 @@ export default {
         const raw = String(body.message ?? "").trim();
         if (raw.length > 12000) return json({success:false,error:"MESSAGE_TOO_LONG"},413,requestId);
         if (!raw) return json({success:false,error:"EMPTY_MESSAGE"},400,requestId);
-        const workflow = buildReasoningWorkflow(raw);
+        const decision = buildAutonomousDecision({ message: raw });
+        const workflow = buildReasoningWorkflow(raw, {
+          taskType: decision.taskType,
+          semanticFrame: decision.semanticUnderstanding?.semanticFrame
+        });
         const toolPlan = buildToolPlan(raw);
-        return json({success:true,version:VERSION,workflow,toolPlan,requiresModelCall:false,executionEnabled:false},200,requestId);
+        const safety = {
+          level: decision.risk.level,
+          signals: decision.risk.signals,
+          requiresHumanApproval: decision.risk.requiresHumanApproval,
+          readiness: decision.readiness,
+          externalActionExecuted: false
+        };
+        return json({
+          success:true,version:VERSION,workflow,toolPlan,safety,
+          requiresHumanApproval:safety.requiresHumanApproval,
+          requiresModelCall:false,executionEnabled:false
+        },200,requestId);
       }
       if (url.pathname === "/api/feedback" && request.method === "POST") {
         // Public ratings stay anonymous; throttle by the edge-observed client IP.
