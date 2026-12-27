@@ -42,6 +42,20 @@ test("reasoning API rejects malformed, empty, and oversized requests", async () 
   assert.equal((await oversized.json()).error, "MESSAGE_TOO_LONG");
 });
 
+test("constraint assessment tokenizes whitespace without splitting the letter s", async () => {
+  const response = await worker.fetch(new Request("https://example.test/api/core/assess", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      candidate: "password rotation is required",
+      constraints: [{ id: "security", label: "Security practice", keywords: "password rotation" }]
+    })
+  }), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.assessment.results[0].matchedTerms, ["password", "rotation"]);
+  assert.equal(body.assessment.results[0].coverage, 1);
+});
+
 test("constraint assessment API validates required input and returns structured assessment", async () => {
   const missing = await worker.fetch(new Request("https://example.test/api/core/assess", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ candidate: "deliver safely" })
