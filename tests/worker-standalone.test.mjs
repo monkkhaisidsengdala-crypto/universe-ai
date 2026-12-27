@@ -3425,6 +3425,22 @@ test("chat distinguishes decimal SI and binary IEC data units when detecting con
 
 
 
+test("Thai inability and failure phrases are classified as negative, not positive support", async () => {
+  const db={prepare(){return{all:async()=>({results:[
+    {id:"thai-unable",title:"การทำงานของระบบซิงก์",content:"ระบบซิงก์ไม่ได้ทำงานได้ในโหมดออฟไลน์"},
+    {id:"thai-working",title:"การทำงานของระบบซิงก์",content:"ระบบซิงก์ทำงานได้ในโหมดออฟไลน์"}
+  ]})};}};
+  const response=await worker.fetch(new Request("https://example.test/api/knowledge/conflicts",{
+    headers:{Authorization:"Bearer test-review-token-1234567890"}
+  }),{DB:db,KNOWLEDGE_REVIEW_TOKEN:"test-review-token-1234567890"});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.conflictCount,1);
+  assert.equal(body.conflicts[0].signals.polarityConflict,true);
+  assert.equal(body.conflicts[0].signals.polarityAmbiguous,false);
+  assert.equal(body.autoResolved,false);
+});
+
 test("Thai negative polarity markers do not also count as positive support", async () => {
   const workerModule = await import("../worker-standalone.js");
   const db={prepare(){return{all:async()=>({results:[
