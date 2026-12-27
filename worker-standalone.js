@@ -797,25 +797,43 @@ function assessEvidenceSupport(answer, evidence = []) {
   };
 }
 
+function normalizeEvidenceDocumentUrl(sourceValue) {
+  try {
+    const url = new URL(String(sourceValue || "").trim());
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    url.hostname = url.hostname.toLowerCase().replace(/^www\\./, "");
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|mc_cid|mc_eid|ref|ref_src|source)$/i.test(key)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    url.pathname = url.pathname.replace(/\\/{2,}/g, "/").replace(/\\/$/, "") || "/";
+    return url.origin + url.pathname + (url.search ? url.search : "");
+  } catch {
+    return null;
+  }
+}
+
 function classifyEvidenceSource(sourceValue) {
   const source = String(sourceValue || "").trim();
-  if (!source) return { sourceKind: "missing", sourceFormat: "missing", sourceHost: null, sourceTransport: null, sourceMetadataStatus: "missing" };
-  if (/^https?:\/\//i.test(source)) {
+  if (!source) return { sourceKind: "missing", sourceFormat: "missing", sourceHost: null, sourceTransport: null, sourceDocumentKey: null, sourceMetadataStatus: "missing" };
+  if (/^https?:\\/\\//i.test(source)) {
     try {
       const url = new URL(source);
       const secure = url.protocol === "https:";
       return {
         sourceKind: "url",
         sourceFormat: "url",
-        sourceHost: url.hostname.toLowerCase().slice(0, 253),
+        sourceHost: url.hostname.toLowerCase().replace(/^www\\./, "").slice(0, 253),
         sourceTransport: secure ? "https" : "non_https",
+        sourceDocumentKey: normalizeEvidenceDocumentUrl(source),
         sourceMetadataStatus: secure ? "https_url" : "non_https_url"
       };
     } catch {
-      return { sourceKind: "label", sourceFormat: "unparsed", sourceHost: null, sourceTransport: null, sourceMetadataStatus: "label_only" };
+      return { sourceKind: "label", sourceFormat: "unparsed", sourceHost: null, sourceTransport: null, sourceDocumentKey: null, sourceMetadataStatus: "label_only" };
     }
   }
-  return { sourceKind: "label", sourceFormat: "label", sourceHost: null, sourceTransport: null, sourceMetadataStatus: "label_only" };
+  return { sourceKind: "label", sourceFormat: "label", sourceHost: null, sourceTransport: null, sourceDocumentKey: null, sourceMetadataStatus: "label_only" };
 }
 
 function describeEvidence(items = []) {
@@ -859,6 +877,10 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
   }).filter(Boolean);
   const distinctSourceCount = new Set(sourceKeys).size;
   const repeatedSourceCount = sourceKeys.length - distinctSourceCount;
+  const documentKeys = sources.map(item => item.sourceDocumentKey).filter(Boolean);
+  const distinctDocumentCount = new Set(documentKeys).size;
+  const repeatedDocumentCount = documentKeys.length - distinctDocumentCount;
+  const documentIdentityMetadataMissingCount = sources.length - documentKeys.length;
   const sourceIdentityMetadataMissingCount = sources.length - sourceKeys.length;
   const sourceDiversityStatus = !sources.length ? "no_sources"
     : !distinctSourceCount ? "no_source_identity"
@@ -883,6 +905,12 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
     repeatedSourceCount,
     sourceIdentityMetadataMissingCount,
     sourceDiversityStatus,
+    distinctDocumentCount,
+    repeatedDocumentCount,
+    documentIdentityMetadataMissingCount,
+    documentDuplicationStatus: !documentKeys.length ? "no_document_urls"
+      : repeatedDocumentCount > 0 ? "duplicate_document_urls_detected" : "no_exact_document_duplicates_detected",
+    documentIdentityIsMetadataOnly: true,
     sourceIdentityIsMetadataOnly: true,
     independentSourceCountVerified: false,
     conflictCount: conflicts.length,
@@ -897,7 +925,7 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
     futureTimestampCount,
     confidenceIsMetadataOnly: true,
     independentlyVerified: false,
-    note: "จำนวนแหล่งที่แตกต่างกันคำนวณจาก host หรือชื่อ label เท่านั้น ไม่ยืนยันว่าเป็นผู้เผยแพร่หรือหลักฐานอิสระ การประเมินนี้ไม่ตรวจสอบความจริงของคำตอบ"
+    note: "จำนวนแหล่งคำนวณจาก host หรือ label และการซ้ำของเอกสารตรวจจาก URL ที่ปรับ tracking parameters เท่านั้น ไม่ตรวจจับการคัดลอกหรือ syndication ข้าม URL/โดเมน จึงไม่ยืนยันว่าเป็นหลักฐานอิสระหรือความจริงของคำตอบ"
   };
 }
 
