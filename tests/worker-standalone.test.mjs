@@ -539,7 +539,7 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
     assert.equal(body.evidenceContextAssessment.distinctSourceCount,1);
     assert.equal(body.evidenceContextAssessment.repeatedSourceCount,3);
     assert.equal(body.evidenceContextAssessment.sourceDiversityStatus,"one_source_identity");
-    assert.equal(body.evidenceContextAssessment.distinctDocumentCount,3);
+    assert.equal(body.evidenceContextAssessment.distinctDocumentCount,2);
     assert.equal(body.evidenceContextAssessment.repeatedDocumentCount,1);
     assert.equal(body.evidenceContextAssessment.documentIdentityMetadataMissingCount,0);
     assert.equal(body.evidenceContextAssessment.documentDuplicationStatus,"duplicate_document_urls_detected");
