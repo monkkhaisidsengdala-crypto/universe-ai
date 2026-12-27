@@ -2519,7 +2519,7 @@ async function handleKnowledgeReview(request, env, requestId) {
 }
 
 
-function qualityPolarity(v){const x=String(v||"").toLowerCase();const negativePattern=/(ไม่ใช่|ไม่มี|ไม่รองรับ|ไม่สนับสนุน|ไม่สามารถ|ล้มเหลว|ผิดพลาด|cannot|not |never|false|failed|unsupported)/i;const negative=negativePattern.test(x);const positiveText=x.replace(/ไม่(?:ใช่|มี|รองรับ|สนับสนุน|สามารถ)/g," ");const positive=/(ใช่|มีระบบ|รองรับ|สนับสนุน|สามารถ|สำเร็จ|ทำงานได้|can |supports|true|success|available)/i.test(positiveText);return{negative,positive,mixed:negative&&positive};}
+function qualityPolarity(v){const x=String(v||"").toLowerCase();const negativePattern=/(ไม่ใช่|ไม่มี|ไม่รองรับ|ไม่สนับสนุน|ไม่สามารถ|ไม่ได้|ไม่ทำงาน|ไม่สำเร็จ|ล้มเหลว|ผิดพลาด|cannot|not |never|false|failed|unsupported)/i;const negative=negativePattern.test(x);const positiveText=x.replace(/ไม่(?:ใช่|มี|รองรับ|สนับสนุน|สามารถ|ได้|ทำงาน|สำเร็จ)/g," ").replace(/(?:cannot|not |never|false|failed|unsupported)/gi," ");const positive=/(ใช่|มีระบบ|รองรับ|สนับสนุน|สามารถ|สำเร็จ|ทำงานได้|can |supports|true|success|available)/i.test(positiveText);return{negative,positive,mixed:negative&&positive};}
 // Compare numeric claims only when the surrounding wording matches. Bare calendar
 // years are ignored so different publication dates do not masquerade as conflicts.
 function hasNumericContextConflict(left,right){
