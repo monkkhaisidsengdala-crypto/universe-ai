@@ -22,6 +22,34 @@ test("reasoning API returns a deterministic, dependency-valid engineering workfl
   assert.equal(body.requiresModelCall, false);
 });
 
+test("reasoning API exposes the same human-approval safety gate as the autonomous brain", async () => {
+  for (const [message, expectedSignal] of [
+    ["deploy production", "production_change"],
+    ["ล้างข้อมูลทั้งหมด", "destructive_change"]
+  ]) {
+    const response = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message })
+    }), {});
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.safety.requiresHumanApproval, true, message);
+    assert.equal(body.requiresHumanApproval, true, message);
+    assert.ok(body.safety.signals.includes(expectedSignal), message);
+    assert.equal(body.safety.externalActionExecuted, false, message);
+    assert.equal(body.executionEnabled, false, message);
+  }
+
+  const informational = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "อธิบายว่า production environment คืออะไร" })
+  }), {});
+  const infoBody = await informational.json();
+  assert.equal(infoBody.safety.requiresHumanApproval, false);
+  assert.equal(infoBody.requiresHumanApproval, false);
+  assert.equal(infoBody.executionEnabled, false);
+});
+
 test("reasoning API rejects malformed, empty, and oversized requests", async () => {
   const malformed = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: "{"
