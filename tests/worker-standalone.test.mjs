@@ -383,6 +383,46 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
 });
 
 
+test("chat reports when its bounded knowledge-conflict scan is truncated", async () => {
+  const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
+  const knowledge = Array.from({length:8},(_,index)=>({
+    id:"cache-limit-"+index,
+    title:"Cache limit configuration",
+    content:"The cache limit is "+(index+1)+" MB for this service.",
+    source:"reviewed-source-"+index,
+    confidence:0.9,
+    created_at:"2026-12-20"
+  }));
+  const baseDb=mockDb();
+  const db={
+    prepare(sql){
+      if(/FROM knowledge/i.test(sql))return{bind(){return{all:async()=>({results:knowledge})};}};
+      return baseDb.prepare(sql);
+    }
+  };
+  globalThis.fetch=async(_url,options)=>{
+    geminiPayload=JSON.parse(options.body);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"มีข้อมูลขัดแย้งหลายรายการ ต้องตรวจสอบเพิ่มเติม"}]}}]}),{status:200,headers:{"Content-Type":"application/json"}});
+  };
+  try{
+    const response=await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:"วิเคราะห์ cache limit configuration"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body=await response.json();
+    const promptText=geminiPayload.contents.at(-1).parts[0].text;
+    assert.equal(response.status,200);
+    assert.equal(body.knowledgeConflictCount,21);
+    assert.equal(body.knowledgeConflictScanTruncated,true);
+    assert.equal(body.knowledgeConflictExamplesShown,5);
+    assert.match(promptText,/พบอย่างน้อย 21 คู่/);
+    assert.match(promptText,/แสดงตัวอย่าง 5 คู่แรกเท่านั้น ไม่ใช่รายการทั้งหมด/);
+  }finally{
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test("chat retrieval preserves a conflicting knowledge counterpart beyond the top five", async () => {
   const originalFetch = globalThis.fetch;
   let geminiPayload = null;
