@@ -371,6 +371,9 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
     assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
     assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
+    assert.equal(body.knowledgeConflictSignals[0].temporal.newerRecordId,"knowledge-1024");
+    assert.equal(body.knowledgeConflictSignals[0].temporal.ageGapDays,1);
+    assert.equal(body.knowledgeConflictSignals[0].temporal.newerTimestampIsNotProof,true);
     assert.equal(body.knowledgeConflictSignals[0].requiresHumanReview,true);
     assert.match(promptText,/พบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
     assert.match(promptText,/2048-bit/);
@@ -380,6 +383,7 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.match(promptText,/\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
     assert.match(promptText,/polarityAmbiguous ให้เรียกว่าข้อมูลกำกวม/);
     assert.match(promptText,/numberConflict ให้ระบุว่าตัวเลขหรือหน่วยใดต่างกัน/);
+    assert.match(promptText,/ระเบียนที่ใหม่กว่าไม่ได้แปลว่าถูกต้องกว่า/);
   } finally {
     globalThis.fetch = originalFetch;
   }
