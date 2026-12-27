@@ -368,6 +368,11 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.equal(body.evidenceContextAssessment.conflictCount,1);
     assert.equal(body.evidenceContextAssessment.confidenceIsMetadataOnly,true);
     assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    assert.equal(body.evidenceContextAssessment.distinctSourceCount,2);
+    assert.equal(body.evidenceContextAssessment.repeatedSourceCount,0);
+    assert.equal(body.evidenceContextAssessment.sourceIdentityIsMetadataOnly,true);
+    assert.equal(body.evidenceContextAssessment.independentSourceCountVerified,false);
+    assert.match(promptText,/จำนวนแหล่งที่ต่างกันนับจาก host\\/label เท่านั้น/);
     assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
     assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
     assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
@@ -529,6 +534,9 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
     assert.equal(body.evidenceContextAssessment.staleCount,1);
     assert.equal(body.evidenceContextAssessment.agingCount,1);
     assert.equal(body.evidenceContextAssessment.independentlyVerified,false);
+    assert.equal(body.evidenceContextAssessment.distinctSourceCount,1);
+    assert.equal(body.evidenceContextAssessment.repeatedSourceCount,1);
+    assert.equal(body.evidenceContextAssessment.sourceDiversityStatus,"one_source_identity");
     assert.match(geminiPayload.contents.at(-1).parts[0].text,/ห้ามใช้หลักฐาน freshness=stale, aging หรือ unknown เป็นหลักฐานเพียงอย่างเดียว/);
     assert.match(geminiPayload.contents.at(-1).parts[0].text,/ข้อมูลเก่าอาจยังใช้เป็นบริบททางประวัติศาสตร์ได้/);
   } finally {
