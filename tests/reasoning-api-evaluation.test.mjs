@@ -20,8 +20,8 @@ test("reasoning API returns a deterministic, dependency-valid engineering workfl
   assert.equal(body.workflow.selfEvaluation.verified, false);
   assert.equal(body.planAssessment.verified, false);
   assert.equal(body.planAssessment.automaticActions, 0);
-  assert.equal(body.planAssessment.structuralReview, body.workflow.planReview);
-  assert.equal(body.planAssessment.coverageEvaluation, body.workflow.selfEvaluation);
+  assert.deepEqual(body.planAssessment.structuralReview, body.workflow.planReview);
+  assert.deepEqual(body.planAssessment.coverageEvaluation, body.workflow.selfEvaluation);
   assert.ok(Array.isArray(body.planAssessment.coverageEvaluation.coverage.targets));
   assert.ok(Array.isArray(body.planAssessment.coverageEvaluation.coverage.desiredOutputs));
   assert.equal(body.planAssessment.coverageEvaluation.humanApprovalRequired, true);
