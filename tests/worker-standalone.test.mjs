@@ -377,6 +377,9 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.match(promptText,/1024-bit/);
     assert.match(promptText,/ต้องตรวจสอบโดยมนุษย์/);
     assert.match(promptText,/ห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า/);
+    assert.match(promptText,/\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน/);
+    assert.match(promptText,/polarityAmbiguous ให้เรียกว่าข้อมูลกำกวม/);
+    assert.match(promptText,/numberConflict ให้ระบุว่าตัวเลขหรือหน่วยใดต่างกัน/);
   } finally {
     globalThis.fetch = originalFetch;
   }
