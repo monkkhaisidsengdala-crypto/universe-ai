@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "../worker-standalone.js";
+import worker, { buildSemanticUnderstanding } from "../worker-standalone.js";
 
 test("reasoning API returns a deterministic, dependency-valid engineering workflow", async () => {
   const response = await worker.fetch(new Request("https://example.test/api/core/reasoning", {
@@ -108,4 +108,28 @@ test("constraint assessment API validates required input and returns structured 
   assert.equal(body.assessment.results.length, 2);
   assert.equal(body.assessment.verified, false);
   assert.ok(body.assessment.results.every(item => typeof item === "object" && item !== null));
+});
+
+test("semantic continuation inherits the previous user goal despite punctuation", () => {
+  for (const continuation of ["ต่อ!!!", "continue!!!", "next?", "ดำเนินต่อ。"]) {
+    const result = buildSemanticUnderstanding(continuation, [
+      { role: "user", content: "ช่วยพัฒนาและทดสอบ API ใน GitHub" },
+      { role: "assistant", content: "กำลังดำเนินการตามแผน" }
+    ]);
+    assert.equal(result.success, true, continuation);
+    assert.equal(result.signals.referencesPreviousContext, true, continuation);
+    assert.equal(result.context.goalInherited, true, continuation);
+    assert.equal(result.taskType, "engineering", continuation);
+    assert.ok(result.semanticFrame.targets.length > 0, continuation);
+  }
+});
+
+test("semantic continuation does not mistake a previous continuation for the goal anchor", () => {
+  const result = buildSemanticUnderstanding("continue!", [
+    { role: "user", content: "build the website" },
+    { role: "assistant", content: "working on it" },
+    { role: "user", content: "ต่อ!!!" }
+  ]);
+  assert.equal(result.context.goalInherited, true);
+  assert.equal(result.taskType, "engineering");
 });
