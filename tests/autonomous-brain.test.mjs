@@ -34,6 +34,33 @@ test("requires human approval for production and destructive actions", () => {
   }
 });
 
+test("detects destructive operations across Thai and English phrasing", () => {
+  for (const message of [
+    "ล้างข้อมูลทั้งหมด",
+    "รีเซ็ตฐานข้อมูล",
+    "truncate the database",
+    "remove all user records"
+  ]) {
+    const result = buildAutonomousDecision({ message });
+    assert.equal(result.risk.requiresHumanApproval, true, message);
+    assert.equal(result.risk.signals.includes("destructive_change"), true, message);
+  }
+});
+
+test("requires approval for production mutations but not informational discussion", () => {
+  for (const message of [
+    "modify production config",
+    "แก้ไข production settings",
+    "migrate the production database"
+  ]) {
+    const result = buildAutonomousDecision({ message });
+    assert.equal(result.risk.requiresHumanApproval, true, message);
+    assert.equal(result.risk.signals.includes("production_change"), true, message);
+  }
+  const informational = buildAutonomousDecision({ message: "อธิบายว่า production environment คืออะไร" });
+  assert.equal(informational.risk.requiresHumanApproval, false);
+});
+
 test("requires approval when the caller requests an external action", () => {
   const result = buildAutonomousDecision({ message: "ตรวจสถานะระบบ", requestsExternalAction: true });
   assert.equal(result.risk.requiresHumanApproval, true);
