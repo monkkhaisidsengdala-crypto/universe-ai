@@ -18,6 +18,13 @@ test("reasoning API returns a deterministic, dependency-valid engineering workfl
   assert.equal(body.workflow.validation.valid, true);
   assert.equal(body.workflow.planReview.verified, false);
   assert.equal(body.workflow.selfEvaluation.verified, false);
+  assert.equal(body.planAssessment.verified, false);
+  assert.equal(body.planAssessment.automaticActions, 0);
+  assert.equal(body.planAssessment.structuralReview, body.workflow.planReview);
+  assert.equal(body.planAssessment.coverageEvaluation, body.workflow.selfEvaluation);
+  assert.ok(Array.isArray(body.planAssessment.coverageEvaluation.coverage.targets));
+  assert.ok(Array.isArray(body.planAssessment.coverageEvaluation.coverage.desiredOutputs));
+  assert.equal(body.planAssessment.coverageEvaluation.humanApprovalRequired, true);
   assert.equal(body.brain.taskType, "engineering");
   assert.equal(body.brain.autonomyLevel, "bounded_deterministic");
   assert.equal(body.brain.readiness, "ready_to_plan");
