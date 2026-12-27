@@ -785,14 +785,28 @@ function serializeUntrustedPromptData(value) {
   return JSON.stringify(value).replace(/[<>&]/g, character => ({ "<": "\\u003c", ">": "\\u003e", "&": "\\u0026" })[character]);
 }
 
+function evidenceTerms(value, limit) {
+  const source = String(value ?? "");
+  let tokens;
+  try {
+    const segmenter = new Intl.Segmenter("th", { granularity: "word" });
+    tokens = [...segmenter.segment(source)]
+      .filter(part => part.isWordLike)
+      .map(part => normalize(part.segment));
+  } catch {
+    tokens = normalize(source).split(" ");
+  }
+  return [...new Set(tokens.filter(term => [...term].length >= 4))].slice(0, limit);
+}
+
 function assessEvidenceSupport(answer, evidence = []) {
-  const answerTerms = [...new Set(normalize(answer).split(" ").filter(term => term.length >= 4))].slice(0, 80);
+  const answerTerms = evidenceTerms(answer, 80);
   const evidenceText = normalize(evidence.map(item => [item.title, item.content, item.source].join(" ")).join(" "));
   const matchedTerms = answerTerms.filter(term => evidenceText.includes(term));
   const coverage = answerTerms.length ? Number((matchedTerms.length / answerTerms.length).toFixed(2)) : 0;
   // Sentence-level overlap is a review aid only; lexical matches cannot establish factual support.
-  const sentenceSignals = String(answer || "").split(/(?<=[.!?。！？])\s+|\n+/).map(value => value.trim()).filter(Boolean).slice(0, 8).map((sentence, index) => {
-    const terms = [...new Set(normalize(sentence).split(" ").filter(term => term.length >= 4))].slice(0, 40);
+  const sentenceSignals = String(answer || "").split(/(?<=[.!?。！？])\\s+|\\n+/).map(value => value.trim()).filter(Boolean).slice(0, 8).map((sentence, index) => {
+    const terms = evidenceTerms(sentence, 40);
     const matches = terms.filter(term => evidenceText.includes(term));
     const sentenceCoverage = terms.length ? Number((matches.length / terms.length).toFixed(2)) : 0;
     const matchingRecordIds = evidence.filter(item => {
