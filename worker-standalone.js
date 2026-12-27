@@ -413,7 +413,7 @@ export function buildSemanticUnderstanding(message, history = []) {
   if(/ภาษาไทย|thai|ภาษาอังกฤษ|english/i.test(normalized))constraints.push("language_constraint");
   const historyEntries=Array.isArray(history)?history.slice(-8):[];
   const historyCount=historyEntries.length;
-  const continuationPattern=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!s]*$/i;
+  const continuationPattern=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!?。！？\s]*$/i;
   const goalAnchor=[...historyEntries].reverse().find(item=>{
     if(!item||item.role==="assistant")return false;
     const content=String(item.content??item.message??"").trim();
