@@ -790,14 +790,35 @@ function assessEvidenceSupport(answer, evidence = []) {
   const evidenceText = normalize(evidence.map(item => [item.title, item.content, item.source].join(" ")).join(" "));
   const matchedTerms = answerTerms.filter(term => evidenceText.includes(term));
   const coverage = answerTerms.length ? Number((matchedTerms.length / answerTerms.length).toFixed(2)) : 0;
+  // Sentence-level overlap is a review aid only; lexical matches cannot establish factual support.
+  const sentenceSignals = String(answer || "").split(/(?<=[.!?。！？])\\s+|\\n+/).map(value => value.trim()).filter(Boolean).slice(0, 8).map((sentence, index) => {
+    const terms = [...new Set(normalize(sentence).split(" ").filter(term => term.length >= 4))].slice(0, 40);
+    const matches = terms.filter(term => evidenceText.includes(term));
+    const sentenceCoverage = terms.length ? Number((matches.length / terms.length).toFixed(2)) : 0;
+    const matchingRecordIds = evidence.filter(item => {
+      const recordText = normalize([item.title, item.content, item.source].join(" "));
+      return matches.filter(term => recordText.includes(term)).length >= 2 && item.id != null;
+    }).map(item => String(item.id).slice(0, 128)).slice(0, 5);
+    return {
+      sentenceIndex: index,
+      sentence: sentence.slice(0, 240),
+      termsChecked: terms.length,
+      matchedTerms: matches.slice(0, 10),
+      lexicalOverlap: sentenceCoverage,
+      signal: matches.length >= 2 && sentenceCoverage >= 0.25 ? "lexical_overlap" : matches.length ? "limited_overlap" : "no_lexical_overlap",
+      matchingRecordIds
+    };
+  });
   return {
     method: "lexical_evidence_overlap",
     answerTermsChecked: answerTerms.length,
     matchedTerms: matchedTerms.slice(0, 20),
     coverage,
     signal: coverage >= 0.5 ? "substantial_overlap" : coverage > 0 ? "limited_overlap" : "no_lexical_support",
+    sentenceSignals,
+    sentenceSignalsAreMetadataOnly: true,
     verified: false,
-    limitation: "การจับคู่คำเป็นเพียงสัญญาณว่าคำตอบทับซ้อนกับหลักฐาน ไม่ได้พิสูจน์ว่าข้อกล่าวอ้างเป็นความจริง"
+    limitation: "การจับคู่คำทั้งระดับคำตอบและรายประโยคเป็นเพียงสัญญาณช่วยตรวจสอบ ไม่ได้พิสูจน์ว่าข้อกล่าวอ้างเป็นความจริงหรือว่าแหล่งข้อมูลรองรับข้อความนั้นจริง"
   };
 }
 
