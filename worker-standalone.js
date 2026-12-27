@@ -1124,7 +1124,7 @@ function evaluateConstraints(candidate, constraints) {
   const results = items.map((item, index) => {
     const label = String(item?.label ?? item?.text ?? "").trim().slice(0, 240);
     const terms = String(item?.keywords ?? label).toLowerCase()
-      .split(/[\\s,，、;；]+/).map(term => term.trim()).filter(term => term.length >= 2).slice(0, 12);
+      .split(/[\s,，、;；]+/).map(term => term.trim()).filter(term => term.length >= 2).slice(0, 12);
     const matched = terms.filter(term => answer.includes(term));
     return {
       id: String(item?.id ?? "constraint_" + (index + 1)).slice(0, 80),
