@@ -126,7 +126,7 @@ test("semantic continuation inherits the previous user goal despite punctuation"
 
 test("semantic continuation does not mistake a previous continuation for the goal anchor", () => {
   const result = buildSemanticUnderstanding("continue!", [
-    { role: "user", content: "build the website" },
+    { role: "user", content: "ช่วยพัฒนา API ใน GitHub" },
     { role: "assistant", content: "working on it" },
     { role: "user", content: "ต่อ!!!" }
   ]);
