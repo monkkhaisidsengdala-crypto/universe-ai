@@ -1366,6 +1366,35 @@ test("evidence assessment exposes sentence-level lexical overlap as non-verifyin
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("evidence assessment tokenizes Thai sentences for lexical overlap metadata", async () => {
+  const originalFetch = globalThis.fetch;
+  const knowledge = [{
+    id:"thai-evidence-1",
+    title:"Cloudflare D1 storage",
+    content:"Universe AI ใช้ฐานข้อมูล Cloudflare D1 สำหรับจัดเก็บความรู้ที่ผ่านการอนุมัติ",
+    source:"reviewed-source"
+  }];
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates:[{content:{parts:[{text:"Universe AI ใช้ฐานข้อมูล Cloudflare D1 สำหรับจัดเก็บความรู้ที่ผ่านการอนุมัติ"}]}}]
+  }),{status:200,headers:{"Content-Type":"application/json"}});
+  const db = {prepare(sql) {
+    if (/FROM knowledge/i.test(sql)) return {bind() { return {all:async()=>({results:knowledge})}; }};
+    return mockDb().prepare(sql);
+  }};
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"Cloudflare D1 storage"})
+    }),{DB:db,GEMINI_API_KEY:"test-key"});
+    const body = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(body.evidenceAssessment.verified,false);
+    assert.equal(body.evidenceAssessment.sentenceSignalsAreMetadataOnly,true);
+    assert.equal(body.evidenceAssessment.sentenceSignals.length,1);
+    assert.equal(body.evidenceAssessment.sentenceSignals[0].signal,"lexical_overlap");
+    assert.deepEqual(body.evidenceAssessment.sentenceSignals[0].matchingRecordIds,["thai-evidence-1"]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("evidence assessment reports no support when no approved knowledge was retrieved", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({
