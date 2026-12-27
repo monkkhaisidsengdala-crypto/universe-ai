@@ -404,7 +404,8 @@ export function buildSemanticUnderstanding(message, history = []) {
   ]) for(const m of normalized.matchAll(p)) add(type,m[0]);
   for(const m of [...raw.matchAll(/["“”']([^"“”']{1,120})["“”']/g)].slice(0,5)) add("quoted_term",m[1]);
   const negation=/\b(not|never|don't|do not|without|no)\b|ไม่ต้อง|ไม่เอา|ไม่พึ่ง|ไม่ใช้|ห้าม|อย่า|ไม่ใช่|ปราศจาก/i.test(normalized);
-  const referencesPreviousContext=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!\s]*$/i.test(normalized)||/จากที่คุย|ตามแผนเดิม|งานเดิม|ที่ทำค้าง|previous|as discussed/i.test(normalized);
+  const continuationPattern=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!?。！？\s]*$/i;
+  const referencesPreviousContext=continuationPattern.test(normalized)||/จากที่คุย|ตามแผนเดิม|งานเดิม|ที่ทำค้าง|previous|as discussed/i.test(normalized);
   const constraints=[];
   if(negation)constraints.push("contains_negation_or_prohibition");
   if(/ไม่ใช้|without|ไม่พึ่ง|independent|offline|local only/i.test(normalized))constraints.push("avoid_external_dependency");
@@ -413,7 +414,6 @@ export function buildSemanticUnderstanding(message, history = []) {
   if(/ภาษาไทย|thai|ภาษาอังกฤษ|english/i.test(normalized))constraints.push("language_constraint");
   const historyEntries=Array.isArray(history)?history.slice(-8):[];
   const historyCount=historyEntries.length;
-  const continuationPattern=/^(ต่อ|ต่อไป|ดำเนินต่อ|continue|go on|next)[.!?。！？\s]*$/i;
   const goalAnchor=[...historyEntries].reverse().find(item=>{
     if(!item||item.role==="assistant")return false;
     const content=String(item.content??item.message??"").trim();
