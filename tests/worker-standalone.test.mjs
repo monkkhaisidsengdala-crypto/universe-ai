@@ -497,6 +497,7 @@ test("chat does not flag different bare publication years as knowledge conflicts
 
 test("chat flags stale retrieved knowledge and reports aging context separately", async () => {
   const originalFetch = globalThis.fetch;
+  let geminiPayload = null;
   const now = Date.now();
   const knowledge = [
     {id:"stale-knowledge",title:"Historical system guidance",content:"Historical guidance retained for reference.",source:"internal-review",confidence:0.9,created_at:new Date(now-400*86400000).toISOString()},
@@ -507,9 +508,12 @@ test("chat flags stale retrieved knowledge and reports aging context separately"
     if (/FROM knowledge/i.test(sql)) return { bind() { return { all: async () => ({ results: knowledge }) }; } };
     return baseDb.prepare(sql);
   }};
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    candidates:[{content:{parts:[{text:"พบข้อมูลเก่าที่ควรตรวจสอบก่อนนำมาใช้อ้างอิง"}]}}]
-  }),{status:200,headers:{"Content-Type":"application/json"}});
+  globalThis.fetch = async (_url, options) => {
+    geminiPayload = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      candidates:[{content:{parts:[{text:"พบข้อมูลเก่าที่ควรตรวจสอบก่อนนำมาใช้อ้างอิง"}]}}]
+    }),{status:200,headers:{"Content-Type":"application/json"}});
+  };
   try {
     const response = await worker.fetch(new Request("https://example.test/api/chat",{
       method:"POST",headers:{"Content-Type":"application/json"},
