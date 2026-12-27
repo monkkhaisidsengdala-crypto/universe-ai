@@ -1348,7 +1348,7 @@ test("evidence assessment exposes sentence-level lexical overlap as non-verifyin
     candidates:[{content:{parts:[{text:"Universe AI stores approved knowledge in Cloudflare D1 database. The moon is made of cheese."}]}}]
   }),{status:200,headers:{"Content-Type":"application/json"}});
   const db = {prepare(sql) {
-    if (/FROM knowledge/i.test(sql)) return {bind() { return {all:async()=>({results:knowledge})}; }; };
+    if (/FROM knowledge/i.test(sql)) return {bind() { return {all:async()=>({results:knowledge})}; }};
     return mockDb().prepare(sql);
   }};
   try {
