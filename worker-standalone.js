@@ -801,13 +801,13 @@ function normalizeEvidenceDocumentUrl(sourceValue) {
   try {
     const url = new URL(String(sourceValue || "").trim());
     if (!["http:", "https:"].includes(url.protocol)) return null;
-    url.hostname = url.hostname.toLowerCase().replace(/^www\\./, "");
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
     url.hash = "";
     for (const key of [...url.searchParams.keys()]) {
       if (/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|mc_cid|mc_eid|ref|ref_src|source)$/i.test(key)) url.searchParams.delete(key);
     }
     url.searchParams.sort();
-    url.pathname = url.pathname.replace(/\\/{2,}/g, "/").replace(/\\/$/, "") || "/";
+    url.pathname = url.pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
     return url.origin + url.pathname + (url.search ? url.search : "");
   } catch {
     return null;
@@ -817,14 +817,14 @@ function normalizeEvidenceDocumentUrl(sourceValue) {
 function classifyEvidenceSource(sourceValue) {
   const source = String(sourceValue || "").trim();
   if (!source) return { sourceKind: "missing", sourceFormat: "missing", sourceHost: null, sourceTransport: null, sourceDocumentKey: null, sourceMetadataStatus: "missing" };
-  if (/^https?:\\/\\//i.test(source)) {
+  if (/^https?:\/\//i.test(source)) {
     try {
       const url = new URL(source);
       const secure = url.protocol === "https:";
       return {
         sourceKind: "url",
         sourceFormat: "url",
-        sourceHost: url.hostname.toLowerCase().replace(/^www\\./, "").slice(0, 253),
+        sourceHost: url.hostname.toLowerCase().replace(/^www\./, "").slice(0, 253),
         sourceTransport: secure ? "https" : "non_https",
         sourceDocumentKey: normalizeEvidenceDocumentUrl(source),
         sourceMetadataStatus: secure ? "https_url" : "non_https_url"
