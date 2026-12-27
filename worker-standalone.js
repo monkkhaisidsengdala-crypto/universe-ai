@@ -993,8 +993,8 @@ export function buildAutonomousDecision({
   const taskType = semanticUnderstanding.taskType || classifyTask(task);
   const workflow = buildReasoningWorkflow(task, { taskType, semanticFrame: semanticUnderstanding.semanticFrame });
   const riskRules = [
-    ["destructive_change", /(?:ลบ|ล้าง|รีเซ็ต|รีเซท|เขียนทับ|ทำลาย)\\s*(?:(?:ข้อมูล|ไฟล์|ฐานข้อมูล|บัญชี|ระบบ|ทั้งหมด))?|\\b(?:delete|remove|truncate|drop\\s+table|destroy|wipe)\\b|\\breset\\s+(?:the\\s+)?(?:database|system|account|production)\\b/i],
-    ["production_change", /\\b(?:deploy|release|publish|migrate|modify|change|update|rollback)\\b.{0,40}\\b(?:production|prod)\\b|\\b(?:production|prod)\\b.{0,40}\\b(?:deploy|release|publish|migrate|modify|change|update|rollback)\\b|(?:แก้(?:ไข)?|ปรับ(?:ค่า|การตั้งค่า)?|เปลี่ยน(?:ค่า|การตั้งค่า)?|ย้าย).{0,24}(?:production|prod|ระบบจริง)|ขึ้นระบบจริง|ปล่อย(?:เวอร์ชัน)?จริง/i],
+    ["destructive_change", /(?:ลบ|ล้าง|รีเซ็ต|รีเซท|เขียนทับ|ทำลาย)\s*(?:(?:ข้อมูล|ไฟล์|ฐานข้อมูล|บัญชี|ระบบ|ทั้งหมด))?|\b(?:delete|remove|truncate|drop\s+table|destroy|wipe)\b|\breset\s+(?:the\s+)?(?:database|system|account|production)\b/i],
+    ["production_change", /\b(?:deploy|release|publish|migrate|modify|change|update|rollback)\b.{0,40}\b(?:production|prod)\b|\b(?:production|prod)\b.{0,40}\b(?:deploy|release|publish|migrate|modify|change|update|rollback)\b|(?:แก้(?:ไข)?|ปรับ(?:ค่า|การตั้งค่า)?|เปลี่ยน(?:ค่า|การตั้งค่า)?|ย้าย).{0,24}(?:production|prod|ระบบจริง)|ขึ้นระบบจริง|ปล่อย(?:เวอร์ชัน)?จริง/i],
     ["external_communication", /ส่ง(อีเมล|ข้อความ)|send (email|message)|publish|โพสต์แทน/i],
     ["financial_action", /โอนเงิน|ชำระเงิน|ซื้อสินค้า|transfer funds|make payment|purchase/i],
     ["security_sensitive", /รหัสผ่าน|secret|api.?key|credential|สิทธิ์ผู้ดูแล|permission/i]
