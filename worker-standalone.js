@@ -3004,8 +3004,14 @@ export default {
           historyMessagesUsed: decision.context.historyMessagesUsed,
           autonomyLevel: decision.autonomyLevel
         };
+        const planAssessment = {
+          structuralReview: workflow.planReview,
+          coverageEvaluation: workflow.selfEvaluation,
+          verified: false,
+          automaticActions: 0
+        };
         return json({
-          success:true,version:VERSION,workflow,toolPlan,safety,brain,
+          success:true,version:VERSION,workflow,toolPlan,safety,brain,planAssessment,
           requiresHumanApproval:safety.requiresHumanApproval,
           requiresModelCall:false,executionEnabled:false
         },200,requestId);
