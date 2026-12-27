@@ -852,6 +852,17 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
   const sources = Array.isArray(evidenceSources) ? evidenceSources : [];
   const conflicts = Array.isArray(knowledgeConflicts) ? knowledgeConflicts : [];
   const missingSourceCount = sources.filter(item => item.sourceMetadataStatus === "missing" || !item.sourceProvided).length;
+  const sourceKeys = sources.map(item => {
+    if (item.sourceHost) return "host:" + String(item.sourceHost).trim().toLowerCase();
+    const label = String(item.source || "").trim().toLowerCase().replace(/\s+/g, " ");
+    return label && label !== "unspecified" ? "label:" + label : null;
+  }).filter(Boolean);
+  const distinctSourceCount = new Set(sourceKeys).size;
+  const repeatedSourceCount = sourceKeys.length - distinctSourceCount;
+  const sourceIdentityMetadataMissingCount = sources.length - sourceKeys.length;
+  const sourceDiversityStatus = !sources.length ? "no_sources"
+    : !distinctSourceCount ? "no_source_identity"
+    : distinctSourceCount === 1 ? "one_source_identity" : "multiple_source_identities";
   const sourceUrlCount = sources.filter(item => item.sourceKind === "url").length;
   const secureUrlCount = sources.filter(item => item.sourceTransport === "https").length;
   const nonSecureUrlCount = sources.filter(item => item.sourceTransport === "non_https").length;
@@ -868,6 +879,12 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
   return {
     status,
     evidenceCount: sources.length,
+    distinctSourceCount,
+    repeatedSourceCount,
+    sourceIdentityMetadataMissingCount,
+    sourceDiversityStatus,
+    sourceIdentityIsMetadataOnly: true,
+    independentSourceCountVerified: false,
     conflictCount: conflicts.length,
     missingSourceCount,
     sourceUrlCount,
@@ -880,7 +897,7 @@ function assessEvidenceContext(evidenceSources = [], knowledgeConflicts = []) {
     futureTimestampCount,
     confidenceIsMetadataOnly: true,
     independentlyVerified: false,
-    note: "การประเมินนี้สรุปเฉพาะ metadata ของบริบทที่ดึงมา ไม่ได้ตรวจสอบความจริงของคำตอบหรือยืนยันความน่าเชื่อถือของแหล่งข้อมูล"
+    note: "จำนวนแหล่งที่แตกต่างกันคำนวณจาก host หรือชื่อ label เท่านั้น ไม่ยืนยันว่าเป็นผู้เผยแพร่หรือหลักฐานอิสระ การประเมินนี้ไม่ตรวจสอบความจริงของคำตอบ"
   };
 }
 
@@ -2253,7 +2270,7 @@ async function handleChat(request, env, requestId) {
     "\nมาตรการป้องกัน: " + adaptiveStrategy.safeguards.join(" | "),
     "\nแหล่งหลักฐานและความสดใหม่: " + JSON.stringify(evidenceSources) + " | ข้อมูลเก่า/ไม่ทราบวันที่ต้องแจ้งข้อจำกัด และห้ามแต่งที่มา",
     "\nสำหรับคำถามเกี่ยวกับสถานะปัจจุบัน ห้ามใช้หลักฐาน freshness=stale, aging หรือ unknown เป็นหลักฐานเพียงอย่างเดียวเพื่อยืนยันสถานะปัจจุบัน; ให้แจ้งวันที่/ความเก่าที่ทราบและระบุว่ายังยืนยันสถานะล่าสุดไม่ได้หากไม่มีแหล่งข้อมูลใหม่กว่า; ข้อมูลเก่าอาจยังใช้เป็นบริบททางประวัติศาสตร์ได้",
-    "\nผลประเมินบริบทหลักฐาน: " + JSON.stringify(evidenceContextAssessment) + " | ใช้เป็นสัญญาณ metadata เท่านั้น ห้ามอ้างว่าเป็นการตรวจสอบข้อเท็จจริง",
+    "\nผลประเมินบริบทหลักฐาน: " + JSON.stringify(evidenceContextAssessment) + " | จำนวนแหล่งที่ต่างกันนับจาก host/label เท่านั้น ไม่ใช่จำนวนแหล่งอิสระที่ยืนยันแล้ว; ห้ามอ้างว่ามีการยืนยันไขว้จากชื่อแหล่งที่มาต่างกันเพียงอย่างเดียว",
     "\nหากหลักฐานไม่พอ ให้ตอบอย่างตรงไปตรงมาว่าอะไรทราบ อะไรอนุมาน และอะไรยังยืนยันไม่ได้ ห้ามสร้าง citation หรือแหล่งที่มาขึ้นเอง",
     commitCiEvidence ? "\\nผลตรวจ CI จาก GitHub Actions สำหรับ Commit ที่ผู้ใช้ระบุ: " + JSON.stringify(commitCiEvidence) + " | ใช้สถานะจาก assessment เท่านั้น ห้ามเรียก unavailable ว่าผ่าน และต้องระบุว่าไม่ใช่การรับรองความปลอดภัย" : "",
     "\nประเมินคำตอบโดยอ้างเฉพาะหลักฐานที่ให้มา หากไม่มีหลักฐานรองรับให้บอกว่าไม่พบ ห้ามใช้คะแนน confidence เป็นการรับรองความจริง.",
