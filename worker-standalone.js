@@ -2205,16 +2205,17 @@ async function handleChat(request, env, requestId) {
   const knowledgeConflictExamplesShown = Math.min(knowledgeConflicts.length, 5);
   const evidenceContextAssessment = assessEvidenceContext(evidenceSources, knowledgeConflicts);
   const knowledgeConflictBlock = knowledgeConflicts.length
-    ? "\\n\\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์): " +
+    ? "\n\nพบข้อมูลในคลังความรู้ที่อาจขัดแย้งกัน (เป็นสัญญาณเบื้องต้น ไม่ใช่ข้อพิสูจน์): " +
       (knowledgeConflictScanTruncated ? "พบอย่างน้อย 21 คู่; " : "พบ " + knowledgeConflicts.length + " คู่; ") +
-      "แสดงตัวอย่าง " + knowledgeConflictExamplesShown + " คู่แรกเท่านั้น ไม่ใช่รายการทั้งหมด\\n" +
+      "แสดงตัวอย่าง " + knowledgeConflictExamplesShown + " คู่แรกเท่านั้น ไม่ใช่รายการทั้งหมด\n" +
       knowledgeConflicts.slice(0, 5).map((item, index) =>
         (index + 1) + ". หัวข้อ: " + text(item.first.title, 160) +
         "\nข้อมูล A: " + text(item.first.content, 500) +
         "\nข้อมูล B: " + text(item.second.content, 500) +
         "\nสัญญาณ: " + JSON.stringify(item.signals)
       ).join("\n") +
-      "\nห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า ต้องแจ้งความขัดแย้ง แยกสิ่งที่ยืนยันได้ และระบุว่าต้องตรวจสอบโดยมนุษย์"
+      "\nห้ามเลือกข้อมูลด้านใดเพียงเพราะ confidence สูงกว่า ต้องแจ้งความขัดแย้ง แยกสิ่งที่ยืนยันได้ และระบุว่าต้องตรวจสอบโดยมนุษย์" +
+      "\nหากสัญญาณเป็น polarityAmbiguous ให้เรียกว่าข้อมูลกำกวม ไม่ใช่ข้อขัดแย้งที่ยืนยันแล้ว; หากเป็น numberConflict ให้ระบุว่าตัวเลขหรือหน่วยใดต่างกัน แต่ห้ามสรุปว่าฝ่ายใดถูกโดยไม่มีหลักฐานอิสระ"
     : "";
   const outputTokenBudget = selectOutputTokenBudget({ taskType:cognition.taskType, complexity:cognition.complexity });
   const skillInstructions = cognition.skillContext.instructions.join("\n");
