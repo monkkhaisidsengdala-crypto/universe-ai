@@ -805,7 +805,7 @@ function assessEvidenceSupport(answer, evidence = []) {
   const matchedTerms = answerTerms.filter(term => evidenceText.includes(term));
   const coverage = answerTerms.length ? Number((matchedTerms.length / answerTerms.length).toFixed(2)) : 0;
   // Sentence-level overlap is a review aid only; lexical matches cannot establish factual support.
-  const sentenceSignals = String(answer || "").split(/(?<=[.!?。！？])\\s+|\\n+/).map(value => value.trim()).filter(Boolean).slice(0, 8).map((sentence, index) => {
+  const sentenceSignals = String(answer || "").split(/(?<=[.!?。！？])\s+|\n+/).map(value => value.trim()).filter(Boolean).slice(0, 8).map((sentence, index) => {
     const terms = evidenceTerms(sentence, 40);
     const matches = terms.filter(term => evidenceText.includes(term));
     const sentenceCoverage = terms.length ? Number((matches.length / terms.length).toFixed(2)) : 0;
