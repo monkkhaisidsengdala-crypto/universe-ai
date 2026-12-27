@@ -2992,8 +2992,20 @@ export default {
           readiness: decision.readiness,
           externalActionExecuted: false
         };
+        const brain = {
+          taskType: decision.taskType,
+          complexity: decision.complexity,
+          readiness: decision.readiness,
+          decision: decision.decision,
+          continuationDetected: decision.context.continuationDetected,
+          activeGoalInherited: decision.context.activeGoalInherited,
+          evidenceGap: decision.context.evidenceGap,
+          approvedKnowledgeCount: decision.context.approvedKnowledgeCount,
+          historyMessagesUsed: decision.context.historyMessagesUsed,
+          autonomyLevel: decision.autonomyLevel
+        };
         return json({
-          success:true,version:VERSION,workflow,toolPlan,safety,
+          success:true,version:VERSION,workflow,toolPlan,safety,brain,
           requiresHumanApproval:safety.requiresHumanApproval,
           requiresModelCall:false,executionEnabled:false
         },200,requestId);
