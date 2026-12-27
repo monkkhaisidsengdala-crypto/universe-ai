@@ -372,7 +372,7 @@ test("chat reasoning surfaces conflicting approved knowledge instead of silently
     assert.equal(body.evidenceContextAssessment.repeatedSourceCount,0);
     assert.equal(body.evidenceContextAssessment.sourceIdentityIsMetadataOnly,true);
     assert.equal(body.evidenceContextAssessment.independentSourceCountVerified,false);
-    assert.match(promptText,/จำนวนแหล่งที่ต่างกันนับจาก host\\/label เท่านั้น/);
+    assert.match(promptText,/จำนวนแหล่งที่ต่างกันนับจาก host\/label เท่านั้น/);
     assert.match(promptText,/ผลประเมินบริบทหลักฐาน/);
     assert.match(promptText,/อะไรยังยืนยันไม่ได้/);
     assert.equal(body.knowledgeConflictSignals[0].signals.numberConflict,true);
