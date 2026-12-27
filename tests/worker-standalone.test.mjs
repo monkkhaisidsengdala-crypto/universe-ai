@@ -1142,11 +1142,11 @@ test("knowledge conflict scan distinguishes equal and missing timestamps without
     {name:"equal",rows:[
       {id:"same-a",title:"Universe AI memory policy",content:"Universe AI supports long-term memory.",created_at:"2026-12-20T00:00:00Z"},
       {id:"same-b",title:"Universe AI memory policy",content:"Universe AI does not support long-term memory.",created_at:"2026-12-20T00:00:00Z"}
-    ],expected:"same_timestamp"},
+    ],expected:"same_timestamp",expectedGap:0},
     {name:"missing",rows:[
       {id:"missing-a",title:"Universe AI memory policy",content:"Universe AI supports long-term memory."},
       {id:"missing-b",title:"Universe AI memory policy",content:"Universe AI does not support long-term memory."}
-    ],expected:"unavailable"}
+    ],expected:"unavailable",expectedGap:null}
   ];
   for(const scenario of cases){
     const db={prepare(sql){assert.match(sql,/created_at/);return{all:async()=>({results:scenario.rows})};}};
@@ -1158,7 +1158,7 @@ test("knowledge conflict scan distinguishes equal and missing timestamps without
     assert.equal(body.conflictCount,1,scenario.name);
     assert.equal(body.conflicts[0].temporal.timestampComparison,scenario.expected,scenario.name);
     assert.equal(body.conflicts[0].temporal.newerRecordId,null,scenario.name);
-    assert.equal(body.conflicts[0].temporal.ageGapDays,null,scenario.name);
+    assert.equal(body.conflicts[0].temporal.ageGapDays,scenario.expectedGap,scenario.name);
     assert.equal(body.conflicts[0].temporal.newerTimestampIsNotProof,true,scenario.name);
   }
 });
